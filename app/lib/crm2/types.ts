@@ -71,6 +71,16 @@ export type Workspace = {
   /** Leads from Ambassadors this viewer is the relationship manager for (ambassador_relationship_managers), even when
    * the specific lead/product is currently assigned to someone else — used only by Ambassador Leads, not elsewhere. */
   ambassadorManagedRows: LeadRow[];
+  /** Every active product assignment with no owner yet, visible to every role — used only by Sales →
+   * Unassigned Leads, never merged into `rows` so it can't inflate other tabs/dashboards/KPIs. */
+  unassignedRows: LeadRow[];
+  /** The CRM Sales Person managing this Ambassador's relationship — only populated for a pure Ambassador
+   * viewer (classic CRM shows this as a persistent "Sales Person: X" badge in the header; see getAmbassadorOwner()). */
+  ambassadorOwner: { label: string; phone: string | null } | null;
+  /** This Ambassador's own signed agreement link (lead_product_assignments.ambassador_signed_agreement_link,
+   * matched via ambassador_user_id) — only populated for a pure Ambassador viewer; null until a sales person
+   * uploads one, so the profile menu's "My Agreement" item only appears once it exists. */
+  myAgreementLink: string | null;
   calls: CallEv[];
   meetings: MeetEv[];
   references: SimpleEv[];

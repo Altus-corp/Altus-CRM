@@ -7,6 +7,7 @@ import { DASHES, DEFAULT_DASH, PERIODS, TONES, dashesFor, modulesFor, primaryRol
 import * as M from "@/app/lib/crm2/metrics";
 import type { LeadRow, Workspace } from "@/app/lib/crm2/types";
 import { refreshWorkspace, v2ClaimLead, v2CreateAmbassadorLead, v2CreateLead } from "@/app/crm/actions";
+import { signOut } from "@/app/dashboard/actions";
 import { CrmCtx, useCrm, type Ctx, type Route } from "./context";
 import { TableQCtx } from "./DataTable";
 import { DashboardBody, ListWin, type DX } from "./dashboards";
@@ -17,7 +18,7 @@ import { assignableOpts, canAssignOwner, ownerOpts, type FilterDef, type FilterS
 import { BulkImportLeadsDialog } from "@/components/leads/admin-lead-import";
 import { displayProductCode } from "@/app/lib/product-display";
 import { SignatureMenuItem } from "@/components/dashboard/signature-menu-item";
-import { Avatar, Icon, Popover, PortalCtx, ToastHost, Win, cap, fmt, toneStyle, usePop, useToast } from "./ui";
+import { Avatar, Icon, Pill, Popover, PortalCtx, ToastHost, Win, cap, fmt, toneStyle, usePop, useToast } from "./ui";
 
 export function CrmApp({ initial, initialRoute }: { initial: Workspace; initialRoute: Route }) {
   const [portal, setPortal] = useState<HTMLElement | null>(null);
@@ -68,7 +69,7 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
       <main className="main">
         <TitleBar title={title} module={mod.label} focus={focus} setFocus={setFocus} onAdd={canAddLead && mod.id !== "admin" && mod.id !== "control" ? () => setAdding(true) : undefined} />
         {ws.warnings.length > 0 && <div className="sample" style={{ flex: "none" }}>{ws.warnings.join(" · ")}</div>}
-        {isDash ? <DashArea dashId={dashId} lockDash={mod.id !== "dashboards"} onList={(t, r) => setListWin({ title: t, rows: r })} /> : <PageBody mod={mod.id} page={route.page} />}
+        {isDash ? <DashArea key={dashId} dashId={dashId} lockDash={mod.id !== "dashboards"} onList={(t, r) => setListWin({ title: t, rows: r })} /> : <PageBody mod={mod.id} page={route.page} />}
       </main></div>
     <nav className="mnav">{mobileTabs(role).map(([m, p, ic, l]) => <button key={l} className={route.module === m && (!p || route.page === p) ? "on" : ""} onClick={() => (m === "more" ? setSheet("modules") : go({ module: m, page: p || undefined }))}><Icon n={ic} s="l" />{l}</button>)}</nav>
     {canAddLead && <button className="fab" onClick={() => setAdding(true)}><Icon n="plus" /></button>}
@@ -84,9 +85,12 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
 /** Grouped nav items (e.g. "Products") collapse into a dropdown — closed by default, auto-opens if it holds the current page. */
 function Nav({ items, cur, pick }: { items: ReturnType<typeof sidebar>; cur: string; pick: (id: string) => void }) {
   const curGroup = items.find((i) => i.id === cur)?.group;
-  const [open, setOpen] = useState<Set<string>>(() => new Set());
-  const isOpen = (grp: string) => open.has(grp) || grp === curGroup;
-  const toggle = (grp: string) => setOpen((s) => { const n = new Set(s); if (n.has(grp)) n.delete(grp); else n.add(grp); return n; });
+  // Explicit clicks on the group header always win over the "auto-open because it holds the current page"
+  // default — otherwise, once you're on a page inside the group, curGroup forces it open forever and the
+  // header toggle (which only touched the auto-open set) could never actually close it.
+  const [override, setOverride] = useState<Map<string, boolean>>(() => new Map());
+  const isOpen = (grp: string) => (override.has(grp) ? override.get(grp)! : grp === curGroup);
+  const toggle = (grp: string) => setOverride((s) => { const n = new Map(s); n.set(grp, !isOpen(grp)); return n; });
   const out: ReactNode[] = []; let g: string | undefined; let bucket: ReactNode[] = [];
   const flush = () => { if (g) { const grp = g; out.push(<div key={"grp" + grp} className={`grp ${isOpen(grp) ? "" : "closed"}`}><button className="ni grp-h" onClick={() => toggle(grp)}><Icon n="cards" /><span className="nl">{grp}</span><Icon n="chevd" s="s" className="chev" /></button><div className="sub">{bucket}</div></div>); bucket = []; } };
   items.forEach((i) => {
@@ -150,6 +154,7 @@ function TitleBar({ title, module, focus, setFocus, onAdd }: { title: string; mo
       sampleColumns={ws.columns.map((c) => ({ label: c.label, field_key: c.key, source: c.source, field_type: c.fieldType, options: c.options, computed_from: c.computedFrom }))}
       products={ws.products} resolutions={ws.resolutions} salesPeople={bulkSalesPeople} />}
     {onAdd && <button className="btn red mob-hide" onClick={onAdd}><Icon n="plus" s="s" /> Add lead</button>}
+    {ws.ambassadorOwner && <AmbassadorOwnerBadge owner={ws.ambassadorOwner} />}
     <button className="ib mob-hide" title="Maximise (focus mode)" onClick={() => { setFocus(!focus); try { if (!focus) document.documentElement.requestFullscreen?.(); else if (document.fullscreenElement) document.exitFullscreen(); } catch {} }}><Icon n={focus ? "min" : "focus"} /></button>
     <AccountMenu />
     {pop.anchor && pop.key === "search" && (showResults || other) && <Popover anchor={pop.anchor} onClose={pop.close} width={460}>
@@ -181,8 +186,23 @@ function AccountMenu() {
       <button className="pi" onClick={() => { pop.close(); ctx.go({ module: "sales", page: "follow-ups" }); }}><span className="hi" style={{ ...toneStyle("rose"), width: 26, height: 26, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon n="flag" s="s" /></span>{overdue.length} follow-ups overdue</button>
       <button className="pi" onClick={() => { pop.close(); ctx.go({ module: "sales", page: "leads" }); }}><span className="hi" style={{ ...toneStyle("lav"), width: 26, height: 26, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon n="plus" s="s" /></span>{fresh.length} new inbound leads</button>
       <Link className="pi" href="/dashboard">All notifications (classic)</Link></Popover>}
-    {pop.anchor && pop.key === "me" && <Popover anchor={pop.anchor} onClose={pop.close} right><div className="ph">{ws.displayName}</div><SignatureMenuItem className="pi" /><Link className="pi" href="/dashboard/settings"><Icon n="mail" /> My email (SMTP)</Link><Link className="pi" href="/dashboard"><Icon n="ext" /> Back to classic CRM</Link></Popover>}
+    {pop.anchor && pop.key === "me" && <Popover anchor={pop.anchor} onClose={pop.close} right><div className="ph">{ws.displayName}</div>
+      {ctx.role === "ambassador"
+        ? <>{ws.myAgreementLink && <a className="pi" href={ws.myAgreementLink} target="_blank" rel="noreferrer"><Icon n="file" /> My Agreement</a>}
+          <form action={signOut}><button type="submit" className="pi" style={{ width: "100%", border: 0, background: "none", textAlign: "left", cursor: "pointer" }}><Icon n="ext" /> Sign out</button></form></>
+        : <><SignatureMenuItem className="pi" /><Link className="pi" href="/dashboard/settings"><Icon n="mail" /> My email (SMTP)</Link><Link className="pi" href="/dashboard"><Icon n="ext" /> Back to classic CRM</Link></>}
+    </Popover>}
   </div>;
+}
+/** Mirrors classic CRM's header pill for an Ambassador login — "Sales Person: X" plus a WhatsApp shortcut,
+ * so an Ambassador always knows (and can message) who manages their relationship. See getAmbassadorOwner(). */
+function AmbassadorOwnerBadge({ owner }: { owner: { label: string; phone: string | null } }) {
+  const digits = owner.phone?.replace(/\D/g, "");
+  const wa = digits ? `https://wa.me/${digits.length === 10 ? `91${digits}` : digits}` : undefined;
+  return <span className="mob-hide" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+    {wa && <a href={wa} target="_blank" rel="noreferrer" className="ib" title="Message Sales Person on WhatsApp" aria-label="Message Sales Person on WhatsApp" style={{ color: "#1DA851" }}><Icon n="wa" s="s" /></a>}
+    <Pill tone="rose"><b>Sales Person:</b>&nbsp;{owner.label}</Pill>
+  </span>;
 }
 const useCtx = useCrm;
 

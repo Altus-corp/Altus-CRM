@@ -21,6 +21,7 @@ import { UserRolesEditor } from "@/app/dashboard/users/user-roles-editor";
 import type { V2ManagedUser } from "@/app/crm/actions";
 import { useCrm, type Ctx } from "./context";
 import { DataTable, ShareWhatsApp, type Col } from "./DataTable";
+import { UserWindow } from "./UserWindow";
 import { FilterBar, KpiBar } from "./bars";
 import { applyFilters, groupLeadsByProduct, hiddenWithCustom, leadBulk, leadBulkAddValue, leadCard, leadCols, leadEditor, leadFilters, leadKpis, leadTone, useLeadEditor, type FilterDef, type FilterState, type Kpi } from "./leads";
 import { Avatar, Icon, Pill, Popover, fdt, toneStyle, usePop, useToast } from "./ui";
@@ -28,19 +29,24 @@ import { Avatar, Icon, Pill, Popover, fdt, toneStyle, usePop, useToast } from ".
 export type NavItem = { id: string; label: string; icon?: string; cnt?: number; group?: string };
 export function sidebar(ctx: Ctx, mod: string): NavItem[] {
   const { ws } = ctx; const isAdmin = ws.roles.includes("admin"); const isMgr = isAdmin || ws.roles.includes("sales_manager");
+  const isAmbassadorOnly = ws.roles.includes("ambassador") && !ws.roles.some((r) => r === "admin" || r === "sales_executive" || r === "sales_manager" || r === "consultant");
   const live = ws.rows.filter(M.isLive);
   if (mod === "dashboards") return dashesFor(ws.roles).map((d) => ({ id: d.id, label: d.label, icon: d.icon }));
   if (mod === "sales") return [
     { id: "leads", label: isMgr ? "Leads Master" : "My Leads", icon: "list", cnt: live.length },
     { id: "focus-leads", label: "Focused Leads", icon: "fire", cnt: live.filter((r) => r.focusedOn === indiaToday()).length },
     ...(isMgr ? [{ id: "team", label: "Team Leads", icon: "users" }] : []),
+    // Unassigned Leads is a sales/admin claim-work queue — an Ambassador has nothing to assign, so it never shows for them.
+    ...(isAmbassadorOnly ? [] : [{ id: "unassigned", label: "Unassigned Leads", icon: "user", cnt: ws.unassignedRows.length }]),
     { id: "uncategorized", label: "Uncategorized", icon: "layers", cnt: ws.rows.filter((r) => r.product === "UNCATEGORIZED").length },
     { id: "follow-ups", label: "Follow-ups", icon: "cal", cnt: live.filter((r) => r.nextFollowUp && (M.daysSince(r.nextFollowUp) ?? 0) >= 0).length },
     { id: "product-ALL", label: "All products", icon: "cards", group: "Products", cnt: live.length },
     ...ws.products.map((p) => ({ id: "product-" + p.code, label: displayProductCode(p.code), group: "Products", cnt: live.filter((r) => r.product === p.code).length })),
     { id: "dnd", label: "Do Not Call", icon: "ban", cnt: ws.rows.length - live.length },
     { id: "calls", label: "Call Log", icon: "phone" }, { id: "activity", label: "Activity Report", icon: "list" },
-    { id: "classic-templates", label: "Message Templates", icon: "note" },
+    // Message Templates is gated to admin/sales_executive/sales_manager on the classic page it links to
+    // (app/dashboard/message-templates/page.tsx) — an Ambassador clicking it would just get redirected away.
+    ...(isAmbassadorOnly ? [] : [{ id: "classic-templates", label: "Message Templates", icon: "note" }]),
   ];
   if (mod === "ambassadors") return [{ id: "dashboard", label: "Dashboard", icon: "home" }, { id: "mine", label: "My Ambassador", icon: "user", cnt: live.filter((r) => r.product === "AMBASSADOR").length }, { id: "accounts", label: "Ambassador Accounts", icon: "key", cnt: live.filter((r) => r.product === "AMBASSADOR" && !r.ambassadorHasAccount).length }, ...(isAdmin ? [{ id: "all", label: "All Ambassadors", icon: "users", cnt: M.ambassadorIds(ws).length }] : []), { id: "leads", label: "Ambassador Leads", icon: "list", cnt: ws.rows.filter((r) => r.ambassador).length + ws.ambassadorManagedRows.length }, { id: "targets", label: "Targets & Actuals", icon: "target" }, { id: "classic-ambassadors", label: "Ambassador workspace (classic)", icon: "ext" }];
   if (mod === "admin") return [{ id: "targets", label: "Targets Setup", icon: "target" }, { id: "users", label: "Users", icon: "user" }, { id: "team", label: "Teams", icon: "users" }, { id: "marketplace", label: "CRM Marketplace · API", icon: "key" }];
@@ -80,6 +86,10 @@ export function PageBody({ mod, page }: { mod: string; page: string }) {
     if (page === "leads") return <LeadPage pid="sales-leads" rows={live.filter((r) => r.product !== "UNCATEGORIZED")} sort={{ k: "score", dir: -1 }} />;
     if (page === "focus-leads") return <LeadPage pid="sales-focus" rows={live.filter((r) => r.focusedOn === indiaToday())} sort={{ k: "score", dir: -1 }} />;
     if (page === "team") return <LeadPage pid="sales-team" rows={live.filter((r) => r.owner)} group="owner" />;
+    if (page === "unassigned") {
+      const isAmbassadorOnly = ws.roles.includes("ambassador") && !ws.roles.some((r) => r === "admin" || r === "sales_executive" || r === "sales_manager" || r === "consultant");
+      return isAmbassadorOnly ? <LeadPage pid="sales-leads" rows={live.filter((r) => r.product !== "UNCATEGORIZED")} sort={{ k: "score", dir: -1 }} /> : <LeadPage pid="sales-unassigned" rows={ws.unassignedRows} sort={{ k: "createdAt", dir: -1 }} />;
+    }
     if (page === "uncategorized") return <LeadPage pid="sales-uncat" rows={ws.rows.filter((r) => r.product === "UNCATEGORIZED")} />;
     if (page === "follow-ups") return <LeadPage pid="sales-fu" rows={live.filter((r) => r.nextFollowUp)} group="nextFollowUp" sort={{ k: "nextFollowUp", dir: 1 }} />;
     if (page.startsWith("product-")) { const code = page.slice(8); const p = ws.products.find((x) => x.code === code); return <LeadPage key={page} pid={"sales-" + page} rows={code === "ALL" ? live : live.filter((r) => r.product === code)} kanbanStages={p?.stages.map((s) => s.name)} />; }
@@ -228,6 +238,7 @@ function AdminUsersPage() {
   const [data, setData] = useState<{ users: V2ManagedUser[]; transferUsers: { id: string; name: string }[] } | null>(null);
   const [error, setError] = useState(""); const [gen, setGen] = useState(0);
   const [f, setF] = useState<FilterState>({}); const [q, setQ] = useState(""); const [k, setK] = useState<string | null>(null);
+  const [opened, setOpened] = useState<V2ManagedUser | null>(null);
   useEffect(() => { let live = true; v2ListUsers().then((d) => live && setData(d)).catch((e) => live && setError(e instanceof Error ? e.message : "Unable to load users.")); return () => { live = false; }; }, [gen]);
   if (error) return <Center tone="rose" icon="info" title="Could not load users" text={error} />;
   if (!data) return <div className="empty">Loading users…</div>;
@@ -236,7 +247,8 @@ function AdminUsersPage() {
   return <>
     <FilterBar defs={filters} rows={data.users} state={f} setState={setF} q={q} setQ={setQ} lead={<><button className="btn" onClick={() => setGen((g) => g + 1)} title="Reload — a created/edited/suspended/deleted user doesn't appear until refreshed"><Icon n="refresh" s="s" /></button><UserModal /></>} />
     <KpiBar kpis={kp} active={k} onPick={setK} />
-    <DataTable<V2ManagedUser> id="admin-users" rows={shown} q={q} cols={userCols(data.transferUsers)} frozen={1} views={["table", "cards"]} exportName="Users" />
+    <DataTable<V2ManagedUser> id="admin-users" rows={shown} q={q} cols={userCols(data.transferUsers)} frozen={1} views={["table", "cards"]} exportName="Users" onOpen={(r) => setOpened(r)} />
+    {opened && <UserWindow user={opened} onClose={() => { setOpened(null); setGen((g) => g + 1); }} />}
   </>;
 }
 /** Same Leads Management API key UI as /dashboard/crm-market-place, embedded here (same server actions, no backend changes). */

@@ -2592,8 +2592,10 @@ export async function manuallyAssignLeads(formData: FormData) {
     );
   if (!isAdmin && assignments.some((assignment) => assignment.is_ambassador))
     throw new Error("Only an admin can reassign an Ambassador.");
-  if (!isAdmin && assignments.some((assignment) => assignment.assigned_to !== userId))
-    throw new Error("You can only assign product work that is currently assigned to you.");
+  // A manager may hand out work that's currently unassigned (the Unassigned Leads pool), not just
+  // reassign what's already theirs — team membership of the destination user is still checked above.
+  if (!isAdmin && assignments.some((assignment) => assignment.assigned_to !== userId && assignment.assigned_to !== null))
+    throw new Error("You can only assign product work that is currently assigned to you or unassigned.");
   const assignedAt = new Date().toISOString();
   const focusedOn = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",
@@ -2614,7 +2616,7 @@ export async function manuallyAssignLeads(formData: FormData) {
       assignments.map((assignment) => assignment.id),
     )
     .select("id");
-  if (!isAdmin) assignmentUpdate = assignmentUpdate.eq("assigned_to", userId);
+  if (!isAdmin) assignmentUpdate = assignmentUpdate.or(`assigned_to.eq.${userId},assigned_to.is.null`);
   const { data: updatedAssignments, error } = await assignmentUpdate;
   if (error || updatedAssignments?.length !== assignments.length)
     throw new Error(error?.message ?? "One or more leads changed before they could be assigned.");

@@ -5,6 +5,7 @@ import { createAdminClient } from "@/app/lib/supabase/admin";
 import { getSalesManagerTeamMemberIds } from "@/app/lib/sales-manager-team";
 import { addressFromAmbassadorSummary, LEAD_ADDRESS_FIELD_DEFINITIONS, leadAddressFieldKeyForColumn } from "@/app/lib/lead-address-fields";
 import { attendanceForEmail, getWmsAttendance, toWmsProfileImageUrl } from "@/app/lib/wms-attendance";
+import { getAmbassadorOwner } from "@/app/lib/ambassador-owner";
 import type { AppRole } from "@/app/lib/roles";
 import { DEFAULT_RESOLUTION_BUCKETS, type BucketKey } from "./config";
 import type { CallEv, HygieneRule, LeadRow, MeetEv, Person, ProductDef, ResolutionDef, SimpleEv, TargetSet, Workspace } from "./types";
@@ -36,6 +37,16 @@ export async function loadWorkspace(user: User): Promise<Workspace> {
   const isAmbassadorOnly = user.roles.includes("ambassador") && !isAdmin && !user.roles.some((r) => SALES_ROLES.includes(r));
   const isMarketingOnly = !isAdmin && !user.roles.some((r) => SALES_ROLES.includes(r)) && !isAmbassadorOnly;
   const since60 = new Date(Date.now() - 60 * DAY).toISOString();
+  // Same "who manages this Ambassador" lookup classic CRM uses for its header "Sales Person: X" badge.
+  const ambassadorOwnerResult = isAmbassadorOnly ? await getAmbassadorOwner().catch(() => undefined) : undefined;
+  const ambassadorOwner = ambassadorOwnerResult ? { label: ambassadorOwnerResult.label, phone: ambassadorOwnerResult.phone ?? null } : null;
+  // This Ambassador's own signed agreement, if a sales person has uploaded one — drives the profile menu's
+  // "My Agreement" item (hidden entirely until this is set).
+  let myAgreementLink: string | null = null;
+  if (isAmbassadorOnly) {
+    const { data: myAsg } = await db.from("lead_product_assignments").select("ambassador_signed_agreement_link").eq("ambassador_user_id", user.userId).eq("is_active", true).not("ambassador_signed_agreement_link", "is", null).limit(1).maybeSingle();
+    myAgreementLink = myAsg?.ambassador_signed_agreement_link ? s(myAsg.ambassador_signed_agreement_link) : null;
+  }
 
   /* people + roles */
   const [{ data: profiles }, { data: roleRows }, { data: teamRows }] = await Promise.all([
@@ -103,9 +114,26 @@ export async function loadWorkspace(user: User): Promise<Workspace> {
 
   /* assignments (lead × product) */
   const sel = "id, lead_id, product_id, stage_id, latest_resolution_id, assigned_to, assigned_at, next_follow_up_at, focused_on, is_new_inbound, is_active, updated_at, ambassador_user_id, ambassador_signed_agreement_link, lead:leads!inner(id, lead_number, first_name, last_name, email, phone, phone_key, created_at, custom_data, lead_database, ambassador_imported_by, created_by)";
+  /** For a pure Ambassador viewer, classic CRM's Lead Master/Focus shows both leads they personally imported
+   * (leads.ambassador_imported_by) AND leads a salesperson tagged them on via the Channel Partner picker
+   * (lead_channel_partners) — including that table's own `focused_on`, which can differ from the assignment's.
+   * Mirror both here so crm2 doesn't silently drop channel-partner-tagged leads from this viewer's rows. */
+  let partnerFocusByLead = new Map<string, string | null>();
+  let ambassadorLeadIds: string[] = [];
+  if (isAmbassadorOnly) {
+    const [{ data: partnerRows }, { data: importedRows }] = await Promise.all([
+      db.from("lead_channel_partners").select("lead_id, focused_on").eq("ambassador_id", user.userId),
+      db.from("leads").select("id").eq("ambassador_imported_by", user.userId),
+    ]);
+    partnerFocusByLead = new Map((partnerRows ?? []).map((r: Raw) => [s(r.lead_id), r.focused_on ? s(r.focused_on) : null]));
+    ambassadorLeadIds = [...new Set([...(importedRows ?? []).map((r: Raw) => s(r.id)), ...partnerFocusByLead.keys()])];
+  }
   const asg = await pageAll<Raw>((from, to) => {
     let q = db.from("lead_product_assignments").select(sel).eq("is_active", true);
-    if (isAmbassadorOnly) q = q.eq("lead.ambassador_imported_by", user.userId);
+    // PostgREST's or() can't reference an embedded/joined table's column (only top-level filters can), so
+    // resolve the Ambassador's own-imported + channel-partner-tagged lead ids above, then filter on the
+    // plain lead_id column here instead of trying `.or("lead.ambassador_imported_by.eq...,lead_id.in...")`.
+    if (isAmbassadorOnly) q = ambassadorLeadIds.length ? q.in("lead_id", ambassadorLeadIds) : q.is("id", null);
     else if (!isAdmin && !isMarketingOnly) q = q.in("assigned_to", scope);
     return q.order("created_at", { ascending: false }).range(from, to) as unknown as PromiseLike<{ data: Raw[] | null; error: { message: string } | null }>;
   });
@@ -172,7 +200,8 @@ export async function loadWorkspace(user: User): Promise<Workspace> {
       resolution: res?.name ?? null, resolutionId: res?.id ?? null, bucket: res ? res.bucket : last ? "approach" : "new",
       owner: a.assigned_to ? s(a.assigned_to) : null, assignedAt: a.assigned_at ? s(a.assigned_at) : null, nextFollowUp: a.next_follow_up_at ? s(a.next_follow_up_at) : null,
       lastCalledAt: last, calls: cc[0], connected: cc[1], createdAt: s(L.created_at), source: s(L.lead_database).replace(/_/g, " "),
-      ambassador: importer && ambIds.has(importer) ? importer : null, isNew: !!a.is_new_inbound, focusedOn: a.focused_on ? s(a.focused_on) : null,
+      ambassador: importer && ambIds.has(importer) ? importer : null, isNew: !!a.is_new_inbound,
+      focusedOn: isAmbassadorOnly ? (partnerFocusByLead.get(s(L.id)) ?? (a.focused_on ? s(a.focused_on) : null)) : (a.focused_on ? s(a.focused_on) : null),
       ambassadorHasAccount: !!a.ambassador_user_id, custom, photo: photoByPhone.get(s(L.phone_key)) ?? null,
       agreementLink: a.ambassador_signed_agreement_link ? s(a.ambassador_signed_agreement_link) : null,
     };
@@ -213,6 +242,14 @@ export async function loadWorkspace(user: User): Promise<Workspace> {
     }
   }
 
+  /* Unassigned Leads (v2-only addition): every active product assignment with no owner yet, visible to
+   * every sales/admin role (unlike `rows`, which a sales exec only sees their own slice of) so anyone on the
+   * sales side can see what's waiting to be claimed. Never merged into `rows`, so it can't inflate other
+   * tabs/dashboards/KPIs — only admins/managers can actually assign one, via the same Sales person column
+   * permission used everywhere else (assignableOpts/canAssignOwner); everyone else sees it read-only. An
+   * Ambassador has nothing to claim here, so it's never fetched for that viewer. */
+  const unassignedRows: LeadRow[] = isAmbassadorOnly ? [] : (await pageAll<Raw>((from, to) => db.from("lead_product_assignments").select(sel).eq("is_active", true).is("assigned_to", null).order("created_at", { ascending: false }).range(from, to) as unknown as PromiseLike<{ data: Raw[] | null; error: { message: string } | null }>, 5000)).data.map(buildRow);
+
   /* meetings, references, ambassador appointments, ambassador lead inflow */
   const [zoom, meet, refs, ambL] = await Promise.all([
     db.from("lead_zoom_meetings").select("host_user_id, start_time, created_at, lead_id").gte("start_time", since60).limit(5000),
@@ -228,5 +265,5 @@ export async function loadWorkspace(user: User): Promise<Workspace> {
   const ambProduct = products.find((p) => p.code.toUpperCase() === "AMBASSADOR");
   const ambAppointed: SimpleEv[] = asg.data.filter((a) => ambProduct && s(a.product_id) === ambProduct.id && a.latest_resolution_id && resById.get(s(a.latest_resolution_id))?.bucket === "closing" && a.assigned_to).map((a) => ({ u: s(a.assigned_to), t: s(a.updated_at), leadId: s((a.lead as Raw)?.id), name: leadName((a.lead as Raw) ?? {}) }));
 
-  return { generatedAt: new Date().toISOString(), me: user.userId, roles: user.roles, displayName: user.displayName, scope, people, photos, products, resolutions, rows, ambassadorManagedRows, calls: callEv, meetings, references, ambAppointed, ambLeads, targets, hygiene, columns, warnings };
+  return { generatedAt: new Date().toISOString(), me: user.userId, roles: user.roles, displayName: user.displayName, scope, people, photos, products, resolutions, rows, ambassadorManagedRows, unassignedRows, ambassadorOwner, myAgreementLink, calls: callEv, meetings, references, ambAppointed, ambLeads, targets, hygiene, columns, warnings };
 }
