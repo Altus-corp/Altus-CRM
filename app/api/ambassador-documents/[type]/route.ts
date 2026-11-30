@@ -16,21 +16,39 @@ export async function GET(request: NextRequest, context: { params: Promise<{ typ
     const externalId = request.nextUrl.searchParams.get("externalId") ?? "";
     if (!/^[0-9a-f-]{36}$/i.test(externalId)) return Response.json({ ok: false, error: "Invalid document reference." }, { status: 400 });
 
-    const admin = createAdminClient();
-    const { data: lead, error: leadError } = await admin
-      .from("leads")
-      .select("id, assigned_to")
-      .eq("external_source", "altuscorp_ambassador")
-      .eq("external_id", externalId)
-      .maybeSingle();
-    if (leadError || !lead) return Response.json({ ok: false, error: "This Ambassador record is not available." }, { status: 404 });
+    // The selfie is also mirrored as this contact's shared avatar photo (lead_photos, keyed by phone) and
+    // can therefore render on leads owned by sales people who have no relationship to this Ambassador's
+    // record at all — so it only needs the viewer to be a signed-in CRM user, same bar as any other avatar
+    // photo. The actual KYC documents (PAN, cheque, KYC ID, GST) stay restricted to who can manage this Ambassador.
+    if (type !== "selfie") {
+      const admin = createAdminClient();
+      const { data: lead, error: leadError } = await admin
+        .from("leads")
+        .select("id")
+        .eq("external_source", "altuscorp_ambassador")
+        .eq("external_id", externalId)
+        .maybeSingle();
+      if (leadError || !lead) return Response.json({ ok: false, error: "This Ambassador record is not available." }, { status: 404 });
 
-    let allowed = user.roles.includes("admin") || lead.assigned_to === user.userId;
-    if (!allowed && user.roles.includes("sales_manager")) {
-      const teamMemberIds = await getSalesManagerTeamMemberIds(user.userId);
-      allowed = Boolean(lead.assigned_to && teamMemberIds.includes(lead.assigned_to));
+      // Real ownership lives on the AMBASSADOR product assignment, not leads.assigned_to — that column is
+      // a legacy single-product field the multi-product assignment system never populates for these leads,
+      // so it was always null here and silently denied every non-admin, even the correctly assigned owner.
+      const { data: assignment } = await admin
+        .from("lead_product_assignments")
+        .select("assigned_to, product:lead_products!inner(code)")
+        .eq("lead_id", lead.id)
+        .eq("is_active", true)
+        .eq("product.code", "AMBASSADOR")
+        .maybeSingle();
+      const assignedTo = assignment?.assigned_to ?? null;
+
+      let allowed = user.roles.includes("admin") || assignedTo === user.userId;
+      if (!allowed && user.roles.includes("sales_manager")) {
+        const teamMemberIds = await getSalesManagerTeamMemberIds(user.userId);
+        allowed = Boolean(assignedTo && teamMemberIds.includes(assignedTo));
+      }
+      if (!allowed) return Response.json({ ok: false, error: "You do not have access to this Ambassador's documents." }, { status: 403 });
     }
-    if (!allowed) return Response.json({ ok: false, error: "You do not have access to this Ambassador's documents." }, { status: 403 });
 
     const apiKey = process.env.ALTUSCORP_EXTERNAL_LEADS_API_KEY?.trim();
     const baseUrl = (process.env.ALTUSCORP_EXTERNAL_LEADS_API_BASE_URL?.trim() || "https://altuscorp.in/api/external").replace(/\/$/, "");

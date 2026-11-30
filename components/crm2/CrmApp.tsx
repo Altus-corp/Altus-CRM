@@ -188,9 +188,9 @@ function AccountMenu() {
       <Link className="pi" href="/dashboard">All notifications (classic)</Link></Popover>}
     {pop.anchor && pop.key === "me" && <Popover anchor={pop.anchor} onClose={pop.close} right><div className="ph">{ws.displayName}</div>
       {ctx.role === "ambassador"
-        ? <>{ws.myAgreementLink && <a className="pi" href={ws.myAgreementLink} target="_blank" rel="noreferrer"><Icon n="file" /> My Agreement</a>}
-          <form action={signOut}><button type="submit" className="pi" style={{ width: "100%", border: 0, background: "none", textAlign: "left", cursor: "pointer" }}><Icon n="ext" /> Sign out</button></form></>
+        ? ws.myAgreementLink && <a className="pi" href={ws.myAgreementLink} target="_blank" rel="noreferrer"><Icon n="file" /> My Agreement</a>
         : <><SignatureMenuItem className="pi" /><Link className="pi" href="/dashboard/settings"><Icon n="mail" /> My email (SMTP)</Link><Link className="pi" href="/dashboard"><Icon n="ext" /> Back to classic CRM</Link></>}
+      <form action={signOut}><button type="submit" className="pi" style={{ width: "100%", border: 0, background: "none", textAlign: "left", cursor: "pointer" }}><Icon n="ext" /> Sign out</button></form>
     </Popover>}
   </div>;
 }
