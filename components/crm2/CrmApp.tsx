@@ -16,6 +16,7 @@ import { PageBody, sidebar } from "./pages";
 import { assignableOpts, canAssignOwner, ownerOpts, type FilterDef, type FilterState, type Kpi } from "./leads";
 import { BulkImportLeadsDialog } from "@/components/leads/admin-lead-import";
 import { displayProductCode } from "@/app/lib/product-display";
+import { SignatureMenuItem } from "@/components/dashboard/signature-menu-item";
 import { Avatar, Icon, Popover, PortalCtx, ToastHost, Win, cap, fmt, toneStyle, usePop, useToast } from "./ui";
 
 export function CrmApp({ initial, initialRoute }: { initial: Workspace; initialRoute: Route }) {
@@ -180,7 +181,7 @@ function AccountMenu() {
       <button className="pi" onClick={() => { pop.close(); ctx.go({ module: "sales", page: "follow-ups" }); }}><span className="hi" style={{ ...toneStyle("rose"), width: 26, height: 26, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon n="flag" s="s" /></span>{overdue.length} follow-ups overdue</button>
       <button className="pi" onClick={() => { pop.close(); ctx.go({ module: "sales", page: "leads" }); }}><span className="hi" style={{ ...toneStyle("lav"), width: 26, height: 26, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon n="plus" s="s" /></span>{fresh.length} new inbound leads</button>
       <Link className="pi" href="/dashboard">All notifications (classic)</Link></Popover>}
-    {pop.anchor && pop.key === "me" && <Popover anchor={pop.anchor} onClose={pop.close} right><div className="ph">{ws.displayName}</div><Link className="pi" href="/dashboard/settings"><Icon n="mail" /> My email (SMTP)</Link><Link className="pi" href="/dashboard"><Icon n="ext" /> Back to classic CRM</Link></Popover>}
+    {pop.anchor && pop.key === "me" && <Popover anchor={pop.anchor} onClose={pop.close} right><div className="ph">{ws.displayName}</div><SignatureMenuItem className="pi" /><Link className="pi" href="/dashboard/settings"><Icon n="mail" /> My email (SMTP)</Link><Link className="pi" href="/dashboard"><Icon n="ext" /> Back to classic CRM</Link></Popover>}
   </div>;
 }
 const useCtx = useCrm;

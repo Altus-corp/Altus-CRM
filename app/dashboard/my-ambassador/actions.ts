@@ -14,9 +14,9 @@ const AGREEMENT_STATUSES = new Set(["Abandoned", "Agreement Sent", "Agreement Si
 const SIGNED_RESOLUTION_KEYS = ["agreementsignedwaived", "agreementsignedorwaived", "agreementsignedwaivedoff", "agreementsignedorwaivedoff"];
 
 // Agreement Status is not merely display text: it controls the real stage
-// and resolution that power the Pre Sales/Onboarding Ambassador views.
+// and resolution that power the Pre Sales/Onboarded views.
 // "Agreement Signed" (in whichever spelling the Signed/Waived resolution is
-// configured with) is the only outcome that reaches Onboarding Ambassador;
+// configured with) is the only outcome that reaches Onboarded;
 // every other outcome belongs in Pre Sales until it is signed, so every
 // write path (manual create, admin edit, sales status change, document
 // upload) must resolve the same stage/resolution for a given status.
@@ -28,9 +28,10 @@ async function resolveAmbassadorWorkflowPatch(supabase: ReturnType<typeof create
   if (stagesError || resolutionsError) throw new Error(stagesError?.message || resolutionsError?.message || "Unable to load the Ambassador workflow.");
   const patch: Record<string, unknown> = { is_ambassador: true, is_active: true };
   if (agreementStatus === "Agreement Signed") {
-    const onboarding = (stages ?? []).find((stage) => workflowKey(stage.name) === "onboardingambassador");
+    const onboarding = (stages ?? []).find((stage) => workflowKey(stage.name) === "onboarded");
     const signed = (resolutions ?? []).find((resolution) => SIGNED_RESOLUTION_KEYS.includes(workflowKey(resolution.name)));
-    if (!onboarding || !signed) throw new Error("Configure Onboarding Ambassador and Agreement Signed / Waived before marking this Ambassador as signed.");
+    if (!onboarding) throw new Error(`No active "Onboarded" stage is configured for the AMBASSADOR product (Control Panel → Products). Active stages found: ${(stages ?? []).map((s) => s.name).join(", ") || "none"}.`);
+    if (!signed) throw new Error(`No active "Agreement Signed / Waived" resolution is configured (Control Panel → Stage Buckets / Resolutions). Active resolutions found: ${(resolutions ?? []).map((r) => r.name).join(", ") || "none"}.`);
     return Object.assign(patch, { stage_id: onboarding.id, latest_resolution_id: signed.id, is_closed: true, focused_on: null, next_follow_up_at: null });
   }
   const preSales = (stages ?? []).find((stage) => workflowKey(stage.name) === "presales");
@@ -45,7 +46,7 @@ async function resolveAmbassadorWorkflowPatch(supabase: ReturnType<typeof create
 // A one-time admin fix for Ambassador records created before stage/resolution
 // routing existed on every write path. Reads whichever resolution each
 // record already carries (set by hand on the lead) and moves its stage to
-// match — Onboarding Ambassador if that resolution is a Signed/Waived
+// match — Onboarded if that resolution is a Signed/Waived
 // variant, Pre Sales otherwise — without anyone re-selecting anything.
 export async function backfillAmbassadorWorkflowStages(): Promise<{ ok: boolean; message: string }> {
   try {
@@ -59,8 +60,8 @@ export async function backfillAmbassadorWorkflowStages(): Promise<{ ok: boolean;
     ]);
     if (stagesError || resolutionsError) throw new Error(stagesError?.message || resolutionsError?.message || "Unable to load the Ambassador workflow.");
     const preSales = (stages ?? []).find((stage) => workflowKey(stage.name) === "presales");
-    const onboarding = (stages ?? []).find((stage) => workflowKey(stage.name) === "onboardingambassador");
-    if (!preSales || !onboarding) throw new Error("Configure Pre Sales and Onboarding Ambassador stages before running this.");
+    const onboarding = (stages ?? []).find((stage) => workflowKey(stage.name) === "onboarded");
+    if (!preSales || !onboarding) throw new Error("Configure Pre Sales and Onboarded stages before running this.");
     const signedResolutionIds = new Set((resolutions ?? []).filter((resolution) => SIGNED_RESOLUTION_KEYS.includes(workflowKey(resolution.name))).map((resolution) => resolution.id));
     const resolutionNameById = new Map((resolutions ?? []).map((resolution) => [resolution.id, resolution.name]));
 
@@ -95,7 +96,7 @@ export async function backfillAmbassadorWorkflowStages(): Promise<{ ok: boolean;
         lead_id: assignment.lead_id,
         lead_product_assignment_id: assignment.id,
         activity_type: "ambassador_record_updated",
-        note: `Ambassador stage synced to its current resolution (moved to ${isSigned ? "Onboarding Ambassador" : "Pre Sales"}).`,
+        note: `Ambassador stage synced to its current resolution (moved to ${isSigned ? "Onboarded" : "Pre Sales"}).`,
         created_by: user.userId,
       });
       if (isSigned) movedToOnboarding += 1; else movedToPreSales += 1;
@@ -104,7 +105,7 @@ export async function backfillAmbassadorWorkflowStages(): Promise<{ ok: boolean;
     revalidatePath("/dashboard/leads");
     revalidatePath("/dashboard/senior-ambassadors");
     const total = movedToOnboarding + movedToPreSales;
-    return { ok: true, message: total ? `${total} Ambassador record${total === 1 ? "" : "s"} synced (${movedToOnboarding} to Onboarding Ambassador, ${movedToPreSales} to Pre Sales).` : "No Ambassador records needed syncing." };
+    return { ok: true, message: total ? `${total} Ambassador record${total === 1 ? "" : "s"} synced (${movedToOnboarding} to Onboarded, ${movedToPreSales} to Pre Sales).` : "No Ambassador records needed syncing." };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : "Unable to sync Ambassador stages." };
   }
@@ -526,10 +527,10 @@ export async function syncAltusCorpAmbassadors(actorUserId?: string): Promise<Ex
     if (!product) throw new Error("Create an active AMBASSADOR product before syncing Ambassador records.");
     const key = (value: string | null | undefined) => cleanText(value, 200).toLowerCase().replace(/[^a-z0-9]+/g, "");
     const preSales = (stages ?? []).find((stage) => stage.product_id === product.id && key(stage.name) === "presales");
-    const onboarding = (stages ?? []).find((stage) => stage.product_id === product.id && key(stage.name) === "onboardingambassador");
+    const onboarding = (stages ?? []).find((stage) => stage.product_id === product.id && key(stage.name) === "onboarded");
     const agreementSent = (resolutions ?? []).find((resolution) => key(resolution.name) === "agreementsent");
     const agreementSigned = (resolutions ?? []).find((resolution) => ["agreementsignedwaived", "agreementsignedorwaived", "agreementsignedwaivedoff", "agreementsignedorwaivedoff"].includes(key(resolution.name)));
-    if (!preSales || !onboarding || !agreementSent || !agreementSigned) throw new Error("Configure Pre Sales, Onboarding Ambassador, Agreement Sent, and Agreement Signed / Waived before syncing.");
+    if (!preSales || !onboarding || !agreementSent || !agreementSigned) throw new Error("Configure Pre Sales, Onboarded, Agreement Sent, and Agreement Signed / Waived before syncing.");
     // The actual custom_data key for "Ambassador Import Summary" is
     // admin-generated (label slug + a random suffix) once that column
     // exists, so it is looked up by label instead of assuming a fixed key.
@@ -654,7 +655,7 @@ export async function syncAltusCorpAmbassadors(actorUserId?: string): Promise<Ex
       if (assignmentError || !assignment) { skipped += 1; if (skipReasons.length < 3) skipReasons.push(assignmentError?.message || "The Ambassador product assignment could not be created."); continue; }
       if (justSigned) await supabase.from("lead_product_assignments").update({ is_active: false, is_closed: true, focused_on: null, next_follow_up_at: null }).eq("lead_id", leadId).neq("product_id", product.id).eq("is_active", true).eq("is_closed", false);
       await supabase.from("lead_external_sources").upsert({ lead_id: leadId, source, external_id: externalId }, { onConflict: "source,external_id" });
-      await supabase.from("lead_activities").insert({ lead_id: leadId, lead_product_assignment_id: assignment.id, activity_type: "altuscorp_ambassador_synced", note: `Ambassador agreement synced from AltusCorp (${signed ? "Agreement Signed / Waived — Onboarding Ambassador" : "Agreement Sent — Pre Sales"}).`, metadata: { external_id: externalId, has_signed_pdf: signed, matched_by_cell_number: Boolean(phoneMatchedLead), updated_at: record.updatedAt ?? null }, created_by: actor.userId });
+      await supabase.from("lead_activities").insert({ lead_id: leadId, lead_product_assignment_id: assignment.id, activity_type: "altuscorp_ambassador_synced", note: `Ambassador agreement synced from AltusCorp (${signed ? "Agreement Signed / Waived — Onboarded" : "Agreement Sent — Pre Sales"}).`, metadata: { external_id: externalId, has_signed_pdf: signed, matched_by_cell_number: Boolean(phoneMatchedLead), updated_at: record.updatedAt ?? null }, created_by: actor.userId });
       if (record.documents?.selfie?.url && phone) await mirrorAmbassadorSelfieAsPhoto(externalId, phone, supabase);
     }
     revalidatePath("/dashboard/my-ambassador"); revalidatePath("/dashboard/leads"); revalidatePath("/dashboard");
@@ -867,7 +868,7 @@ export async function updateAmbassadorDetails(assignmentId: string, input: Ambas
 
     const { error } = await supabase.from("lead_product_assignments").update(patch).eq("id", assignmentId);
     if (error) throw new Error(error.message);
-    const workflowNote = data.agreementStatus === "Agreement Signed" ? " Moved from Pre Sales to Onboarding Ambassador." : "";
+    const workflowNote = data.agreementStatus === "Agreement Signed" ? " Moved from Pre Sales to Onboarded." : "";
     await supabase.from("lead_activities").insert({ lead_id: assignment.lead_id, lead_product_assignment_id: assignmentId, activity_type: "ambassador_record_updated", note: `Ambassador commercial details updated by an administrator.${workflowNote}`, created_by: user.userId });
     revalidatePath("/dashboard/my-ambassador");
     revalidatePath("/dashboard/leads");
@@ -921,7 +922,7 @@ export async function updateAmbassadorAgreementStatus(assignmentId: string, agre
       lead_id: assignment.lead_id,
       lead_product_assignment_id: assignmentId,
       activity_type: "ambassador_agreement_status_updated",
-      note: `Ambassador agreement status changed to ${status}${status === "Agreement Signed" ? "; moved to Onboarding Ambassador." : "."}`,
+      note: `Ambassador agreement status changed to ${status}${status === "Agreement Signed" ? "; moved to Onboarded." : "."}`,
       metadata: { agreement_status: status },
       created_by: user.userId,
     });
@@ -980,9 +981,10 @@ export async function uploadAmbassadorAgreementDocument(formData: FormData): Pro
       supabase.from("lead_resolutions").select("id, name").eq("is_active", true),
     ]);
     if (stagesError || resolutionsError) throw new Error(stagesError?.message || resolutionsError?.message || "Unable to load the Ambassador workflow.");
-    const onboarding = (stages ?? []).find((stage) => workflowKey(stage.name) === "onboardingambassador");
+    const onboarding = (stages ?? []).find((stage) => workflowKey(stage.name) === "onboarded");
     const signed = (resolutions ?? []).find((resolution) => SIGNED_RESOLUTION_KEYS.includes(workflowKey(resolution.name)));
-    if (!onboarding || !signed) throw new Error("Configure Onboarding Ambassador and Agreement Signed / Waived before uploading an agreement.");
+    if (!onboarding) throw new Error(`No active "Onboarded" stage is configured for the AMBASSADOR product (Control Panel → Products). Active stages found: ${(stages ?? []).map((s) => s.name).join(", ") || "none"}.`);
+    if (!signed) throw new Error(`No active "Agreement Signed / Waived" resolution is configured (Control Panel → Stage Buckets / Resolutions). Active resolutions found: ${(resolutions ?? []).map((r) => r.name).join(", ") || "none"}.`);
 
     const { error } = await supabase.from("lead_product_assignments").update({
       ambassador_signed_agreement_link: uploadedUrl.toString(),
@@ -1002,7 +1004,7 @@ export async function uploadAmbassadorAgreementDocument(formData: FormData): Pro
       lead_id: assignment.lead_id,
       lead_product_assignment_id: assignmentId,
       activity_type: "ambassador_agreement_document_uploaded",
-      note: "Signed agreement PDF uploaded; agreement marked Signed and moved to Onboarding Ambassador.",
+      note: "Signed agreement PDF uploaded; agreement marked Signed and moved to Onboarded.",
       metadata: { document_url: uploadedUrl.toString() },
       created_by: user.userId,
     });
@@ -1020,7 +1022,7 @@ export async function uploadAmbassadorAgreementDocument(formData: FormData): Pro
 async function fetchSignatureImage(url: string | null | undefined): Promise<AgreementSignature> {
   if (!url) return null;
   try {
-    const response = await fetch(url);
+    const response = await fetch(url, { redirect: "error", cache: "no-store" });
     if (!response.ok) return null;
     const contentType = response.headers.get("content-type") || "";
     const kind: "png" | "jpg" = contentType.includes("png") ? "png" : "jpg";
@@ -1032,15 +1034,14 @@ async function fetchSignatureImage(url: string | null | undefined): Promise<Agre
  * generated here from the AltusCorp Ambassador record's own data instead of a human filling in and
  * uploading a template — only available once this lead actually has a matching AltusCorp record (i.e. it
  * was synced from the website). Re-fetches that record fresh (AltusCorp's document/signature URLs are only
- * signed for ~300 seconds) and embeds whichever signatures AltusCorp already has on file; it never invents
- * one that doesn't exist, so the Altus Corp side may be blank until AltusCorp's own records show it signed. */
+ * signed for ~300 seconds) and embeds the selected CRM signatory's saved signature. */
 export type AgreementPreviewResult = { ok: boolean; message: string; documentUrl?: string; documentMime?: string; documentSize?: number };
 
 /** Generates the Ambassador Agreement PDF and uploads it to the CDN so it can be previewed, but does NOT
  * mark the agreement Signed or change stage/resolution yet — that only happens once the preview is
  * confirmed via uploadAmbassadorAgreementDocument (the same finalize step the manual-upload path uses),
  * so a preview that's discarded leaves the record untouched. */
-export async function previewAmbassadorAgreementDigital(assignmentId: string): Promise<AgreementPreviewResult> {
+export async function previewAmbassadorAgreementDigital(assignmentId: string, signatoryId: string): Promise<AgreementPreviewResult> {
   try {
     const user = await requireUser();
     if (!/^[0-9a-f-]{36}$/i.test(assignmentId)) throw new Error("Invalid Ambassador record.");
@@ -1057,14 +1058,27 @@ export async function previewAmbassadorAgreementDigital(assignmentId: string): P
     }
     if (!allowed) throw new Error("This Ambassador record is not assigned to you or your team.");
 
+    if (!/^[0-9a-f-]{36}$/i.test(signatoryId)) throw new Error("Select an Altus signatory before generating the agreement.");
+    const [{ data: signatory, error: signatoryError }, { data: signatoryProfile, error: profileError }] = await Promise.all([
+      supabase.from("user_signatures").select("signature_url, designation").eq("user_id", signatoryId).maybeSingle(),
+      supabase.from("profiles").select("first_name, last_name, full_name, is_suspended").eq("id", signatoryId).maybeSingle(),
+    ]);
+    if (signatoryError || profileError || !signatory || !signatoryProfile || signatoryProfile.is_suspended) throw new Error("The selected signatory is unavailable or has not uploaded a signature.");
+    const base = process.env.CDN_PUBLIC_BASE_URL?.replace(/\/+$/, "");
+    if (!base) throw new Error("CDN attachments are not configured yet.");
+    const baseUrl = new URL(base); const signatureUrl = new URL(signatory.signature_url);
+    if (signatureUrl.protocol !== "https:" || signatureUrl.origin !== baseUrl.origin || !signatureUrl.pathname.startsWith(`${baseUrl.pathname}/`)) throw new Error("The selected signature is not on the approved CDN.");
+    const signatoryName = [signatoryProfile.first_name, signatoryProfile.last_name].filter(Boolean).join(" ") || signatoryProfile.full_name?.trim();
+    if (!signatoryName) throw new Error("The selected signatory needs a name in their profile.");
+
     const { data: lead, error: leadError } = await supabase.from("leads").select("external_source, external_id").eq("id", assignment.lead_id).maybeSingle();
     if (leadError || !lead) throw new Error("Lead not found.");
     if (lead.external_source !== "altuscorp_ambassador" || !lead.external_id) throw new Error("This lead has no matching AltusCorp Ambassador record to generate a digital agreement from. Use Manual upload instead.");
 
     const apiKey = process.env.ALTUSCORP_EXTERNAL_LEADS_API_KEY?.trim();
-    const baseUrl = (process.env.ALTUSCORP_EXTERNAL_LEADS_API_BASE_URL?.trim() || "https://altuscorp.in/api/external").replace(/\/$/, "");
+    const altusApiBase = (process.env.ALTUSCORP_EXTERNAL_LEADS_API_BASE_URL?.trim() || "https://altuscorp.in/api/external").replace(/\/$/, "");
     if (!apiKey) throw new Error("AltusCorp API is not configured.");
-    const response = await fetch(`${baseUrl}/ambassadors/${lead.external_id}`, { headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" }, cache: "no-store" });
+    const response = await fetch(`${altusApiBase}/ambassadors/${lead.external_id}`, { headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" }, cache: "no-store" });
     if (!response.ok) throw new Error("AltusCorp could not return this Ambassador's record.");
     const payload = await response.json().catch(() => null) as { data?: AltusCorpExternalAmbassador } | AltusCorpExternalAmbassador | null;
     const record = (payload && typeof payload === "object" && "data" in payload ? payload.data : payload) as AltusCorpExternalAmbassador | null;
@@ -1072,8 +1086,9 @@ export async function previewAmbassadorAgreementDigital(assignmentId: string): P
 
     const [ambassadorSignature, altusSignature] = await Promise.all([
       fetchSignatureImage(record.documents?.ambassadorSignature?.url),
-      fetchSignatureImage(record.documents?.altusSignature?.url),
+      fetchSignatureImage(signatory.signature_url),
     ]);
+    if (!altusSignature) throw new Error("Could not fetch the selected signature. Ask the signatory to upload it again.");
     const ambassadorDisplayName = cleanText(record.ambassadorName) || [record.firstName, record.lastName].filter(Boolean).join(" ") || cleanText(record.entityName) || "Ambassador";
     const pdfBytes = await generateAmbassadorAgreementPdf({
       agreementDate: cleanText(record.agreementDate) || new Date().toISOString().slice(0, 10),
@@ -1097,8 +1112,8 @@ export async function previewAmbassadorAgreementDigital(assignmentId: string): P
         gstCertificate: Boolean(record.kyc?.documentsUploaded?.gstCertificate ?? record.kyc?.hasGstCertificate),
       },
       ambassadorSignature, altusSignature,
-      altusSignatoryName: cleanText(record.altusSignatory?.name) || "Manan Jitin Vasa",
-      altusSignatoryDesignation: cleanText(record.altusSignatory?.designation) || "Proprietor",
+      altusSignatoryName: signatoryName,
+      altusSignatoryDesignation: cleanText(signatory.designation) || "Authorized signatory",
     });
 
     const uploadUrl = process.env.CDN_UPLOAD_URL; const signingSecret = process.env.CDN_UPLOAD_SIGNING_SECRET;

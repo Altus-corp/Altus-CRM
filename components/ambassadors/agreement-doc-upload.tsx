@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { FileText, Upload, X } from "lucide-react";
 import { previewAmbassadorAgreementDigital, uploadAmbassadorAgreementDocument } from "@/app/dashboard/my-ambassador/actions";
+import { v2ListSignatories, type SignatoryOption } from "@/app/crm/actions";
 
 type UploadTicket = { url: string; leadId: string; assignmentId: string; nonce: string; expires: number; signature: string };
 type DigitalPreview = { url: string; mime: string; size: number };
@@ -17,6 +18,8 @@ export function AgreementDocUpload({ leadId, assignmentId, documentUrl, canUploa
   const [file, setFile] = useState<File | null>(null);
   const [digitalPreview, setDigitalPreview] = useState<DigitalPreview | null>(null);
   const [message, setMessage] = useState("");
+  const [signatories, setSignatories] = useState<SignatoryOption[]>([]);
+  const [signatoryId, setSignatoryId] = useState("");
   const [isPending, startTransition] = useTransition();
 
   // Digital is a preview-then-confirm flow: generating the PDF only uploads it for viewing — nothing is
@@ -24,9 +27,20 @@ export function AgreementDocUpload({ leadId, assignmentId, documentUrl, canUploa
   const generatePreview = () => {
     setMessage(""); setDigitalPreview(null);
     startTransition(async () => {
-      const result = await previewAmbassadorAgreementDigital(assignmentId);
+      if (!signatoryId) { setMessage("Select a signatory before generating the agreement."); return; }
+      const result = await previewAmbassadorAgreementDigital(assignmentId, signatoryId);
       if (!result.ok || !result.documentUrl) { setMessage(result.message); return; }
       setDigitalPreview({ url: result.documentUrl, mime: result.documentMime ?? "application/pdf", size: result.documentSize ?? 0 });
+    });
+  };
+  const chooseDigital = () => {
+    setStep("digital"); setMessage(""); setSignatoryId(""); setSignatories([]);
+    startTransition(async () => {
+      try {
+        const options = await v2ListSignatories(); setSignatories(options);
+        const manan = options.filter((option) => /\bmanan\b/i.test(option.name) && /\bvasa\b/i.test(option.name));
+        if (manan.length === 1) setSignatoryId(manan[0].userId);
+      } catch (error) { setMessage(error instanceof Error ? error.message : "Could not load signatories."); }
     });
   };
   const confirmDigital = () => {
@@ -98,12 +112,14 @@ export function AgreementDocUpload({ leadId, assignmentId, documentUrl, canUploa
         <div className="flex items-start justify-between gap-3"><div><p className="text-[10px] font-extrabold tracking-[0.14em] text-red-600">AGREEMENT DOC</p><h3 className="mt-1 text-base font-extrabold text-slate-900">Upload signed agreement</h3></div><button type="button" onClick={close} aria-label="Close" className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50"><X className="h-4 w-4" /></button></div>
         {step === "choose" && <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <button type="button" onClick={() => setStep("manual")} className="rounded-xl border border-red-200 bg-white p-4 text-left hover:bg-red-50"><p className="text-sm font-extrabold text-slate-900">Manual upload</p><p className="mt-1 text-xs text-slate-500">Upload a signed agreement PDF.</p></button>
-          <button type="button" onClick={() => setStep("digital")} className="rounded-xl border border-red-200 bg-white p-4 text-left hover:bg-red-50"><p className="text-sm font-extrabold text-slate-900">Digital</p><p className="mt-1 text-xs text-slate-500">Generate the agreement from this Ambassador&apos;s AltusCorp record.</p></button>
+          <button type="button" onClick={chooseDigital} className="rounded-xl border border-red-200 bg-white p-4 text-left hover:bg-red-50"><p className="text-sm font-extrabold text-slate-900">Digital</p><p className="mt-1 text-xs text-slate-500">Generate the agreement from this Ambassador&apos;s AltusCorp record.</p></button>
         </div>}
         {step === "digital" && !digitalPreview && <div className="mt-4">
           <p className="text-xs text-slate-500">Generates a preview of the Ambassador Agreement from this Ambassador&apos;s AltusCorp website record (name, entity, KYC, bank details, and their uploaded signature). Only works for leads synced from the AltusCorp website. Nothing is saved or marked Signed until you review and confirm the preview.</p>
+          <label className="mt-3 block text-sm font-bold text-slate-700">Altus signatory<select value={signatoryId} onChange={(event) => setSignatoryId(event.target.value)} disabled={isPending} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2 text-sm"><option value="">Select a person</option>{signatories.map((person) => <option key={person.userId} value={person.userId}>{person.name}{person.designation ? ` — ${person.designation}` : ""}</option>)}</select></label>
+          {!isPending && !signatories.length && <p className="mt-2 text-xs text-slate-500">No signatures found. Ask the signatory to upload theirs from My signature in the account menu.</p>}
           {message && <p role="alert" className="mt-3 text-xs font-bold text-red-600">{message}</p>}
-          <div className="mt-4 flex justify-end gap-2"><button type="button" disabled={isPending} onClick={() => setStep("choose")} className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-bold text-slate-600">Back</button><button type="button" disabled={isPending} onClick={generatePreview} className="h-9 rounded-lg bg-[#d90000] px-4 text-sm font-extrabold text-white disabled:opacity-60">{isPending ? "Generating preview..." : "Generate preview"}</button></div>
+          <div className="mt-4 flex justify-end gap-2"><button type="button" disabled={isPending} onClick={() => setStep("choose")} className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-bold text-slate-600">Back</button><button type="button" disabled={isPending || !signatoryId} onClick={generatePreview} className="h-9 rounded-lg bg-[#d90000] px-4 text-sm font-extrabold text-white disabled:opacity-60">{isPending ? "Please wait..." : "Generate preview"}</button></div>
         </div>}
         {step === "digital" && digitalPreview && <div className="mt-4">
           <p className="text-xs text-slate-500">Review the generated agreement below. Confirming marks the agreement Signed and moves this record to Onboarding Ambassador — discarding keeps everything as it is now.</p>

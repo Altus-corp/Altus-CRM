@@ -1,6 +1,7 @@
 "use server";
 // Altus CRM v2 — thin wrappers. Lead writes call the EXISTING actions so every rule, trigger,
 // notification and activity log of the current CRM keeps working unchanged.
+import { createHmac, randomUUID } from "node:crypto";
 import { requireAdmin, requireUser } from "@/app/lib/auth";
 import { createClient } from "@/app/lib/supabase/server";
 import { createAdminClient } from "@/app/lib/supabase/admin";
@@ -425,6 +426,78 @@ export async function v2LeadChannelPartners(leadId: string): Promise<{ ids: stri
   const { data: profiles } = await supabase.from("profiles").select("id, first_name, last_name, full_name").in("id", ids);
   const nameById = new Map((profiles ?? []).map((p) => [p.id, [p.first_name, p.last_name].filter(Boolean).join(" ") || p.full_name || "Ambassador"]));
   return { ids, names: ids.map((id) => nameById.get(id) ?? "Ambassador").join(", ") };
+}
+
+export type SignatoryOption = { userId: string; name: string; designation: string | null };
+
+/** Uploads this user's own signature image (any authenticated CRM user — exec, manager, admin) through the
+ * same CDN ticket flow lead attachments use, keyed by their user id. Selectable afterwards as the "Altus
+ * Corp" signatory when generating a Digital Ambassador Agreement. */
+export async function v2UploadMySignature(formData: FormData): Promise<ActionResult> {
+  try {
+    const user = await requireUser();
+    const file = formData.get("file");
+    const designation = String(formData.get("designation") ?? "").trim().slice(0, 160) || null;
+    if (!(file instanceof File) || !file.size) return { ok: false, message: "Choose an image file." };
+    if (!["image/png", "image/jpeg"].includes(file.type)) return { ok: false, message: "Upload a PNG or JPG image." };
+    if (file.size > 750 * 1024) return { ok: false, message: "The signature image must be 750 KB or smaller." };
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const png = bytes.length > 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((b, i) => bytes[i] === b);
+    const jpg = bytes.length > 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+    if ((file.type === "image/png" && !png) || (file.type === "image/jpeg" && !jpg)) return { ok: false, message: "The file is not a valid PNG or JPG image." };
+    const { PDFDocument } = await import("pdf-lib");
+    const testPdf = await PDFDocument.create();
+    try { if (png) await testPdf.embedPng(bytes); else await testPdf.embedJpg(bytes); } catch { return { ok: false, message: "The image could not be read. Try another PNG or JPG." }; }
+
+    const uploadUrl = process.env.CDN_UPLOAD_URL; const signingSecret = process.env.CDN_UPLOAD_SIGNING_SECRET;
+    const publicBase = process.env.CDN_PUBLIC_BASE_URL?.replace(/\/+$/, "");
+    if (!uploadUrl || !signingSecret || !publicBase || new URL(uploadUrl).protocol !== "https:") return { ok: false, message: "CDN uploads are not configured yet." };
+    const expires = Math.floor(Date.now() / 1000) + 5 * 60;
+    const nonce = randomUUID();
+    // Signature uploads aren't tied to a lead, so the user's own id stands in for both id fields the CDN
+    // ticket scheme expects — the CDN only verifies the HMAC, it never checks these against lead data.
+    const signature = createHmac("sha256", signingSecret).update(`${user.userId}|${user.userId}|${nonce}|${expires}`).digest("hex");
+    const form = new FormData();
+    form.set("file", file);
+    form.set("lead_id", user.userId); form.set("assignment_id", user.userId); form.set("nonce", nonce); form.set("expires", String(expires)); form.set("signature", signature);
+    const uploadResponse = await fetch(uploadUrl, { method: "POST", body: form });
+    const payload = await uploadResponse.json().catch(() => null) as { ok?: boolean; error?: string; url?: string } | null;
+    if (!uploadResponse.ok || !payload?.ok || !payload.url) return { ok: false, message: payload?.error || "The CDN could not upload this signature." };
+    const base = new URL(publicBase); const uploaded = new URL(payload.url);
+    if (uploaded.protocol !== "https:" || uploaded.origin !== base.origin || !uploaded.pathname.startsWith(`${base.pathname}/`)) return { ok: false, message: "The CDN returned an invalid signature URL." };
+
+    const admin = createAdminClient();
+    const { error } = await admin.from("user_signatures").upsert({ user_id: user.userId, signature_url: payload.url, designation, updated_at: new Date().toISOString() });
+    if (error) return { ok: false, message: error.message };
+    return { ok: true, message: "Signature saved." };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "Unable to save signature." };
+  }
+}
+
+export async function v2MySignature(): Promise<{ url: string; designation: string | null } | null> {
+  const user = await requireUser();
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("user_signatures").select("signature_url, designation").eq("user_id", user.userId).maybeSingle();
+  if (error) throw new Error("Could not load your signature. Ensure the signature database migration has been applied.");
+  return data ? { url: data.signature_url, designation: data.designation } : null;
+}
+
+/** Everyone who has uploaded a signature — the pick-list for "who signs as Altus Corp" on a Digital
+ * Ambassador Agreement, since AltusCorp's own altusSignature field is usually empty until it approves the
+ * record on its own end. */
+export async function v2ListSignatories(): Promise<SignatoryOption[]> {
+  const user = await requireUser();
+  if (!user.roles.some((role) => role !== "ambassador")) throw new Error("You cannot select agreement signatories.");
+  const supabase = createAdminClient();
+  const { data: sigs, error } = await supabase.from("user_signatures").select("user_id, designation");
+  if (error) throw new Error("Could not load signatures. Ensure the signature database migration has been applied.");
+  if (!sigs?.length) return [];
+  const ids = sigs.map((s) => s.user_id);
+  const { data: profiles, error: profileError } = await supabase.from("profiles").select("id, first_name, last_name, full_name, is_suspended").in("id", ids);
+  if (profileError) throw new Error("Could not load signatory names.");
+  const nameById = new Map((profiles ?? []).map((p) => [p.id, [p.first_name, p.last_name].filter(Boolean).join(" ") || p.full_name || "CRM user"]));
+  return sigs.filter((s) => profiles?.some((p) => p.id === s.user_id && !p.is_suspended)).map((s) => ({ userId: s.user_id, name: nameById.get(s.user_id) ?? "CRM user", designation: s.designation })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Sets this contact's photo, keyed by their normalized phone number (same identity key leads.phone_key

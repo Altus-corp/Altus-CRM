@@ -2,12 +2,11 @@ import "server-only";
 // Generates the Ambassador Agreement PDF — same content/clauses as the manually-produced agreement
 // (components/ambassadors/agreement-doc-upload.tsx's "Manual" path uploads that one as a file); this is
 // the "Digital" path: the same document, built from the AltusCorp Ambassador record's own data instead of
-// a human filling in a template, with the Ambassador's own uploaded signature embedded. Altus Corp's own
-// signatory signature is only embedded when AltusCorp's API already has one on file for that record
-// (i.e. the record has been approved there) — otherwise that side of the signature block is left blank
-// rather than inventing a signature that was never actually given.
+// a human filling in a template, with the Ambassador's own uploaded signature and the selected CRM
+// signatory's saved signature embedded.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import sharp from "sharp";
 import { PDFDocument, PDFFont, PDFImage, PDFPage, StandardFonts, rgb, type RGB } from "pdf-lib";
 
 export type AgreementSignature = { bytes: Uint8Array; kind: "png" | "jpg" } | null;
@@ -185,15 +184,23 @@ async function embedSignature(doc: PDFDocument, sig: AgreementSignature) {
   try { return sig.kind === "png" ? await doc.embedPng(sig.bytes) : await doc.embedJpg(sig.bytes); } catch { return null; }
 }
 
-async function embedPublicPng(doc: PDFDocument, filename: string): Promise<PDFImage | null> {
-  try { return await doc.embedPng(await readFile(path.join(process.cwd(), "public", filename))); } catch { return null; }
+/** pdf-lib only embeds PNG/JPEG — .webp assets (like the real site logo) are decoded to PNG via sharp
+ * first, in memory, before embedding. */
+async function embedPublicImage(doc: PDFDocument, relativePath: string): Promise<PDFImage | null> {
+  try {
+    const bytes = await readFile(path.join(process.cwd(), "public", relativePath));
+    const lower = relativePath.toLowerCase();
+    if (lower.endsWith(".webp")) return await doc.embedPng(await sharp(bytes).png().toBuffer());
+    if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return await doc.embedJpg(bytes);
+    return await doc.embedPng(bytes);
+  } catch { return null; }
 }
 
 export async function generateAmbassadorAgreementPdf(data: AgreementData): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const [logo, header] = await Promise.all([embedPublicPng(doc, "agreement-black-logo.png"), embedPublicPng(doc, "header.png")]);
+  const [logo, header] = await Promise.all([embedPublicImage(doc, "favicon/altus-corp-logo.webp"), embedPublicImage(doc, "header.png")]);
   const w = new Writer(doc, font, bold, logo, header);
 
   w.y -= 10;

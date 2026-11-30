@@ -7,6 +7,7 @@ import { isAmbassadorWorkspace, type AppRole } from "@/app/lib/roles";
 import { displayProductCode } from "@/app/lib/product-display";
 import type { DashboardNavItem } from "@/app/lib/navigation";
 import { signOut } from "./actions";
+import { SignatureMenuItem } from "@/components/dashboard/signature-menu-item";
 import { TodaysCallTarget } from "@/components/dashboard/todays-call-target";
 import { WmsProfileAvatar } from "@/components/dashboard/wms-profile-avatar";
 import { LeadNavTools } from "@/components/dashboard/lead-nav-tools";
@@ -384,6 +385,7 @@ export function DashboardShell({
                   <div className="min-w-0"><p className="truncate text-sm font-extrabold text-slate-900">{displayName}</p><p className="truncate text-xs font-medium text-slate-500">{email || "No email address"}</p><span className="mt-1 inline-flex rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">{roleLabel}</span></div>
                 </div>
                 <div className="my-2 border-t border-slate-200" />
+                <SignatureMenuItem className="flex min-h-10 w-full items-center rounded-xl px-2.5 text-left text-sm font-bold text-slate-700 hover:bg-slate-50 hover:text-red-700" />
                 <Link href="/dashboard/settings" onClick={() => setIsProfileMenuOpen(false)} className="flex min-h-10 items-center gap-3 rounded-xl px-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50 hover:text-red-700">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="h-4 w-4"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.12 2.12-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.55V20.3h-3v-.09A1.7 1.7 0 0 0 10.68 18.66a1.7 1.7 0 0 0-1.88.34l-.06.06-2.12-2.12.06-.06A1.7 1.7 0 0 0 7.02 15 1.7 1.7 0 0 0 5.47 14H5.4v-3h.07A1.7 1.7 0 0 0 7.02 9.97a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.12-2.12.06.06a1.7 1.7 0 0 0 1.88.34 1.7 1.7 0 0 0 1.03-1.55V4.7h3v.06a1.7 1.7 0 0 0 1.03 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.12 2.12-.06.06A1.7 1.7 0 0 0 19.4 15Z" /></svg>
                   Settings
