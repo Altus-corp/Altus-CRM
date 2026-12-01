@@ -114,14 +114,16 @@ export function hourHeat(ws: Workspace, users: string[], range: DateRange) {
   return g;
 }
 export const AGE_BANDS: [string, number, number, Tone][] = [["0–1 d", 0, 1, "mint"], ["2–3 d", 2, 3, "sage"], ["4–7 d", 4, 7, "butter"], ["8–14 d", 8, 14, "peach"], ["15–30 d", 15, 30, "rose"], ["30+ d", 31, 99999, "lav"]];
+/** Days since this lead's last touch of ANY kind (call, note, attachment, proposal, resolution change...) —
+ * falls back to the assignment date itself for a lead that has never been touched at all. */
+export const lastTouchDays = (l: LeadRow) => daysSince(l.lastActivityAt ?? l.assignedAt) ?? 0;
 export function ageing(ws: Workspace, users: string[]) {
   return users.map((id) => {
     const mine = ws.rows.filter((l) => l.owner === id && isLive(l) && l.assignedAt);
-    const nc = mine.filter((l) => !l.lastCalledAt);
-    const row: Record<string, number | string> = { id, person: personName(ws, id), notCalled: nc.length };
-    AGE_BANDS.forEach(([lab, a, b]) => { row[lab] = nc.filter((l) => { const d = daysSince(l.assignedAt) ?? 0; return d >= a && d <= b; }).length; });
-    row.followupStale = mine.filter((l) => l.bucket === "followup" && l.lastCalledAt && (daysSince(l.lastCalledAt) ?? 0) > 7).length;
-    row.oldest = nc.length ? Math.max(...nc.map((l) => daysSince(l.assignedAt) ?? 0)) : 0;
+    const row: Record<string, number | string> = { id, person: personName(ws, id), notCalled: mine.filter((l) => !l.lastActivityAt).length };
+    AGE_BANDS.forEach(([lab, a, b]) => { row[lab] = mine.filter((l) => { const d = lastTouchDays(l); return d >= a && d <= b; }).length; });
+    row.followupStale = mine.filter((l) => l.bucket === "followup" && l.lastActivityAt && (daysSince(l.lastActivityAt) ?? 0) > 7).length;
+    row.oldest = mine.length ? Math.max(...mine.map(lastTouchDays)) : 0;
     return row;
   });
 }

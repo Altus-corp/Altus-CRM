@@ -313,6 +313,72 @@ html, body { overflow-x: hidden; max-width: 100vw; }
 .crm2 .lead-content .tabs{scrollbar-width:none;-ms-overflow-style:none}
 .crm2 .lead-content .tabs::-webkit-scrollbar{display:none}
 @media(max-width:767px){.crm2 .lead-layout{flex-direction:column;overflow:auto}.crm2 .lead-profile{width:auto;overflow:visible;border-right:0;border-bottom:1px solid var(--line);padding:12px 16px}.crm2 .lead-profile-section:not(.lead-decision-section){display:none}.crm2 .lead-content{min-height:450px;flex:1}.crm2 .lead-content .win-b{overflow:visible}}
+
+/* ---- "New lead screen" (v2) — a pure visual skin toggled per-browser; same data/tabs/actions as classic ---- */
+.crm2 .btn.on{background:#fce8eb;border-color:#eaaab5;color:#b00020}
+.crm2 .lead-layout.v2{background:#f5f6f8}
+.crm2 .lead-layout.v2 .lead-profile{background:#fff;padding:0;display:flex;flex-direction:column;gap:0}
+.crm2 .lp-nav{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
+.crm2 .lp-nav-g{display:flex;align-items:center;gap:4px}
+.crm2 .lp-nav .ib.on{background:#fce8eb;color:#b00020;border-radius:8px}
+.crm2 .lp-card{padding:22px 18px 18px;text-align:center;border-bottom:1px solid var(--line)}
+.crm2 .lp-card .av{width:64px;height:64px;font-size:20px;margin:0 auto 10px}
+.crm2 .lp-card h2{margin:0;font-size:15px}
+.crm2 .lp-sub{color:var(--muted);font-size:12.5px;margin-top:2px}
+.crm2 .lp-pills{display:flex;justify-content:center;gap:6px;margin-top:10px;flex-wrap:wrap}
+/* Quick-action icons — each in its own brand colour, like the reference layout's action row. */
+.crm2 .lp-actions{display:flex;justify-content:center;gap:10px;margin-top:16px}
+.crm2 .lp-action{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;transition:transform .12s,filter .12s}
+.crm2 .lp-action .ic{width:16px;height:16px}
+.crm2 .lp-action:hover{transform:translateY(-1px);filter:brightness(.95)}
+.crm2 .lp-action[aria-disabled="true"]{opacity:.4;pointer-events:none}
+.crm2 .lp-action.call{background:#E6F0FF;color:#2563EB}
+.crm2 .lp-action.wa{background:#DEF5E5;color:#25D366}
+.crm2 .lp-action.mail{background:#FDEAEA;color:#D9432B}
+.crm2 .lp-action.gmeet{background:#E3F6E9;color:#129E5C}
+.crm2 .lp-action.zoom{background:#E4EFFF;color:#2D8CFF}
+.crm2 .lp-section-title{text-align:left;font-size:10.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:var(--faint);margin:18px 0 10px}
+.crm2 .lp-row{display:flex;align-items:center;gap:10px;font-size:12.8px;color:var(--ink);padding:6px 0;text-align:left}
+.crm2 .lp-row .ic{width:15px;height:15px;color:var(--muted);flex:none}
+.crm2 .lp-row a{color:var(--ink)}
+.crm2 .lp-row a:hover{color:var(--red)}
+.crm2 .lead-layout.v2 .lead-profile-section{padding:0 18px 18px}
+.crm2 .lead-layout.v2 .lead-profile-section h3{font-size:10.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:var(--faint);border-bottom:0;margin:18px 0 8px;padding:0}
+.crm2 .lead-layout.v2 .lead-profile-section + .lead-profile-section{margin-top:0}
+.crm2 .lead-layout.v2 .tabs{background:#fff;border-bottom:1px solid var(--line);padding:0 18px;gap:4px}
+.crm2 .lead-layout.v2 .tab{padding:14px 14px 12px;border-radius:0;font-size:12.5px}
+.crm2 .lead-layout.v2 .tab.on{border-bottom-width:3px}
+.crm2 .lead-layout.v2 .win-b{background:#f5f6f8}
+/* No right rail in the new lead screen's Overview tab (Product/Channel Partner/Agreement moved elsewhere) —
+   collapse the grid's reserved 300px column so it doesn't leave an empty gap. */
+.crm2 .lead-layout.v2 .lw-grid{grid-template-columns:1fr}
+.crm2 .lead-layout.v2 .overview-sections{padding:6px 0 18px;gap:0}
+/* Overview tab: a flat label/value list (no cards) — only the first section shows; the rest sit behind one
+   "More" toggle instead of each having their own accordion. */
+.crm2 .lead-layout.v2 .ov-flat-h{font-size:10.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:var(--faint);padding:14px 18px 4px}
+.crm2 .lead-layout.v2 .overview-fields.ov-flat{display:flex;flex-direction:column;gap:0;padding:4px 18px}
+.crm2 .lead-layout.v2 .ov-flat .fld{display:flex;align-items:flex-start;gap:16px;border:0;border-radius:0;padding:10px 0;background:none}
+.crm2 .lead-layout.v2 .ov-flat .fld+.fld{border-top:1px solid var(--line-2)}
+.crm2 .lead-layout.v2 .ov-flat .fld label{flex:0 0 150px;margin:0;padding-top:1px;font-size:11.5px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--muted)}
+.crm2 .lead-layout.v2 .ov-flat .fld>div:not(.lead-product-pills){flex:1;min-width:0}
+.crm2 .lead-layout.v2 .ov-flat .fld input,.crm2 .lead-layout.v2 .ov-flat .fld select,.crm2 .lead-layout.v2 .ov-flat .fld textarea{flex:1;min-width:0;font-weight:600;color:var(--ink)}
+.crm2 .lead-layout.v2 .ov-more{display:flex;align-items:center;gap:4px;margin:2px 18px 16px;padding:0;font-size:12px;font-weight:700;color:var(--muted);border:0;background:none;cursor:pointer}
+.crm2 .lead-layout.v2 .ov-more:hover{color:var(--red)}
+.crm2 .lead-layout.v2 .lw-rail .tile,.crm2 .lead-layout.v2 .lw-rail .fld{background:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 1px 2px rgba(16,24,40,.04)}
+.crm2 .lead-layout.v2 .panel{border-radius:12px;box-shadow:0 1px 2px rgba(16,24,40,.04)}
+.crm2 .lead-layout.v2 .tl{padding:18px}
+.crm2 .lead-layout.v2 .tl-feed::before{left:13px}
+.crm2 .lead-layout.v2 .tli{margin-bottom:16px}
+@media(max-width:767px){.crm2 .lead-layout.v2 .lp-card{display:none}}
+/* The new lead screen docks right but stops before the app's own left sidebar and keeps the top bar visible —
+   the classic drawer (no v2 class present) is untouched and still covers the full viewport. */
+@media(min-width:768px){
+  .crm2 .ov.rdrawer:has(.lead-layout.v2){align-items:flex-end}
+  .crm2 .ov.rdrawer:has(.lead-layout.v2) .win.rdrawer{width:calc(100vw - 212px);height:calc(100vh - 52px)}
+  /* Maximise should still take over the whole screen, same as everywhere else — without this, the rule above
+     (more specific than the plain .win.full{width:100vw;height:100vh}) kept it stuck at the docked size. */
+  .crm2 .ov.rdrawer:has(.lead-layout.v2) .win.rdrawer.full{width:100vw;height:100vh}
+}
 .crm2 .lw-rail{border-left:1px solid var(--line);padding:14px;display:flex;flex-direction:column;gap:10px;background:#FCFCFD}
 .crm2 .m-top,.crm2 .mnav,.crm2 .fab{display:none}
 .crm2 .modgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}

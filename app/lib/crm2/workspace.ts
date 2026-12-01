@@ -149,10 +149,15 @@ export async function loadWorkspace(user: User): Promise<Workspace> {
   }, 60000);
   const callEv: CallEv[] = calls.data.map((c) => ({ u: s(c.user_id), t: s(c.called_at), c: !!c.is_connected, out: c.direction !== "incoming", d: Number(c.duration_seconds) || 0, a: c.lead_product_assignment_id ? s(c.lead_product_assignment_id) : null }));
   const lastCall = new Map<string, string>(); const callCount = new Map<string, [number, number]>();
-  callEv.forEach((c) => { if (!c.a) return; if (!lastCall.has(c.a) || lastCall.get(c.a)! < c.t) lastCall.set(c.a, c.t); const k = callCount.get(c.a) ?? [0, 0]; k[0]++; if (c.c) k[1]++; callCount.set(c.a, k); });
+  // Days-since-last-touch for Lead Ageing needs ANY activity (notes, attachments, proposals, resolution
+  // changes...), not just calls — so this query is no longer filtered to activity_type "call"; it now also
+  // feeds `lastActivity` below, alongside lastCall.
+  const lastActivity = new Map<string, string>();
+  const bump = (map: Map<string, string>, id: string, t: string) => { if (!map.has(id) || map.get(id)! < t) map.set(id, t); };
+  callEv.forEach((c) => { if (!c.a) return; bump(lastCall, c.a, c.t); bump(lastActivity, c.a, c.t); const k = callCount.get(c.a) ?? [0, 0]; k[0]++; if (c.c) k[1]++; callCount.set(c.a, k); });
   for (let i = 0; i < asgIds.length; i += 300) {
-    const { data } = await db.from("lead_activities").select("lead_product_assignment_id, created_at").eq("activity_type", "call").in("lead_product_assignment_id", asgIds.slice(i, i + 300)).order("created_at", { ascending: false }).limit(3000);
-    (data ?? []).forEach((a: Raw) => { const id = s(a.lead_product_assignment_id); const t = s(a.created_at); if (!lastCall.has(id) || lastCall.get(id)! < t) lastCall.set(id, t); });
+    const { data } = await db.from("lead_activities").select("lead_product_assignment_id, activity_type, created_at").in("lead_product_assignment_id", asgIds.slice(i, i + 300)).order("created_at", { ascending: false }).limit(3000);
+    (data ?? []).forEach((a: Raw) => { const id = s(a.lead_product_assignment_id); const t = s(a.created_at); if (a.activity_type === "call") bump(lastCall, id, t); bump(lastActivity, id, t); });
   }
 
   const ambIds = new Set(people.filter((p) => p.roles.includes("ambassador")).map((p) => p.id));
@@ -199,7 +204,7 @@ export async function loadWorkspace(user: User): Promise<Workspace> {
       product: p?.code ?? "UNCATEGORIZED", productId: p?.id ?? null, stage: stageById.get(s(a.stage_id)) ?? "—", stageId: a.stage_id ? s(a.stage_id) : null,
       resolution: res?.name ?? null, resolutionId: res?.id ?? null, bucket: res ? res.bucket : last ? "approach" : "new",
       owner: a.assigned_to ? s(a.assigned_to) : null, assignedAt: a.assigned_at ? s(a.assigned_at) : null, nextFollowUp: a.next_follow_up_at ? s(a.next_follow_up_at) : null,
-      lastCalledAt: last, calls: cc[0], connected: cc[1], createdAt: s(L.created_at), source: s(L.lead_database).replace(/_/g, " "),
+      lastCalledAt: last, lastActivityAt: lastActivity.get(s(a.id)) ?? null, calls: cc[0], connected: cc[1], createdAt: s(L.created_at), source: s(L.lead_database).replace(/_/g, " "),
       ambassador: importer && ambIds.has(importer) ? importer : null, isNew: !!a.is_new_inbound,
       focusedOn: isAmbassadorOnly ? (partnerFocusByLead.get(s(L.id)) ?? (a.focused_on ? s(a.focused_on) : null)) : (a.focused_on ? s(a.focused_on) : null),
       ambassadorHasAccount: !!a.ambassador_user_id, custom, photo: photoByPhone.get(s(L.phone_key)) ?? null,

@@ -27,6 +27,9 @@ export type LeadRow = {
   assignedAt: string | null;
   nextFollowUp: string | null;
   lastCalledAt: string | null;
+  /** Most recent activity of ANY kind on this assignment — calls, notes, attachments, proposals, resolution
+   * changes, etc. — used by Lead Ageing to flag leads with no update at all, not just ones never called. */
+  lastActivityAt: string | null;
   calls: number;
   connected: number;
   createdAt: string;

@@ -23,7 +23,7 @@ export default async function ChangePasswordPage({ searchParams }: ChangePasswor
   } = await supabase.auth.getUser();
 
   if (!user) redirect("/login");
-  if (!user.app_metadata.must_change_password) redirect("/dashboard");
+  if (!user.app_metadata.must_change_password) redirect("/crm");
 
   const { error } = await searchParams;
 

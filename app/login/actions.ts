@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/app/lib/supabase/server";
 import { createAdminClient } from "@/app/lib/supabase/admin";
 import { distanceMeters } from "@/app/lib/geo-fence";
-import { isAmbassadorWorkspace } from "@/app/lib/roles";
 
 export async function login(formData: FormData) {
     const email = String(formData.get("email") ?? "").trim();
@@ -66,10 +65,6 @@ export async function login(formData: FormData) {
         redirect("/change-password");
     }
 
-    // A pure Ambassador login lands straight on the new CRM, not the classic one.
-    if (isAmbassadorWorkspace(roles.map((r) => r.role))) {
-        redirect("/crm");
-    }
-
-    redirect("/dashboard");
+    // Every login lands on the new CRM by default now, not the classic one.
+    redirect("/crm");
 }

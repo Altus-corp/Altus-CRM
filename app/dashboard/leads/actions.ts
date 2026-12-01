@@ -3485,13 +3485,22 @@ export async function sendLeadProposalEmail(formData: FormData): Promise<{ ok: b
       throw new Error(e instanceof Error ? e.message : "Could not send the email. Check your SMTP settings.");
     }
 
+    // Move this lead's Activity Resolution to "Proposal Sent" (same resolution classic CRM's call-outcome
+    // picker uses), so the Lead Master table reflects it immediately — same pattern as other activity-driven
+    // resolution updates (e.g. Demo Given). Best-effort: skip quietly if that resolution isn't configured,
+    // rather than failing an email that already sent.
+    const { data: proposalSentResolution } = await supabase.from("lead_resolutions").select("id").ilike("name", "Proposal Sent").eq("is_active", true).maybeSingle();
+    if (proposalSentResolution?.id) {
+      await supabase.from("lead_product_assignments").update({ latest_resolution_id: proposalSentResolution.id }).eq("id", assignmentId).eq("lead_id", leadId);
+    }
+
     const recipientNote = [`To: ${to.join(", ")}`, cc.length ? `Cc: ${cc.join(", ")}` : "", bcc.length ? `Bcc: ${bcc.join(", ")}` : ""].filter(Boolean).join(" · ");
     await supabase.from("lead_activities").insert({
       lead_id: leadId,
       lead_product_assignment_id: assignmentId,
       activity_type: "proposal_sent",
       note: `Proposal emailed — ${recipientNote}.`,
-      metadata: { channel: "email", proposal_id: proposalId, to, cc, bcc, subject },
+      metadata: { channel: "email", proposal_id: proposalId, to, cc, bcc, subject, resolution_id: proposalSentResolution?.id ?? null },
       created_by: userId,
     });
     // Every extra file sent alongside the proposal also lands on this lead's Attachments tab, so there's a

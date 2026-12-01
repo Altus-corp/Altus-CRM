@@ -55,9 +55,14 @@ function ClampedText({ text, words = 50 }: { text: string; words?: number }) {
 export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: LeadRow[]; onClose: () => void; onNav: (r: LeadRow) => void }) {
   const ctx = useCrm(); const { ws } = ctx; const toast = useToast();
   const l = ws.rows.find((x) => x.id === row.id) ?? row; const b = BUCKET[l.bucket]; const miss = missingFields(ws, l);
+  // New lead screen toggle — a pure visual skin (adds the "v2" class below), never changes what loads or
+  // saves: same tabs, same server actions, same data for both looks. Remembered per browser via localStorage.
+  const [v2, setV2] = useState(() => { try { return typeof window !== "undefined" && localStorage.getItem("crm2-lead-v2") === "1"; } catch { return false; } });
+  const toggleV2 = () => setV2((cur) => { const next = !cur; try { localStorage.setItem("crm2-lead-v2", next ? "1" : "0"); } catch { /* ignore */ } return next; });
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("overview"); const [actsFor, setActsFor] = useState<{ key: string; data: Activity[] } | null>(null); const actKey = `${l.id}:${tab}`; const acts = actsFor?.key === actKey ? actsFor.data : null; const [activitiesNonce, setActivitiesNonce] = useState(0); const [note, setNote] = useState(""); const [calendarFor, setCalendarFor] = useState<{ title: string; note: string; when: string } | null>(null); const [dialling, setDialling] = useState(false); const [gmeetOpen, setGmeetOpen] = useState(false); const [zoomOpen, setZoomOpen] = useState(false); const [photoBusy, setPhotoBusy] = useState(false);
   const [syncingCalls, setSyncingCalls] = useState(false);
   const [showAllActs, setShowAllActs] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false); // new lead screen's Overview: collapses every section but the first behind one "More"
   const [meetingsFor, setMeetingsFor] = useState<{ key: string; data: MeetingDetail[] } | null>(null); const meetingDetails = meetingsFor?.key === actKey ? meetingsFor.data : null; const [meetingsNonce, setMeetingsNonce] = useState(0); const [transcriptFor, setTranscriptFor] = useState<MeetingDetail | null>(null);
   const [attFile, setAttFile] = useState<File | null>(null); const [attNote, setAttNote] = useState(""); const [attBusy, setAttBusy] = useState(false);
   const [propsFor, setPropsFor] = useState<{ key: string; data: ProposalRow[] } | null>(null); const proposals = propsFor?.key === actKey ? propsFor.data : null; const [propsNonce, setPropsNonce] = useState(0);
@@ -274,26 +279,81 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
     ? acts.filter((a) => a.activity_type === "call").map((a) => ({ t: a.metadata?.started_at ?? a.created_at, out: String(a.metadata?.direction ?? "").toLowerCase() !== "incoming", c: Boolean(a.metadata?.connected), d: Number(a.metadata?.duration_seconds) || 0, by: a.actor, contact: contactForActivity(a) }))
     : ws.calls.filter((c) => c.a === l.id).map((c) => ({ ...c, by: personName(ws, c.u), contact: "" }));
 
-  return <Win onClose={onClose} drawer title={<span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><label className={`lead-avatar-upload ${photoBusy ? "busy" : ""}`} title="Upload a photo for this contact" onClick={(e) => e.stopPropagation()}><Avatar name={l.name} photo={l.photo} /><span className="lead-avatar-edit"><Icon n="upload" s="s" /></span><input type="file" accept="image/*" disabled={photoBusy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) uploadPhoto(file); }} /></label><span>{l.name}{l.isNew && <span className="newtag">NEW</span>}<div style={{ color: "var(--muted)", fontSize: 11, fontWeight: 400 }}>{l.company || "No company"} · {l.phone}</div><span className="lead-product-pills" aria-label="Lead products">{productList ? productList.map((p) => { const target = ws.rows.find((r) => r.id === p.id); const selected = p.id === l.id; return <button type="button" key={p.id} className={`lead-product-pill ${selected ? "selected" : ""}`} aria-pressed={selected} disabled={!p.canRemove || !target} title={!p.canRemove ? "Assigned to another user" : !target ? "Assignment is not loaded" : `View ${displayProductCode(p.code)}`} onClick={() => { if (target) onNav(target); }}>{displayProductCode(p.code)}</button>; }) : <Pill tone="slate">{displayProductCode(l.product)}</Pill>} <Pill tone={b.tone}>{b.label}</Pill></span></span></span>}
-    extra={<><button className="btn" disabled={dialling} onClick={() => { setDialling(true); dialLead(l.leadId, l.id, l.phone).then((r) => { toast(r.message); setDialling(false); }); }}><Icon n="phone" s="s" /> {dialling ? "Calling…" : "Call"}</button><a className="btn" href={`https://wa.me/91${l.phone.replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noopener noreferrer"><Icon n="wa" s="s" /> WhatsApp</a>{l.email && <a className="btn" href={`mailto:${l.email}`}><Icon n="mail" s="s" /> Email</a>}<button className="btn" onClick={() => setGmeetOpen(true)} title="Schedule a Google Meet"><Icon n="video" s="s" /> Google Meet</button><button className="btn" onClick={() => setZoomOpen(true)} title="Schedule a Zoom meeting"><Icon n="video" s="s" /> Zoom</button>
-      <a className="btn" href={`/dashboard/leads?lead=${l.leadId}`} title="Open in classic CRM (meetings, transcripts, attachments)"><Icon n="ext" s="s" /> Classic</a>
-      <button className="ib" onClick={() => nav(-1)} title="Previous lead"><Icon n="chevl" /></button><button className="ib" onClick={() => nav(1)} title="Next lead"><Icon n="chevr" /></button></>}>
-    <div className="lead-layout">
+  // The new lead screen's sidebar card already shows the avatar/name/company/pills, so the title bar only
+  // needs the multi-product switcher when it's actually useful (more than one product on this lead) — never
+  // the plain repeat of info the sidebar already has.
+  const productSwitcher = productList && productList.length > 1 ? <span className="lead-product-pills" aria-label="Lead products">{productList.map((p) => { const target = ws.rows.find((r) => r.id === p.id); const selected = p.id === l.id; return <button type="button" key={p.id} className={`lead-product-pill ${selected ? "selected" : ""}`} aria-pressed={selected} disabled={!p.canRemove || !target} title={!p.canRemove ? "Assigned to another user" : !target ? "Assignment is not loaded" : `View ${displayProductCode(p.code)}`} onClick={() => { if (target) onNav(target); }}>{displayProductCode(p.code)}</button>; })}</span> : null;
+  return <Win onClose={onClose} drawer title={v2 ? (productSwitcher ?? <></>) : <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><label className={`lead-avatar-upload ${photoBusy ? "busy" : ""}`} title="Upload a photo for this contact" onClick={(e) => e.stopPropagation()}><Avatar name={l.name} photo={l.photo} /><span className="lead-avatar-edit"><Icon n="upload" s="s" /></span><input type="file" accept="image/*" disabled={photoBusy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) uploadPhoto(file); }} /></label><span>{l.name}{l.isNew && <span className="newtag">NEW</span>}<div style={{ color: "var(--muted)", fontSize: 11, fontWeight: 400 }}>{l.company || "No company"} · {l.phone}</div><span className="lead-product-pills" aria-label="Lead products">{productList ? productList.map((p) => { const target = ws.rows.find((r) => r.id === p.id); const selected = p.id === l.id; return <button type="button" key={p.id} className={`lead-product-pill ${selected ? "selected" : ""}`} aria-pressed={selected} disabled={!p.canRemove || !target} title={!p.canRemove ? "Assigned to another user" : !target ? "Assignment is not loaded" : `View ${displayProductCode(p.code)}`} onClick={() => { if (target) onNav(target); }}>{displayProductCode(p.code)}</button>; }) : <Pill tone="slate">{displayProductCode(l.product)}</Pill>} <Pill tone={b.tone}>{b.label}</Pill></span></span></span>}
+    extra={<>{!v2 && <><button className="btn" disabled={dialling} onClick={() => { setDialling(true); dialLead(l.leadId, l.id, l.phone).then((r) => { toast(r.message); setDialling(false); }); }}><Icon n="phone" s="s" /> {dialling ? "Calling…" : "Call"}</button><a className="btn" href={`https://wa.me/91${l.phone.replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noopener noreferrer"><Icon n="wa" s="s" /> WhatsApp</a>{l.email && <a className="btn" href={`mailto:${l.email}`}><Icon n="mail" s="s" /> Email</a>}<button className="btn" onClick={() => setGmeetOpen(true)} title="Schedule a Google Meet"><Icon n="video" s="s" /> Google Meet</button><button className="btn" onClick={() => setZoomOpen(true)} title="Schedule a Zoom meeting"><Icon n="video" s="s" /> Zoom</button></>}
+      {!v2 && <a className="btn" href={`/dashboard/leads?lead=${l.leadId}`} title="Open in classic CRM (meetings, transcripts, attachments)"><Icon n="ext" s="s" /> Classic</a>}
+      <button type="button" className={`btn ${v2 ? "on" : ""}`} onClick={toggleV2} title="Switch between the classic lead screen and the new lead screen — same data either way"><Icon n="spark" s="s" /> {v2 ? "New lead screen" : "Classic lead screen"}</button>
+      {/* In the new lead screen, Previous/Next move down to the top of the sidebar instead (see .lp-nav below) —
+          this shared header keeps just Close/Maximise (from Win itself) and the screen toggle, top-right. */}
+      {!v2 && <><button className="ib" onClick={() => nav(-1)} title="Previous lead"><Icon n="chevl" /></button><button className="ib" onClick={() => nav(1)} title="Next lead"><Icon n="chevr" /></button></>}</>}
+    headerless={v2}>
+    {(chrome) => <>
+    <div className={`lead-layout ${v2 ? "v2" : ""}`}>
     <aside className="lead-profile">
-      <div className="lead-profile-section lead-decision-section"><h3>Decision Details</h3><div className="fgrid overview-fields">{fieldsFor(decisionSection)}</div></div>
+      {v2 && <div className="lp-nav">
+        <div className="lp-nav-g"><button className="ib" onClick={() => nav(-1)} title="Previous lead"><Icon n="chevl" /></button><button className="ib" onClick={() => nav(1)} title="Next lead"><Icon n="chevr" /></button></div>
+        <div className="lp-nav-g"><button type="button" className="ib on" onClick={toggleV2} title="Switch to classic lead screen"><Icon n="spark" s="s" /></button><button className="ib" onClick={chrome.toggleFull} title="Maximise"><Icon n="max" /></button><button className="ib" onClick={chrome.close} title="Close"><Icon n="x" /></button></div>
+      </div>}
+      {v2 && <div className="lp-card">
+        <label className={`lead-avatar-upload ${photoBusy ? "busy" : ""}`} title="Upload a photo for this contact">
+          <Avatar name={l.name} photo={l.photo} /><span className="lead-avatar-edit"><Icon n="upload" s="s" /></span>
+          <input type="file" accept="image/*" disabled={photoBusy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) uploadPhoto(file); }} />
+        </label>
+        <h2>{l.name}</h2>
+        <div className="lp-sub">{l.company || "No company"}</div>
+        <div className="lp-pills"><Pill tone="slate">{displayProductCode(l.product)}</Pill><Pill tone={b.tone}>{b.label}</Pill></div>
+        {/* The header used to hold this lead's other-product switcher when it has more than one — the new
+            screen has no header bar, so it lives here instead, right under the current product/stage. */}
+        {productSwitcher && <div className="lp-pills">{productSwitcher}</div>}
+        <div className="lp-actions">
+          <button type="button" className="lp-action call" disabled={dialling} title={dialling ? "Calling…" : "Call"} onClick={() => { setDialling(true); dialLead(l.leadId, l.id, l.phone).then((r) => { toast(r.message); setDialling(false); }); }}><Icon n="phone" /></button>
+          <a className="lp-action wa" title="WhatsApp" href={`https://wa.me/91${l.phone.replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noopener noreferrer"><Icon n="wa" /></a>
+          <a className="lp-action mail" title="Email" href={l.email ? `mailto:${l.email}` : undefined} aria-disabled={!l.email}><Icon n="mail" /></a>
+          <button type="button" className="lp-action gmeet" title="Schedule a Google Meet" onClick={() => setGmeetOpen(true)}><Icon n="video" /></button>
+          <button type="button" className="lp-action zoom" title="Schedule a Zoom meeting" onClick={() => setZoomOpen(true)}><Icon n="video" /></button>
+        </div>
+        <div className="lp-section-title">Contact details</div>
+        <div className="lp-row"><Icon n="phone" s="s" /><a href={`tel:${l.phone}`}>{l.phone || "—"}</a></div>
+        <div className="lp-row"><Icon n="mail" s="s" /><a href={l.email ? `mailto:${l.email}` : undefined}>{l.email || "—"}</a></div>
+        <div className="lp-row"><Icon n="user" s="s" /><span>{personName(ws, l.owner) || "Unassigned"}</span></div>
+        <div className="lp-row"><Icon n="cal" s="s" /><span>Created {fdate(l.createdAt)}</span></div>
+        {l.product === "AMBASSADOR" && <div className="lp-agreement"><div className="lp-section-title">Agreement</div><AgreementDocUpload leadId={l.leadId} assignmentId={l.id} documentUrl={l.agreementLink} canUpload={ctx.canEdit} onUploaded={() => ctx.refresh()} /></div>}
+      </div>}
+      {/* New lead screen shows Decision Details inline on the Overview tab instead — never in this sidebar,
+          on any tab, so the same fields are never mounted twice at once (duplicate refs would break voice
+          dictation / revert-on-cancel for whichever copy loses the race) and the sidebar stays a compact
+          contact card on every other tab, same as the reference layout. */}
+      {!v2 && <div className="lead-profile-section lead-decision-section"><h3>Decision Details</h3><div className="fgrid overview-fields">{fieldsFor(decisionSection)}</div></div>}
     </aside>
     <div className="lead-content">
     <div className="tabs">{TABS.map(([k, t]) => <button key={k} className={`tab ${tab === k ? "on" : ""}`} onClick={() => setTab(k)}>{t}</button>)}</div>
     <div className="win-b">
       {tab === "overview" && <div className="lw-grid"><div className="overview-sections" key={l.id}>
-        {sections.filter((section) => section.title !== "Decision Details").map((section) => <details className="overview-section" key={section.title} open={section.title === "Mandatory Details" ? true : undefined}><summary>{section.title}</summary><div className="fgrid overview-fields">{fieldsFor(section)}</div></details>)}
+        {v2 ? (() => { const visible = sections.filter((section) => section.title !== "Decision Details"); const [first, ...rest] = visible; return <>
+          <div className="ov-flat-h">Profile Overview</div>
+          <div className="fgrid overview-fields ov-flat">{fieldsFor(first)}</div>
+          {/* Decision Details also lives in the sidebar card — repeated here too so the Overview tab reads as
+              a complete contact page on its own, same as the reference layout. */}
+          <div className="ov-flat-h">Decision Details</div>
+          <div className="fgrid overview-fields ov-flat">{fieldsFor(decisionSection)}</div>
+          {/* Product switcher moves to the Products & Life Cycle tab (no need to duplicate it here); Agreement
+              moves to the sidebar card below "Created". Select Ambassador stays here, always visible. */}
+          {channelPartnerColumn && <><div className="ov-flat-h">{channelPartnerColumn.label}</div><div className="fgrid overview-fields ov-flat"><div className="fld"><label>{channelPartnerColumn.label}</label>{cp ? <ChannelPartnerSelect leadId={l.leadId} assignmentId={l.id} names={cp.names} options={[]} selectedIds={cp.ids} onSaved={(ids) => setCp({ ids, names: ids.map((id) => personName(ws, id)).join(", ") })} /> : <span style={{ color: "var(--faint)" }}>Loading…</span>}</div></div></>}
+          {rest.length > 0 && <button type="button" className="ov-more" onClick={() => setMoreOpen((v) => !v)}>{moreOpen ? "Less" : "More"} <Icon n={moreOpen ? "chevu" : "chevd"} s="s" /></button>}
+          {moreOpen && rest.map((section) => <div key={section.title}><div className="ov-flat-h">{section.title}</div><div className="fgrid overview-fields ov-flat">{fieldsFor(section)}</div></div>)}
+        </>; })() : sections.filter((section) => section.title !== "Decision Details").map((section) => <details className="overview-section" key={section.title} open={section.title === "Mandatory Details" ? true : undefined}><summary>{section.title}</summary><div className="fgrid overview-fields">{fieldsFor(section)}</div></details>)}
       </div>
-        <div className="lw-rail"><div className="tile" style={toneStyle(miss.length ? "butter" : "mint")}><span className="tl1"><Icon n="db" s="s" /> Data hygiene</span><span className="tv">{miss.length ? `${miss.length} empty` : "Complete"}</span><span className="ts">{miss.join(", ") || "All key fields filled"}</span></div>
+        {!v2 && <div className="lw-rail"><div className="tile" style={toneStyle(miss.length ? "butter" : "mint")}><span className="tl1"><Icon n="db" s="s" /> Data hygiene</span><span className="tv">{miss.length ? `${miss.length} empty` : "Complete"}</span><span className="ts">{miss.join(", ") || "All key fields filled"}</span></div>
           <div className="fld"><label>Product</label><select value={l.id} onChange={(e) => { const r = others.find((o) => o.id === e.target.value); if (r) onNav(r); }}>{others.map((o) => <option key={o.id} value={o.id}>{displayProductCode(o.product)}</option>)}</select>
             {ctx.canEdit && <div style={{ marginTop: 6 }}><AddMoreProducts leadId={l.leadId} assignmentId={l.id} already={others.map((o) => o.product)} onAdded={() => ctx.refresh()} /></div>}</div>
           {channelPartnerColumn && <div className="fld"><label>{channelPartnerColumn.label}</label>{cp ? <ChannelPartnerSelect leadId={l.leadId} assignmentId={l.id} names={cp.names} options={[]} selectedIds={cp.ids} onSaved={(ids) => setCp({ ids, names: ids.map((id) => personName(ws, id)).join(", ") })} /> : <span style={{ color: "var(--faint)" }}>Loading…</span>}</div>}
           {l.product === "AMBASSADOR" && <div className="fld"><label>Agreement</label><AgreementDocUpload leadId={l.leadId} assignmentId={l.id} documentUrl={l.agreementLink} canUpload={ctx.canEdit} onUploaded={() => ctx.refresh()} /></div>}
-          </div></div>}
+          </div>}
+      </div>}
       {tab === "products" && <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>{productList === null ? <div className="empty">Loading products…</div> : productList.map((o) => { const pd = ws.products.find((p) => p.id === o.productId); return <div key={o.id} className="panel"><div className="panel-h"><Pill tone="slate">{displayProductCode(o.code)}</Pill><span style={{ color: "var(--muted)", fontWeight: 400 }}>{o.name}</span><span style={{ flex: 1 }} />{o.resolution && <Pill tone="slate">{o.resolution}</Pill>}<span style={{ color: "var(--muted)", fontWeight: 400 }}>{personName(ws, o.owner)}</span>{o.canRemove && <button className="btn sm" disabled={!!removing} onClick={async () => { if (!window.confirm(`Remove ${displayProductCode(o.code)}? Its history will be preserved.`)) return; setRemoving(o.id); const result = await v2RemoveProduct(l.leadId, o.id); setRemoving(null); toast(result.message); if (result.ok) { if (o.id === l.id) onClose(); else setProductNonce((n) => n + 1); await ctx.refresh(); } }}>Remove</button>}</div>
         <div style={{ display: "flex", gap: 6, padding: 12, flexWrap: "wrap" }}>{(pd?.stages ?? []).map((s, i) => { const cur = pd!.stages.findIndex((x) => x.name === o.stage); return <span key={s.id} className="pill" style={{ ...toneStyle(i === cur ? "mint" : i < cur ? "sage" : "slate"), padding: "5px 12px" }}>{i < cur ? "✓ " : i === cur ? "● " : ""}{s.name}</span>; })}</div></div>; })}
         {ctx.canEdit && productList && <AddMoreProducts leadId={l.leadId} assignmentId={l.id} already={productList.map((o) => o.code)} onAdded={() => { setProductNonce((n) => n + 1); ctx.refresh(); }} />}</div>}
@@ -420,7 +480,7 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
     {composeFor && <ProposalEmailModal leadId={l.leadId} assignmentId={l.id} proposalId={composeFor.id} proposalFileName={composeFor.fileName} leadName={l.name}
       defaultTo={(contactOpts ?? []).filter((c) => (clientSel[composeFor.id] ?? new Set<string>()).has(c.id) && c.email).map((c) => c.email!)}
       onClose={() => setComposeFor(null)}
-      onSent={(message) => { toast(message); setComposeFor(null); setPropsNonce((n) => n + 1); setActivitiesNonce((n) => n + 1); }} />}
+      onSent={(message) => { toast(message); setComposeFor(null); setPropsNonce((n) => n + 1); setActivitiesNonce((n) => n + 1); ctx.refresh(); }} />}
     {bantPrompt && <BantConfirm key={`${l.id}-${bantPrompt.field}`} field={bantPrompt.field} row={l} ws={ws} onClose={() => { const el = bantRefs.current[bantPrompt.field]; if (el) el.value = l.custom[bantCustomKey(bantPrompt.field)] ?? ""; setBantPrompt(null); }} onSave={async (detail, key) => { try { const result = await v2UpdateBant({ leadId: l.leadId, assignmentId: l.id }, bantPrompt.field, "Confirmed", detail); toast(result.message); if (result.ok) { ctx.patchRows(ws.rows.filter((r) => r.leadId === l.leadId).map((r) => r.id), { custom: { ...l.custom, [bantCustomKey(bantPrompt.field)]: "Confirmed", [key]: detail } }); const el = bantRefs.current[bantPrompt.field]; if (el) el.value = "Confirmed"; setBantPrompt(null); } return result.ok; } catch { toast("Unable to update BANT."); return false; } }} />}
     {transcriptFor && <Win small title={`Transcript · ${transcriptFor.kind} · ${transcriptFor.topic}`} onClose={() => setTranscriptFor(null)}><div className="win-b" style={{ padding: 14 }}><pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: 13, lineHeight: 1.5, margin: 0 }}>{transcriptFor.transcriptText}</pre></div></Win>}
     {calendarFor && <Win small title="Add to calendar" onClose={() => setCalendarFor(null)}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
@@ -445,6 +505,7 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
     </div></Win>}
     {gmeetOpen && <GoogleMeetModal leadId={l.leadId} assignmentId={l.id} leadName={l.name} onClose={() => setGmeetOpen(false)} onScheduled={() => { ctx.refresh(); setMeetingsNonce((n) => n + 1); }} />}
     {zoomOpen && <ZoomMeetingModal leadId={l.leadId} assignmentId={l.id} leadName={l.name} onClose={() => setZoomOpen(false)} onScheduled={() => { ctx.refresh(); setMeetingsNonce((n) => n + 1); }} />}
+    </>}
   </Win>;
 }
 /** Multi-select "Add product" — pick several at once (same checkbox-multi-select the classic Add-lead form uses),
