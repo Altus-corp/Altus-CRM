@@ -6,6 +6,7 @@ import { requireAdmin, requireUser } from "@/app/lib/auth";
 import { createClient } from "@/app/lib/supabase/server";
 import { createAdminClient } from "@/app/lib/supabase/admin";
 import { createSmtpTransport, getUserSmtpPassword, getUserSmtpSettings } from "@/app/lib/smtp-settings";
+import { buildDailyReportHtml, getReportingSetup, saveReportingSetup, type ReportingSetup } from "@/app/lib/reporting-setup";
 import type { AppRole } from "@/app/lib/roles";
 import {
   addProductToLeadDetails,
@@ -172,9 +173,11 @@ export async function v2UpdateBant(t: Target, field: "b" | "a" | "n" | "t", valu
   } catch (e) { return { ok: false, message: e instanceof Error ? e.message : "Could not update BANT." }; }
 }
 
-/** Confirmed authority asks for the decision maker's details and records them as a Secondary Contact
- * on this lead, same as the Add Contact tab. */
-export async function v2AddDecisionMakerContact(t: Target, contact: { firstName: string; lastName: string; phone: string; email: string }): Promise<ActionResult> {
+/** Confirmed authority asks for the decision maker's details and records them as a contact on this lead,
+ * same as the Add Contact tab — Secondary by default, or Primary (same promote-and-preserve mechanism as
+ * "Make primary" there: the lead's own name/email/phone become this person's, the previous Primary is kept
+ * as a new Secondary contact) when the form's "Mark as Primary contact" box is checked. */
+export async function v2AddDecisionMakerContact(t: Target, contact: { firstName: string; lastName: string; phone: string; email: string }, markPrimary?: boolean): Promise<ActionResult> {
   // Tag the contact's Designation as "Decision Maker" so it stands out in Add Contact — but only when
   // that's already a configured option on this workspace's Designation dropdown; createLeadContact
   // rejects any designation value that isn't one of the dropdown's configured options.
@@ -182,8 +185,9 @@ export async function v2AddDecisionMakerContact(t: Target, contact: { firstName:
   const { data: dropdowns } = await admin.from("lead_table_columns").select("label, options").eq("source", "custom").eq("field_type", "dropdown");
   const designationColumn = (dropdowns ?? []).find((c) => c.label.trim().toLowerCase().replace(/[^a-z0-9]+/g, "") === "designation");
   const designation = Array.isArray(designationColumn?.options) && designationColumn.options.includes("Decision Maker") ? "Decision Maker" : "";
-  const r = await createLeadContact(fd({ leadId: t.leadId, assignmentId: t.assignmentId, firstName: contact.firstName, lastName: contact.lastName, phone: contact.phone, email: contact.email, designation, contactType: "secondary" }));
-  return { ok: r.ok, message: r.ok ? "Decision maker added to Add Contact as a Secondary Contact." : r.message };
+  const contactType = markPrimary ? "primary" : "secondary";
+  const r = await createLeadContact(fd({ leadId: t.leadId, assignmentId: t.assignmentId, firstName: contact.firstName, lastName: contact.lastName, phone: contact.phone, email: contact.email, designation, contactType }));
+  return { ok: r.ok, message: r.ok ? (markPrimary ? "Decision maker is now this lead's Primary contact. The previous Primary was kept as Secondary." : "Decision maker added to Add Contact as a Secondary Contact.") : r.message };
 }
 
 export async function v2AddNote(t: Target, note: string): Promise<ActionResult> {
@@ -234,6 +238,23 @@ export async function v2SaveTarget(userId: string, patch: Partial<{ demos: numbe
   await requireAdmin(); const supabase = await createClient();
   const { error } = await supabase.from("crm_targets").upsert({ user_id: userId, ...patch, updated_at: new Date().toISOString() });
   return error ? { ok: false, message: error.message } : { ok: true, message: "Target saved" };
+}
+
+export async function v2GetReportingSetup(): Promise<ReportingSetup & { adminEmail: string }> {
+  const { email } = await requireAdmin();
+  const setup = await getReportingSetup();
+  return { ...setup, adminEmail: email };
+}
+export async function v2SaveReportingSetup(input: ReportingSetup): Promise<ActionResult> {
+  const { userId } = await requireAdmin();
+  return saveReportingSetup(input, userId);
+}
+/** Renders today's report with the in-progress (not-yet-saved) roles/metrics selection, so the settings page
+ * can show a live "this is what the email will look like" preview before Save is even clicked. */
+export async function v2PreviewReportingReport(roles: string[], metrics: string[]): Promise<{ subject: string; html: string }> {
+  await requireAdmin();
+  const { subject, html } = await buildDailyReportHtml(roles, metrics);
+  return { subject, html };
 }
 
 /* ---------- Share: email through the user's own SMTP with Excel / PDF attached ---------- */

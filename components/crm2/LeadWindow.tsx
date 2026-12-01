@@ -83,7 +83,7 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
   const bantRefs = useRef<Record<string, HTMLSelectElement | null>>({});
   const [dmPrompt, setDmPrompt] = useState<{ field: BantField; prevValue: string } | null>(null);
   const [bantPrompt, setBantPrompt] = useState<{ field: Exclude<BantField, "a">; prevValue: string } | null>(null);
-  const [dmForm, setDmForm] = useState({ firstName: "", lastName: "", phone: "", email: "" });
+  const [dmForm, setDmForm] = useState({ firstName: "", lastName: "", phone: "", email: "", markPrimary: false });
   const [dmBusy, setDmBusy] = useState(false);
   const [fuPrompt, setFuPrompt] = useState<{ res: ResolutionDef; when: string; note: string } | null>(null);
   const [fuBusy, setFuBusy] = useState(false);
@@ -113,7 +113,7 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
     const prevValue = l.custom[bantCustomKey(field)] ?? "";
     // Only ask for the decision maker when this lead doesn't already have one on file — re-confirming
     // Authority (e.g. after toggling it to Assumed and back) must not re-prompt for details it already has.
-    if (field === "a" && value === "Confirmed" && !l.custom.bant_decision_maker_name) { setDmForm({ firstName: "", lastName: "", phone: "", email: "" }); setDmPrompt({ field, prevValue }); return; }
+    if (field === "a" && value === "Confirmed" && !l.custom.bant_decision_maker_name) { setDmForm({ firstName: "", lastName: "", phone: "", email: "", markPrimary: false }); setDmPrompt({ field, prevValue }); return; }
     if (field !== "a" && value === "Confirmed") { setBantPrompt({ field, prevValue }); return; }
     const r = await v2UpdateBant({ leadId: l.leadId, assignmentId: l.id }, field, value);
     toast(r.message);
@@ -123,13 +123,22 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
   const submitDecisionMaker = async () => {
     if (!dmPrompt || !dmForm.firstName.trim()) return;
     setDmBusy(true);
-    const contactRes = await v2AddDecisionMakerContact({ leadId: l.leadId, assignmentId: l.id }, dmForm);
+    const contactRes = await v2AddDecisionMakerContact({ leadId: l.leadId, assignmentId: l.id }, dmForm, dmForm.markPrimary);
     if (!contactRes.ok) { toast(contactRes.message); setDmBusy(false); return; }
     const decisionMakerName = [dmForm.firstName.trim(), dmForm.lastName.trim()].filter(Boolean).join(" ");
     const bantRes = await v2UpdateBant({ leadId: l.leadId, assignmentId: l.id }, dmPrompt.field, "Confirmed", decisionMakerName);
     setDmBusy(false);
     toast(bantRes.ok ? contactRes.message : bantRes.message);
-    if (bantRes.ok) ctx.patchRows(ws.rows.filter((r) => r.leadId === l.leadId).map((r) => r.id), { custom: { ...l.custom, [bantCustomKey(dmPrompt.field)]: "Confirmed", bant_decision_maker_name: decisionMakerName } });
+    if (bantRes.ok) {
+      const patch: Partial<LeadRow> = { custom: { ...l.custom, [bantCustomKey(dmPrompt.field)]: "Confirmed", bant_decision_maker_name: decisionMakerName } };
+      // Marking Primary moved the lead's own name/phone/email onto this contact (same as the Add Contact
+      // tab's "Make primary") — reflect that immediately instead of waiting for the next full refresh.
+      if (dmForm.markPrimary) {
+        Object.assign(patch, { name: decisionMakerName, first: dmForm.firstName.trim(), last: dmForm.lastName.trim(), phone: dmForm.phone.trim() || l.phone, email: dmForm.email.trim() || l.email });
+      }
+      ctx.patchRows(ws.rows.filter((r) => r.leadId === l.leadId).map((r) => r.id), patch);
+      if (dmForm.markPrimary) ctx.refresh();
+    }
     else { const el = bantRefs.current[dmPrompt.field]; if (el) el.value = dmPrompt.prevValue; }
     setDmPrompt(null);
   };
@@ -239,7 +248,7 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
                 {BANT_OPTIONS[f].map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
               {v === "Confirmed" && f !== "a" && <><div style={{ marginTop: 5, fontSize: 11, overflowWrap: "anywhere" }}>{(f === "b" ? l.custom.bant_budget_range : f === "n" ? l.custom.bant_need_note : l.custom[ws.columns.find((col) => normal(col.label) === "expectedclosing")?.key ?? ""]) || "—"}</div><button type="button" className="btn ghost sm" disabled={!ctx.canEdit} onClick={() => setBantPrompt({ field: f, prevValue: v })}>Edit details</button></>}
-              {v === "Confirmed" && f === "a" && <><div style={{ marginTop: 5, fontSize: 11, overflowWrap: "anywhere" }}>{l.custom.bant_decision_maker_name || "See contacts"}</div><button type="button" className="btn ghost sm" disabled={!ctx.canEdit} onClick={() => { setDmForm({ firstName: "", lastName: "", phone: "", email: "" }); setDmPrompt({ field: "a", prevValue: v }); }}>Edit details</button></>}
+              {v === "Confirmed" && f === "a" && <><div style={{ marginTop: 5, fontSize: 11, overflowWrap: "anywhere" }}>{l.custom.bant_decision_maker_name || "See contacts"}</div><button type="button" className="btn ghost sm" disabled={!ctx.canEdit} onClick={() => { setDmForm({ firstName: "", lastName: "", phone: "", email: "", markPrimary: false }); setDmPrompt({ field: "a", prevValue: v }); }}>Edit details</button></>}
             </div>;
           })}
         </div>
@@ -490,11 +499,15 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
       <button type="button" className="btn red" disabled={!calendarFor.when} onClick={() => { const start = new Date(calendarFor.when); window.open(googleCalendarCreateUrl({ title: calendarFor.title, description: calendarFor.note, start, end: new Date(start.getTime() + 30 * 60_000) }), "_blank", "noopener"); setCalendarFor(null); }}><Icon n="cal" s="s" /> Add to Google Calendar</button>
     </div></Win>}
     {dmPrompt && <Win small title="Decision maker" onClose={cancelDecisionMaker}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={{ color: "var(--muted)", fontSize: 12.5 }}>Add the decision maker&apos;s details — they&apos;ll be saved as a Secondary Contact for this lead.</div>
+      <div style={{ color: "var(--muted)", fontSize: 12.5 }}>Add the decision maker&apos;s details — they&apos;ll be saved as a {dmForm.markPrimary ? "Primary" : "Secondary"} Contact for this lead.</div>
       <div className="fld"><label>First name</label><input value={dmForm.firstName} onChange={(e) => setDmForm((f) => ({ ...f, firstName: e.target.value }))} /></div>
       <div className="fld"><label>Last name</label><input value={dmForm.lastName} onChange={(e) => setDmForm((f) => ({ ...f, lastName: e.target.value }))} /></div>
       <div className="fld"><label>Contact (optional)</label><input value={dmForm.phone} onChange={(e) => setDmForm((f) => ({ ...f, phone: e.target.value }))} /></div>
       <div className="fld"><label>Email (optional)</label><input value={dmForm.email} onChange={(e) => setDmForm((f) => ({ ...f, email: e.target.value }))} /></div>
+      <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12.5 }}>
+        <input type="checkbox" checked={dmForm.markPrimary} onChange={(e) => setDmForm((f) => ({ ...f, markPrimary: e.target.checked }))} style={{ marginTop: 2 }} />
+        <span>Mark as Primary contact<br /><span style={{ color: "var(--muted)", fontSize: 11 }}>This lead&apos;s own name, email and phone will change to this person&apos;s — the current Primary is kept as a Secondary contact. Product, stage and history stay the same.</span></span>
+      </label>
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="btn" onClick={cancelDecisionMaker}>Cancel</button><button type="button" className="btn red" disabled={dmBusy || !dmForm.firstName.trim()} onClick={submitDecisionMaker}>{dmBusy ? "Saving…" : "Save"}</button></div>
     </div></Win>}
     {fuPrompt && <Win small title={fuPrompt.res.name} onClose={() => setFuPrompt(null)}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>

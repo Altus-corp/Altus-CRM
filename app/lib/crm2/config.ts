@@ -116,6 +116,7 @@ export const DASHES: DashDef[] = [
   { id: "meetings", label: "Meetings & Demos", icon: "video", tone: "sky", roles: [...SALES, "ambassador"] },
   { id: "ambassador-performance", label: "Ambassador Performance", icon: "trophy", tone: "sage", roles: MGMT },
   { id: "lost", label: "Lost & DND Reasons", icon: "ban", tone: "rose", roles: [...MGMT, "marketing_manager"] },
+  { id: "custom", label: "My Customized Dashboard", icon: "sliders", tone: "lav", roles: ["admin", "sales_manager", "sales_executive"] },
 ];
 export const DEFAULT_DASH: Partial<Record<AppRole, string>> = { admin: "hot", sales_manager: "hot", sales_executive: "my-day", consultant: "my-day", ambassador: "my-ambassador", marketing_manager: "sources", marketing_executive: "sources" };
 export const primaryRole = (roles: AppRole[]): AppRole => (["admin", "sales_manager", "sales_executive", "consultant", "marketing_manager", "marketing_executive", "ambassador"] as AppRole[]).find((r) => roles.includes(r)) ?? roles[0];

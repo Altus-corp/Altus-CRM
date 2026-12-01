@@ -4,10 +4,11 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BUCKETS, BUCKET, TONES, dashesFor, primaryRole, type BucketKey, type Tone } from "@/app/lib/crm2/config";
 import { indiaToday } from "@/app/lib/lead-event-schedule";
 import * as M from "@/app/lib/crm2/metrics";
-import type { LeadRow } from "@/app/lib/crm2/types";
+import type { LeadRow, Workspace } from "@/app/lib/crm2/types";
 import { v2ListMarketplace, v2ListUsers, v2SaveBucket, v2SaveHygieneRule, v2SaveTarget } from "@/app/crm/actions";
 import { LeadsManagementApi } from "@/components/marketplace/leads-management-api";
 import { AdminTeamsPage } from "./teams-board";
+import { ReportingSetupPage } from "./reporting-setup-board";
 import { AdminColumnsPage, AdminDropdownsPage, AdminLeadConfigPage, AdminProductsPage } from "./lead-config-board";
 import { CreateAmbassadorAccountModal } from "@/components/ambassadors/create-ambassador-account-modal";
 import { AmbassadorAddModal } from "@/components/ambassadors/ambassador-add-modal";
@@ -24,12 +25,13 @@ import { DataTable, ShareWhatsApp, type Col } from "./DataTable";
 import { UserWindow } from "./UserWindow";
 import { FilterBar, KpiBar } from "./bars";
 import { applyFilters, groupLeadsByProduct, hiddenWithCustom, leadBulk, leadBulkAddValue, leadCard, leadCols, leadEditor, leadFilters, leadKpis, leadTone, useLeadEditor, type FilterDef, type FilterState, type Kpi } from "./leads";
-import { Avatar, Icon, Pill, Popover, fdt, toneStyle, usePop, useToast } from "./ui";
+import { Avatar, Icon, Pill, Popover, Win, cap, fdt, toneStyle, usePop, useToast } from "./ui";
 
 export type NavItem = { id: string; label: string; icon?: string; cnt?: number; group?: string };
 export function sidebar(ctx: Ctx, mod: string): NavItem[] {
   const { ws } = ctx; const isAdmin = ws.roles.includes("admin"); const isMgr = isAdmin || ws.roles.includes("sales_manager");
   const isAmbassadorOnly = ws.roles.includes("ambassador") && !ws.roles.some((r) => r === "admin" || r === "sales_executive" || r === "sales_manager" || r === "consultant");
+  const canCustomize = isAdmin || ws.roles.includes("sales_manager") || ws.roles.includes("sales_executive");
   const live = ws.rows.filter(M.isLive);
   if (mod === "dashboards") return dashesFor(ws.roles).map((d) => ({ id: d.id, label: d.label, icon: d.icon }));
   if (mod === "sales") return [
@@ -38,6 +40,9 @@ export function sidebar(ctx: Ctx, mod: string): NavItem[] {
     ...(isMgr ? [{ id: "team", label: "Team Leads", icon: "users" }] : []),
     // Unassigned Leads is a sales/admin claim-work queue — an Ambassador has nothing to assign, so it never shows for them.
     ...(isAmbassadorOnly ? [] : [{ id: "unassigned", label: "Unassigned Leads", icon: "user", cnt: ws.unassignedRows.length }]),
+    // Admin / Sales Manager / Sales Executive only — their own personal columns + filter combination, saved
+    // on this browser (same per-user display-preference idea as DataTable's own column customization).
+    ...(canCustomize ? [{ id: "custom-leads", label: "My Customized Leads", icon: "sliders" }] : []),
     { id: "uncategorized", label: "Uncategorized", icon: "layers", cnt: ws.rows.filter((r) => r.product === "UNCATEGORIZED").length },
     { id: "follow-ups", label: "Follow-ups", icon: "cal", cnt: live.filter((r) => r.nextFollowUp && (M.daysSince(r.nextFollowUp) ?? 0) >= 0).length },
     { id: "product-ALL", label: "All products", icon: "cards", group: "Products", cnt: live.length },
@@ -49,7 +54,7 @@ export function sidebar(ctx: Ctx, mod: string): NavItem[] {
     ...(isAmbassadorOnly ? [] : [{ id: "classic-templates", label: "Message Templates", icon: "note" }]),
   ];
   if (mod === "ambassadors") return [{ id: "dashboard", label: "Dashboard", icon: "home" }, { id: "mine", label: "My Ambassador", icon: "user", cnt: live.filter((r) => r.product === "AMBASSADOR").length }, { id: "accounts", label: "Ambassador Accounts", icon: "key", cnt: live.filter((r) => r.product === "AMBASSADOR" && !r.ambassadorHasAccount).length }, ...(isAdmin ? [{ id: "all", label: "All Ambassadors", icon: "users", cnt: M.ambassadorIds(ws).length }] : []), { id: "leads", label: "Ambassador Leads", icon: "list", cnt: ws.rows.filter((r) => r.ambassador).length + ws.ambassadorManagedRows.length }, { id: "targets", label: "Targets & Actuals", icon: "target" }, { id: "classic-ambassadors", label: "Ambassador workspace (classic)", icon: "ext" }];
-  if (mod === "admin") return [{ id: "targets", label: "Targets Setup", icon: "target" }, { id: "users", label: "Users", icon: "user" }, { id: "team", label: "Teams", icon: "users" }, { id: "marketplace", label: "CRM Marketplace · API", icon: "key" }];
+  if (mod === "admin") return [{ id: "targets", label: "Targets Setup", icon: "target" }, { id: "users", label: "Users", icon: "user" }, { id: "team", label: "Teams", icon: "users" }, { id: "marketplace", label: "CRM Marketplace · API", icon: "key" }, { id: "reporting", label: "Reporting Setup", icon: "mail" }];
   if (mod === "control") return [{ id: "buckets", label: "Stage Buckets", icon: "funnel" }, { id: "hygiene", label: "Hygiene Rules", icon: "db" }, { id: "colours", label: "Colour Legend", icon: "palette" }, { id: "leadcfg", label: "Lead Configuration", icon: "sliders" }, { id: "columns", label: "Columns management", icon: "cols" }, { id: "products", label: "Product management", icon: "layers" }, { id: "dropdowns", label: "Dropdown management", icon: "list" }, { id: "classic-smtp", label: "Email (SMTP)", icon: "mail" }];
   return [{ id: "overview", label: "Overview", icon: "info" }];
 }
@@ -59,23 +64,154 @@ const CLASSIC: Record<string, [string, string]> = {
 };
 
 /* ---------- generic table page ---------- */
-function TablePage<T extends { id: string }>({ pid, rows, filters, kpis, table, trail }: { pid: string; rows: T[]; filters: FilterDef<T>[]; kpis?: (rows: T[]) => Kpi<T>[]; table: (rows: T[], q: string) => ReactNode; trail?: ReactNode }) {
-  const [f, setF] = useState<FilterState>({}); const [q, setQ] = useState(""); const [k, setK] = useState<string | null>(null);
+function TablePage<T extends { id: string }>({ pid, rows, filters, kpis, table, trail, persistFilters }: { pid: string; rows: T[]; filters: FilterDef<T>[]; kpis?: (rows: T[]) => Kpi<T>[]; table: (rows: T[], q: string) => ReactNode; trail?: ReactNode; persistFilters?: boolean }) {
+  // Opt-in only (My Customized Leads) — every other table page keeps today's behaviour of starting unfiltered
+  // on every visit, so this can't change anything for pages that don't ask for it.
+  const [f, setF] = useState<FilterState>(() => { if (!persistFilters) return {}; try { return JSON.parse(localStorage.getItem("crm2:f:" + pid) || "null") ?? {}; } catch { return {}; } });
+  useEffect(() => { if (!persistFilters) return; try { localStorage.setItem("crm2:f:" + pid, JSON.stringify(f)); } catch { /* ignore */ } }, [persistFilters, pid, f]);
+  const [q, setQ] = useState(""); const [k, setK] = useState<string | null>(null);
   const after = useMemo(() => applyFilters(rows, filters, f), [rows, filters, f]); const kp = kpis ? kpis(after) : []; const kk = kp.find((x) => x.k === k);
   const shown = kk?.test ? after.filter(kk.test) : after;
   return <><FilterBar defs={filters} rows={rows} state={f} setState={setF} q={q} setQ={setQ} trail={trail} />{kp.length > 0 && <KpiBar kpis={kp} active={k} onPick={setK} />}<div key={pid} style={{ display: "contents" }}>{table(shown, q)}</div></>;
 }
-function LeadPage({ pid, rows, group, sort, kanbanStages, trail }: { pid: string; rows: LeadRow[]; group?: string; sort?: { k: string; dir: 1 | -1 }; kanbanStages?: string[]; trail?: ReactNode }) {
+function LeadPage({ pid, rows, group, sort, kanbanStages, trail, persistFilters }: { pid: string; rows: LeadRow[]; group?: string; sort?: { k: string; dir: 1 | -1 }; kanbanStages?: string[]; trail?: ReactNode; persistFilters?: boolean }) {
   const ctx = useCrm(); const toast = useToast(); const [wa, setWa] = useState<LeadRow[] | null>(null);
   const cols = useMemo(() => leadCols(ctx.ws, ctx.canEdit, toast), [ctx.ws, ctx.canEdit, toast]); const filters = useMemo(() => leadFilters(ctx.ws), [ctx.ws]);
   const kpis = kanbanStages ? (rs: LeadRow[]): Kpi<LeadRow>[] => [{ k: "all", n: rs.length, label: "Total", tone: "slate" }, ...kanbanStages.map((s, i) => ({ k: "st" + i, n: rs.filter((r) => r.stage === s).length, label: s, tone: (["lav", "sky", "peach", "butter", "mint"] as Tone[])[i % 5], test: (r: LeadRow) => r.stage === s })), { k: "overdue", n: rs.filter((r) => r.nextFollowUp && (M.daysSince(r.nextFollowUp) ?? 0) > 0).length, label: "Overdue follow-ups", tone: "rose", test: (r) => !!r.nextFollowUp && (M.daysSince(r.nextFollowUp) ?? 0) > 0 }] : (rs: LeadRow[]) => leadKpis(ctx.ws, rs);
   const stageCols = kanbanStages?.map((s, i) => ({ k: s, label: s, tone: (["lav", "sky", "peach", "butter", "mint"] as Tone[])[i % 5] }));
   const { onEdit, modal } = useLeadEditor(ctx, toast);
-  return <><TablePage pid={pid} rows={rows} filters={filters} kpis={kpis} trail={trail} table={(shown, q) => <DataTable<LeadRow> id={pid} rows={groupLeadsByProduct(shown)} q={q} cols={cols} hidden={hiddenWithCustom(ctx.ws)} group={group ?? null} sort={sort ?? null} frozen={2} views={["table", "kanban", "cards", "calendar"]}
+  return <><TablePage pid={pid} rows={rows} filters={filters} kpis={kpis} trail={trail} persistFilters={persistFilters} table={(shown, q) => <DataTable<LeadRow> id={pid} rows={groupLeadsByProduct(shown)} q={q} cols={cols} hidden={hiddenWithCustom(ctx.ws)} group={group ?? null} sort={sort ?? null} frozen={2} views={["table", "kanban", "cards", "calendar"]}
     kanban={stageCols ? { key: (r) => r.stage, cols: stageCols, onMove: (r, s) => { const st = ctx.ws.products.find((p) => p.code === r.product)?.stages.find((x) => x.name === s); if (st) leadEditor(ctx, toast)([r], { k: "stageId", label: "Stage" }, st.id).then(() => ctx.patchRows([r.id], { stage: s, stageId: st.id })); } } : { key: (r) => r.bucket, cols: BUCKETS.map((b) => ({ k: b.key, label: b.label, tone: b.tone })) }}
     calendarKey={(r) => r.nextFollowUp} rowTone={leadTone} onOpen={(r, list) => ctx.openLead(r, list)} onEdit={onEdit} bulk={leadBulk(ctx, toast, setWa)} bulkExtra={leadBulkAddValue(ctx, toast)} dupeKey={(r) => r.phone} exportName={pid} card={leadCard(ctx.ws)}
     detail={{ count: (r) => r.extraContacts, rows: (r) => r.extraRows }} detail2={{ count: (r) => r.extraProducts.length, rows: (r) => r.extraProducts, col: "product" }} />} />
     {wa && <ShareWhatsApp title="Message to selected leads" text="" onClose={() => setWa(null)} />}{modal}</>;
+}
+
+/* ---------- My Customized Leads: pick the data source, which filters/KPIs show, and which columns show —
+   all saved on this browser, same personal-preference idea as the custom dashboard above. ---------- */
+type CustomSource = { kind: "none" | "master" | "focus" | "team" | "unassigned" | "ambassador" | "uncategorized" | "dnd" | "product"; product?: string };
+const CL_SOURCE_KEY = "crm2:custom-leads-source", CL_FILTERS_KEY = "crm2:custom-leads-filters", CL_KPIS_KEY = "crm2:custom-leads-kpis", CL_TABLE_ID = "sales-custom";
+const CL_SOURCES: { v: CustomSource["kind"]; l: string; hint: string }[] = [
+  { v: "master", l: "Lead Master", hint: "Every active lead (same as My Leads / Leads Master)" },
+  { v: "focus", l: "Focused Leads", hint: "Only today's focused leads" },
+  { v: "team", l: "Team Leads", hint: "Every lead that has an owner assigned" },
+  { v: "unassigned", l: "Unassigned Leads", hint: "Leads with no sales person yet" },
+  { v: "ambassador", l: "Ambassador Leads", hint: "Leads tied to an Ambassador" },
+  { v: "product", l: "A specific product", hint: "Only one product's leads" },
+  { v: "uncategorized", l: "Uncategorized", hint: "Leads with no product yet" },
+  { v: "dnd", l: "Do Not Call", hint: "Lost / DND leads" },
+];
+function rowsForCustomSource(ws: Workspace, live: LeadRow[], src: CustomSource): LeadRow[] {
+  // "none" is the default, un-customized state — blank until the user actually picks a source.
+  if (src.kind === "none") return [];
+  if (src.kind === "focus") return live.filter((r) => r.focusedOn === indiaToday());
+  if (src.kind === "team") return live.filter((r) => !!r.owner);
+  if (src.kind === "unassigned") return ws.unassignedRows;
+  if (src.kind === "ambassador") return [...ws.rows.filter((r) => r.ambassador), ...ws.ambassadorManagedRows];
+  if (src.kind === "uncategorized") return ws.rows.filter((r) => r.product === "UNCATEGORIZED");
+  if (src.kind === "dnd") return ws.rows.filter((r) => !M.isLive(r));
+  if (src.kind === "product") return src.product ? live.filter((r) => r.product === src.product) : live.filter((r) => r.product !== "UNCATEGORIZED");
+  return live.filter((r) => r.product !== "UNCATEGORIZED");
+}
+const loadJson = <T,>(key: string, fallback: T): T => { try { const v = JSON.parse(localStorage.getItem(key) || "null"); return v ?? fallback; } catch { return fallback; } };
+const saveJson = (key: string, value: unknown) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* ignore */ } };
+
+function CustomLeadsPage() {
+  const ctx = useCrm(); const { ws } = ctx; const toast = useToast();
+  const live = useMemo(() => ws.rows.filter(M.isLive), [ws.rows]);
+  const allFilters = useMemo(() => leadFilters(ws), [ws]);
+  const allCols = useMemo(() => leadCols(ws, ctx.canEdit, toast), [ws, ctx.canEdit, toast]);
+  const allKpiDefs = useMemo(() => leadKpis(ws, []), [ws]);
+
+  // Blank by default — nothing shows (no rows, no filter chips, no KPI chips) until the user opens
+  // Customize and picks a data source; filters/KPIs/columns can be left as every other page's full set once a
+  // source is picked, since an empty source list on first visit means "nothing configured yet", not "none wanted".
+  const [source, setSource] = useState<CustomSource>(() => loadJson(CL_SOURCE_KEY, { kind: "none" } as CustomSource));
+  const [filterKeys, setFilterKeys] = useState<string[]>(() => loadJson(CL_FILTERS_KEY, [] as string[]));
+  const [kpiKeys, setKpiKeys] = useState<string[]>(() => loadJson(CL_KPIS_KEY, [] as string[]));
+  const [hiddenCols, setHiddenCols] = useState<string[]>(() => { const p = loadJson<{ hidden?: string[] }>("crm2:t:" + CL_TABLE_ID, {}); return Array.isArray(p.hidden) ? p.hidden : []; });
+  const [tableGen, setTableGen] = useState(0);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [wa, setWa] = useState<LeadRow[] | null>(null);
+
+  const saveSource = (s: CustomSource) => { setSource(s); saveJson(CL_SOURCE_KEY, s); };
+  const saveFilterKeys = (keys: string[]) => { setFilterKeys(keys); saveJson(CL_FILTERS_KEY, keys); };
+  const saveKpiKeys = (keys: string[]) => { setKpiKeys(keys); saveJson(CL_KPIS_KEY, keys); };
+  // Columns are DataTable's own saved preference (same "crm2:t:<id>" key its own Columns menu writes to) —
+  // we edit that same record directly, then remount it (key change) so it re-reads the prefs we just wrote.
+  const toggleCol = (k: string) => {
+    const next = hiddenCols.includes(k) ? hiddenCols.filter((x) => x !== k) : [...hiddenCols, k];
+    setHiddenCols(next);
+    const raw = loadJson<Record<string, unknown>>("crm2:t:" + CL_TABLE_ID, {});
+    saveJson("crm2:t:" + CL_TABLE_ID, { ...raw, hidden: next });
+    setTableGen((g) => g + 1);
+  };
+
+  const rows = useMemo(() => rowsForCustomSource(ws, live, source), [ws, live, source]);
+  const filters = useMemo(() => allFilters.filter((f) => filterKeys.includes(f.k)), [allFilters, filterKeys]);
+  const kpis = (rs: LeadRow[]) => leadKpis(ws, rs).filter((k) => kpiKeys.includes(k.k));
+  const { onEdit, modal } = useLeadEditor(ctx, toast);
+  const sourceLabel = CL_SOURCES.find((s) => s.v === source.kind)?.l ?? "Not configured yet";
+
+  return <>
+    <div className="bar" style={{ flex: "none" }}>
+      <span className="lbl">Showing: {sourceLabel}{source.kind === "product" && source.product ? ` · ${displayProductCode(source.product)}` : ""}</span>
+      <span className="sample" style={{ marginLeft: "auto" }}>Pick your data source, filters, KPIs and columns — saved on this browser.</span>
+      <button type="button" className="btn sm" onClick={() => setSettingsOpen(true)}><Icon n="sliders" s="s" /> Customize</button>
+    </div>
+    {source.kind === "none" ? <Center tone="lav" icon="sliders" title="Nothing set up yet" text="Click Customize above and pick a data source to start building your own view.">
+      <button type="button" className="btn red" style={{ marginTop: 8 }} onClick={() => setSettingsOpen(true)}>Customize</button>
+    </Center> : <TablePage pid={CL_TABLE_ID} rows={rows} filters={filters} kpis={kpis} persistFilters
+      table={(shown, q) => <DataTable<LeadRow> key={tableGen} id={CL_TABLE_ID} rows={groupLeadsByProduct(shown)} q={q} cols={allCols} hidden={[...hiddenWithCustom(ws), ...hiddenCols]} sort={{ k: "score", dir: -1 }} frozen={2} views={["table", "kanban", "cards", "calendar"]}
+        kanban={{ key: (r) => r.bucket, cols: BUCKETS.map((b) => ({ k: b.key, label: b.label, tone: b.tone })) }}
+        calendarKey={(r) => r.nextFollowUp} rowTone={leadTone} onOpen={(r, list) => ctx.openLead(r, list)} onEdit={onEdit} bulk={leadBulk(ctx, toast, setWa)} bulkExtra={leadBulkAddValue(ctx, toast)} dupeKey={(r) => r.phone} exportName="My customized leads" card={leadCard(ws)}
+        detail={{ count: (r) => r.extraContacts, rows: (r) => r.extraRows }} detail2={{ count: (r) => r.extraProducts.length, rows: (r) => r.extraProducts, col: "product" }} />} />}
+    {wa && <ShareWhatsApp title="Message to selected leads" text="" onClose={() => setWa(null)} />}{modal}
+    {settingsOpen && <CustomLeadsSettings ws={ws} source={source} onSource={saveSource} allFilters={allFilters} filterKeys={filterKeys} onFilterKeys={saveFilterKeys}
+      allKpis={allKpiDefs} kpiKeys={kpiKeys} onKpiKeys={saveKpiKeys} allCols={allCols} hiddenCols={hiddenCols} onToggleCol={toggleCol} onClose={() => setSettingsOpen(false)} />}
+  </>;
+}
+
+function CustomLeadsSettings({ ws, source, onSource, allFilters, filterKeys, onFilterKeys, allKpis, kpiKeys, onKpiKeys, allCols, hiddenCols, onToggleCol, onClose }: {
+  ws: Workspace; source: CustomSource; onSource: (s: CustomSource) => void;
+  allFilters: FilterDef<LeadRow>[]; filterKeys: string[]; onFilterKeys: (k: string[]) => void;
+  allKpis: Kpi<LeadRow>[]; kpiKeys: string[]; onKpiKeys: (k: string[]) => void;
+  allCols: Col<LeadRow>[]; hiddenCols: string[]; onToggleCol: (k: string) => void; onClose: () => void;
+}) {
+  const [tab, setTab] = useState<"source" | "filters" | "kpis" | "columns">("source");
+  const toggle = (keys: string[], set: (k: string[]) => void, k: string) => set(keys.includes(k) ? keys.filter((x) => x !== k) : [...keys, k]);
+  return <Win small title="Customize My Customized Leads" onClose={onClose}>
+    <div className="win-b" style={{ display: "flex", flexDirection: "column" }}>
+      <div className="bar" style={{ flex: "none", padding: "0 14px" }}>
+        {(["source", "filters", "kpis", "columns"] as const).map((t) => <button key={t} type="button" className={`stab ${tab === t ? "on" : ""}`} onClick={() => setTab(t)}>{t === "source" ? "Data source" : t === "kpis" ? "KPI chips" : cap(t)}</button>)}
+      </div>
+      <div style={{ padding: 14, overflow: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
+        {tab === "source" && <>
+          <p style={{ color: "var(--muted)", fontSize: 12, margin: "0 0 4px" }}>Which leads should this page show?</p>
+          {CL_SOURCES.map((s) => <label key={s.v} className="pi" style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}>
+            <input type="radio" name="cl-source" checked={source.kind === s.v} onChange={() => onSource(s.v === "product" ? { kind: "product", product: source.product ?? ws.products[0]?.code } : { kind: s.v })} style={{ marginTop: 3 }} />
+            <span><b>{s.l}</b><div style={{ color: "var(--muted)", fontSize: 11.5 }}>{s.hint}</div></span>
+          </label>)}
+          {source.kind === "product" && <div className="fld" style={{ marginLeft: 24, maxWidth: 260 }}><label>Product</label>
+            <select value={source.product ?? ""} onChange={(e) => onSource({ kind: "product", product: e.target.value })}>{ws.products.map((p) => <option key={p.id} value={p.code}>{displayProductCode(p.code)}</option>)}</select>
+          </div>}
+        </>}
+        {tab === "filters" && <>
+          <p style={{ color: "var(--muted)", fontSize: 12, margin: "0 0 4px" }}>Which filter chips should show in the filter bar?</p>
+          {allFilters.map((f) => <label key={f.k} className="pi" style={{ cursor: "pointer" }}><input type="checkbox" className="cb" checked={filterKeys.includes(f.k)} onChange={() => toggle(filterKeys, onFilterKeys, f.k)} /> {f.label}</label>)}
+        </>}
+        {tab === "kpis" && <>
+          <p style={{ color: "var(--muted)", fontSize: 12, margin: "0 0 4px" }}>Which KPI chips should show above the table?</p>
+          {allKpis.map((k) => <label key={k.k} className="pi" style={{ cursor: "pointer" }}><input type="checkbox" className="cb" checked={kpiKeys.includes(k.k)} onChange={() => toggle(kpiKeys, onKpiKeys, k.k)} /> {k.label}</label>)}
+        </>}
+        {tab === "columns" && <>
+          <p style={{ color: "var(--muted)", fontSize: 12, margin: "0 0 4px" }}>Which columns should show in the table? (You can also drag column headers to reorder them.)</p>
+          {allCols.map((c) => <label key={c.k} className="pi" style={{ cursor: "pointer" }}><input type="checkbox" className="cb" checked={!hiddenCols.includes(c.k)} onChange={() => onToggleCol(c.k)} /> {c.label}</label>)}
+        </>}
+      </div>
+      <div style={{ display: "flex", justifyContent: "flex-end", padding: 14, borderTop: "1px solid var(--line)" }}><button type="button" className="btn red" onClick={onClose}>Done</button></div>
+    </div>
+  </Win>;
 }
 
 /* ---------- page router ---------- */
@@ -86,6 +222,7 @@ export function PageBody({ mod, page }: { mod: string; page: string }) {
     if (page === "leads") return <LeadPage pid="sales-leads" rows={live.filter((r) => r.product !== "UNCATEGORIZED")} sort={{ k: "score", dir: -1 }} />;
     if (page === "focus-leads") return <LeadPage pid="sales-focus" rows={live.filter((r) => r.focusedOn === indiaToday())} sort={{ k: "score", dir: -1 }} />;
     if (page === "team") return <LeadPage pid="sales-team" rows={live.filter((r) => r.owner)} group="owner" />;
+    if (page === "custom-leads") return <CustomLeadsPage />;
     if (page === "unassigned") {
       const isAmbassadorOnly = ws.roles.includes("ambassador") && !ws.roles.some((r) => r === "admin" || r === "sales_executive" || r === "sales_manager" || r === "consultant");
       return isAmbassadorOnly ? <LeadPage pid="sales-leads" rows={live.filter((r) => r.product !== "UNCATEGORIZED")} sort={{ k: "score", dir: -1 }} /> : <LeadPage pid="sales-unassigned" rows={ws.unassignedRows} sort={{ k: "createdAt", dir: -1 }} />;
@@ -108,6 +245,7 @@ export function PageBody({ mod, page }: { mod: string; page: string }) {
   if (mod === "admin" && page === "users") return <AdminUsersPage />;
   if (mod === "admin" && page === "marketplace") return <AdminMarketplacePage />;
   if (mod === "admin" && page === "team") return <AdminTeamsPage />;
+  if (mod === "admin" && page === "reporting") return <ReportingSetupPage />;
   if (mod === "control" && page === "buckets") return <BucketsPage />;
   if (mod === "control" && page === "hygiene") return <HygienePage />;
   if (mod === "control" && page === "colours") return <ColoursPage />;

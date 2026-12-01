@@ -1,7 +1,7 @@
 "use client";
 // Altus CRM v2 — every dashboard. Same Workspace rows, same metrics, one panel at a time (no scrolling).
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { BUCKET, PERIODS, PRODUCT_TARGET_RESOLUTIONS, TONES, type Tone } from "@/app/lib/crm2/config";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { BUCKET, PERIODS, PRODUCT_TARGET_RESOLUTIONS, TONES, dashesFor, type Tone } from "@/app/lib/crm2/config";
 import * as M from "@/app/lib/crm2/metrics";
 import type { LeadRow, Workspace } from "@/app/lib/crm2/types";
 import { useCrm, type Ctx } from "./context";
@@ -15,7 +15,7 @@ import { Avatar, Icon, Pill, Tiles, Win, cap, fdate, fdt, fmt, money, toneStyle,
 
 type R = Record<string, unknown> & { id: string };
 export type DX = { ctx: Ctx; users: string[]; leads: LeadRow[]; range: M.DateRange; days: number; periodLabel: string; listWin: (title: string, rows: LeadRow[]) => void; goDash: (id: string) => void };
-const Panel = ({ title, children, extra }: { title: string; children: ReactNode; extra?: ReactNode }) => <div className="panel" style={{ minHeight: 0 }}><div className="panel-h"><span className="lbl">{title}</span>{extra}</div><div style={{ padding: "8px 10px", overflow: "auto", flex: 1 }}>{children}</div></div>;
+const Panel = ({ title, children, extra, fit }: { title: string; children: ReactNode; extra?: ReactNode; fit?: boolean }) => <div className="panel" style={{ minHeight: 0, minWidth: 0, ...(fit ? { flexShrink: 0 } : {}) }}><div className="panel-h"><span className="lbl">{title}</span>{extra}</div><div style={{ padding: "8px 10px", overflow: fit ? "visible" : "auto", flex: fit ? "none" : 1, minWidth: 0 }}>{children}</div></div>;
 const Split = ({ l, r, lw = "36%" }: { l: ReactNode; r: ReactNode; lw?: string }) => <div className="dsplit" style={{ display: "grid", gridTemplateColumns: `${lw} 1fr`, gap: 10, flex: 1, minHeight: 0 }}>{l}{r}</div>;
 const S = (pairs: [string, Tone][]): Series[] => pairs.map(([n, tone]) => ({ n, tone }));
 const person = (ws: Workspace, k = "person"): Col<R> => ({ k, label: "Person", group: false, render: (r) => <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Avatar name={String(r[k])} photo={M.photoFor(ws, r.id)} /><b>{String(r[k])}</b></span> });
@@ -269,6 +269,53 @@ function MyAmbassadorDash(x: DX) {
 }
 D["my-ambassador"] = (x) => <MyAmbassadorDash {...x} />;
 D.ai = (x) => <AiDash {...x} />;
+
+/** My Customized Dashboard — pick which of the CRM's existing dashboards (Targets, Lead Ageing, Reports,
+ * Calling Report...) show on one combined page, and drag to reorder them. Each picked dashboard renders its
+ * actual, full content (same DashboardBody every "Dashboards" tab uses) — this is a page of other dashboards,
+ * not a new set of metrics. Saved per-browser via localStorage, same mechanism DataTable already uses for a
+ * user's own column layout — a personal display preference, not shared/team data, so no new backend table is
+ * needed. Blank until the user picks something, same as My Customized Leads. */
+const CUSTOM_DASH_KEY = "crm2:custom-dash-sections";
+function CustomDashboard(x: DX) {
+  const palette = useMemo(() => dashesFor(x.ctx.ws.roles).filter((d) => d.id !== "custom" && d.id !== "ai"), [x.ctx.ws.roles]);
+  const [selected, setSelected] = useState<string[]>(() => {
+    try { const saved = JSON.parse(localStorage.getItem(CUSTOM_DASH_KEY) || "null"); return Array.isArray(saved) && saved.every((k) => typeof k === "string") ? saved : []; } catch { return []; }
+  });
+  const [editing, setEditing] = useState(selected.length === 0);
+  const dragKey = useRef<string | null>(null);
+  const save = (next: string[]) => { setSelected(next); try { localStorage.setItem(CUSTOM_DASH_KEY, JSON.stringify(next)); } catch { /* ignore */ } };
+  const toggle = (id: string) => save(selected.includes(id) ? selected.filter((k) => k !== id) : [...selected, id]);
+  const reorder = (from: string, to: string) => {
+    if (from === to) return;
+    const rest = selected.filter((k) => k !== from);
+    const at = rest.indexOf(to);
+    if (at === -1) { save([...rest, from]); return; }
+    save([...rest.slice(0, at), from, ...rest.slice(at)]);
+  };
+  const shown = selected.map((id) => palette.find((d) => d.id === id)).filter((d): d is (typeof palette)[number] => !!d);
+  return <div style={{ display: "flex", flexDirection: "column", gap: 10, overflow: "auto", flex: 1, minWidth: 0 }}>
+    <div className="bar" style={{ flex: "none" }}><span className="lbl">My Customized Dashboard</span><span className="sample" style={{ marginLeft: "auto" }}>Pick which dashboards appear here and drag to reorder them — saved on this browser.</span>
+      <button type="button" className="btn sm" onClick={() => setEditing((v) => !v)}>{editing ? "Done" : "Customize"}</button></div>
+    {editing && <Panel fit title="Choose &amp; reorder your dashboards — click to add/remove, drag an added one to reorder">
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {palette.map((d) => {
+          const on = selected.includes(d.id);
+          return <div key={d.id} draggable={on} onDragStart={() => { dragKey.current = d.id; }} onDragOver={(e) => on && e.preventDefault()} onDrop={() => { if (dragKey.current && on) reorder(dragKey.current, d.id); }}
+            className="pill" role="button" tabIndex={0} style={{ ...toneStyle(d.tone), cursor: on ? "grab" : "pointer", opacity: on ? 1 : 0.45, userSelect: "none" }}
+            onClick={() => toggle(d.id)} onKeyDown={(e) => e.key === "Enter" && toggle(d.id)}>
+            <Icon n={d.icon} s="s" /> {d.label} {on && <Icon n="check" s="s" />}
+          </div>;
+        })}
+      </div>
+    </Panel>}
+    {shown.length > 0 ? shown.map((d) => <div key={d.id} className="panel" style={{ flexDirection: "column", minHeight: 0, flexShrink: 0 }}>
+      <div className="panel-h"><span className="hi" style={{ ...toneStyle(d.tone), width: 26, height: 26, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon n={d.icon} s="s" /></span><span className="lbl">{d.label}</span></div>
+      <div style={{ padding: 10, display: "flex", flexDirection: "column", gap: 10, height: 480, overflow: "auto" }}><DashboardBody id={d.id} x={x} /></div>
+    </div>) : <div className="empty">No dashboards selected — click Customize to add some.</div>}
+  </div>;
+}
+D.custom = (x) => <CustomDashboard {...x} />;
 
 function AiDash(x: DX) {
   const ctx = useCrm(); const toast = useToast(); const rules = useMemo(() => M.insights(ctx.ws, x.leads, x.users), [ctx.ws, x.leads, x.users]);
