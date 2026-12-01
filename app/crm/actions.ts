@@ -204,8 +204,15 @@ export async function v2CreateProposal(t: Target, file: { url: string; name: str
 export async function v2SetProposalApproval(proposalId: string, approved: boolean): Promise<ActionResult> {
   return setLeadProposalApproval(fd({ proposalId, approved: String(approved) }));
 }
-export async function v2SendProposalEmail(t: Target, proposalId: string, emails: string[]): Promise<ActionResult> {
-  const f = new FormData(); f.set("leadId", t.leadId); f.set("assignmentId", t.assignmentId); f.set("proposalId", proposalId); emails.forEach((e) => f.append("email", e));
+export type ProposalEmailInput = { to: string[]; cc: string[]; bcc: string[]; subject: string; body: string; extraAttachments: { url: string; name: string; mime: string; size: number }[] };
+export async function v2SendProposalEmail(t: Target, proposalId: string, input: ProposalEmailInput): Promise<ActionResult> {
+  const f = new FormData();
+  f.set("leadId", t.leadId); f.set("assignmentId", t.assignmentId); f.set("proposalId", proposalId);
+  input.to.forEach((e) => f.append("to", e));
+  input.cc.forEach((e) => f.append("cc", e));
+  input.bcc.forEach((e) => f.append("bcc", e));
+  f.set("subject", input.subject); f.set("body", input.body);
+  f.set("extraAttachments", JSON.stringify(input.extraAttachments));
   return sendLeadProposalEmail(f);
 }
 export async function v2LogProposalWhatsAppShare(t: Target, proposalId: string, contactLabel: string): Promise<ActionResult> {

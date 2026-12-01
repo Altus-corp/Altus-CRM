@@ -17,9 +17,10 @@ import { BantConfirm } from "./BantConfirm";
 import { LEAD_ADDRESS_COUNTRIES, leadAddressFieldKeyForColumn, locationCities, locationStates } from "@/app/lib/lead-address-fields";
 import { computedFieldValue, daysSince, missingFields, personName } from "@/app/lib/crm2/metrics";
 import type { LeadRow, ResolutionDef } from "@/app/lib/crm2/types";
-import { v2AddAttachment, v2AddDecisionMakerContact, v2AddNote, v2AddProduct, v2ChangeLeadType, v2CreateProposal, v2LeadChannelPartners, v2LeadProductAssignments, v2RemoveProduct, v2LogProposalWhatsAppShare, v2SendProposalEmail, v2SetLeadPhoto, v2SetProposalApproval, v2SyncLeadCalls, v2UpdateBant, v2UpdateField } from "@/app/crm/actions";
+import { v2AddAttachment, v2AddDecisionMakerContact, v2AddNote, v2AddProduct, v2ChangeLeadType, v2CreateProposal, v2LeadChannelPartners, v2LeadProductAssignments, v2RemoveProduct, v2LogProposalWhatsAppShare, v2SetLeadPhoto, v2SetProposalApproval, v2SyncLeadCalls, v2UpdateBant, v2UpdateField } from "@/app/crm/actions";
 import { useCrm } from "./context";
 import { assignableOpts, canAssignOwner, dialLead } from "./leads";
+import { ProposalEmailModal } from "./ProposalEmailModal";
 import { Avatar, Icon, Pill, Popover, Win, cap, fdate, fdt, toneStyle, usePop, useToast } from "./ui";
 
 type Activity = { id: string; activity_type: string; note: string | null; created_at: string; actor: string; follow_up_at: string | null; metadata?: { attachments?: UploadedLeadFile[]; direction?: string | null; duration_seconds?: number | null; started_at?: string | null; connected?: boolean; contact_name?: string | null; matched_phone?: string | null; dialled_number?: string | null; call_id?: string | number | null } | null };
@@ -63,6 +64,7 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
   const [propFile, setPropFile] = useState<File | null>(null); const [propDetails, setPropDetails] = useState(""); const [propBusy, setPropBusy] = useState(false);
   const [contactsFor, setContactsFor] = useState<{ key: string; data: ContactOpt[] } | null>(null); const contactOpts = contactsFor?.key === actKey ? contactsFor.data : null;
   const [clientSel, setClientSel] = useState<Record<string, Set<string>>>({}); const [sendBusy, setSendBusy] = useState<string | null>(null);
+  const [composeFor, setComposeFor] = useState<ProposalRow | null>(null);
   const [productsFor, setProductsFor] = useState<{ leadId: string; items: Awaited<ReturnType<typeof v2LeadProductAssignments>> } | null>(null);
   const productList = productsFor?.leadId === l.leadId ? productsFor.items : null;
   const [productNonce, setProductNonce] = useState(0); const [removing, setRemoving] = useState<string | null>(null);
@@ -399,11 +401,7 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
                 : <Pill tone={p.approved ? "mint" : "rose"}>{p.approved ? "Yes" : "No"}</Pill>}</td>
               <td><ClientsPicker contacts={contactOpts ?? []} selected={sel} onChange={(n) => setClientSel((cur) => ({ ...cur, [p.id]: n }))} /></td>
               <td>{sending ? <span style={{ color: "var(--muted)", fontSize: 11.5, fontWeight: 700 }}>Sending…</span> : <div style={{ display: "flex", gap: 6 }}>
-                <button type="button" className="ib" title={p.approved ? "Email the proposal" : "Approve the proposal first"} disabled={!canSend} onClick={async () => {
-                  const emails = (contactOpts ?? []).filter((c) => sel.has(c.id) && c.email).map((c) => c.email!);
-                  if (!emails.length) { toast("None of the selected clients has an email address."); return; }
-                  setSendBusy(p.id); const r = await v2SendProposalEmail({ leadId: l.leadId, assignmentId: l.id }, p.id, emails); toast(r.message); setSendBusy(null);
-                }}><Icon n="mail" s="s" /></button>
+                <button type="button" className="ib" title={p.approved ? "Email the proposal" : "Approve the proposal first"} disabled={!p.approved} onClick={() => setComposeFor(p)}><Icon n="mail" s="s" /></button>
                 <button type="button" className="ib" title={p.approved ? "Share on WhatsApp" : "Approve the proposal first"} disabled={!canSend} onClick={async () => {
                   const targets = (contactOpts ?? []).filter((c) => sel.has(c.id) && c.phone);
                   if (!targets.length) { toast("None of the selected clients has a phone number."); return; }
@@ -419,6 +417,10 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
       </div>}
     </div>
     </div></div>
+    {composeFor && <ProposalEmailModal leadId={l.leadId} assignmentId={l.id} proposalId={composeFor.id} proposalFileName={composeFor.fileName} leadName={l.name}
+      defaultTo={(contactOpts ?? []).filter((c) => (clientSel[composeFor.id] ?? new Set<string>()).has(c.id) && c.email).map((c) => c.email!)}
+      onClose={() => setComposeFor(null)}
+      onSent={(message) => { toast(message); setComposeFor(null); setPropsNonce((n) => n + 1); setActivitiesNonce((n) => n + 1); }} />}
     {bantPrompt && <BantConfirm key={`${l.id}-${bantPrompt.field}`} field={bantPrompt.field} row={l} ws={ws} onClose={() => { const el = bantRefs.current[bantPrompt.field]; if (el) el.value = l.custom[bantCustomKey(bantPrompt.field)] ?? ""; setBantPrompt(null); }} onSave={async (detail, key) => { try { const result = await v2UpdateBant({ leadId: l.leadId, assignmentId: l.id }, bantPrompt.field, "Confirmed", detail); toast(result.message); if (result.ok) { ctx.patchRows(ws.rows.filter((r) => r.leadId === l.leadId).map((r) => r.id), { custom: { ...l.custom, [bantCustomKey(bantPrompt.field)]: "Confirmed", [key]: detail } }); const el = bantRefs.current[bantPrompt.field]; if (el) el.value = "Confirmed"; setBantPrompt(null); } return result.ok; } catch { toast("Unable to update BANT."); return false; } }} />}
     {transcriptFor && <Win small title={`Transcript · ${transcriptFor.kind} · ${transcriptFor.topic}`} onClose={() => setTranscriptFor(null)}><div className="win-b" style={{ padding: 14 }}><pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: 13, lineHeight: 1.5, margin: 0 }}>{transcriptFor.transcriptText}</pre></div></Win>}
     {calendarFor && <Win small title="Add to calendar" onClose={() => setCalendarFor(null)}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>

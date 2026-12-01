@@ -6,7 +6,7 @@ import { requireAdmin, requireUser } from "@/app/lib/auth";
 import { isAmbassadorWorkspace } from "@/app/lib/roles";
 import { createClient } from "@/app/lib/supabase/server";
 import { createAdminClient } from "@/app/lib/supabase/admin";
-import { sendLeadMeetingInvitation } from "@/app/lib/email";
+import { sendLeadMeetingInvitation, sendSystemEmail } from "@/app/lib/email";
 import { sendEmailWithUserSmtp } from "@/app/lib/smtp-settings";
 import type { MessageTemplate } from "@/app/lib/message-templates";
 import { createZoomMeeting } from "@/app/lib/zoom";
@@ -3437,16 +3437,30 @@ export async function setLeadProposalApproval(formData: FormData): Promise<{ ok:
   }
 }
 
-/** Emails the proposal document as a real attachment (via the sender's own SMTP) to one or more contacts —
- * only once the proposal is approved. */
+/** Emails the proposal document as a real attachment (via the sender's own SMTP) — only once the proposal is
+ * approved. The composer picks To/Cc/Bcc from anywhere in the CRM (not just this lead's own contacts, see
+ * /api/crm2/email-recipients) and can write a custom subject/body and add extra files, which are also
+ * recorded on this lead's Attachments tab so there's a record of everything that went out. */
 export async function sendLeadProposalEmail(formData: FormData): Promise<{ ok: boolean; message: string }> {
   try {
     const leadId = String(formData.get("leadId") ?? "");
     const assignmentId = String(formData.get("assignmentId") ?? "");
     const proposalId = String(formData.get("proposalId") ?? "");
-    const emails = [...new Set(formData.getAll("email").map(String).map((e) => e.trim().toLowerCase()).filter(Boolean))];
-    if (!leadId || !assignmentId || !proposalId || !emails.length) throw new Error("Choose at least one client to email.");
-    if (emails.some((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))) throw new Error("One of the selected contacts has no valid email address.");
+    const normEmails = (key: string) => [...new Set(formData.getAll(key).map(String).map((e) => e.trim().toLowerCase()).filter(Boolean))];
+    const to = normEmails("to");
+    const cc = normEmails("cc");
+    const bcc = normEmails("bcc");
+    if (!leadId || !assignmentId || !proposalId || !to.length) throw new Error("Add at least one recipient in To.");
+    if ([...to, ...cc, ...bcc].some((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))) throw new Error("One of the recipients has an invalid email address.");
+
+    const subjectInput = String(formData.get("subject") ?? "").trim().slice(0, 200);
+    const bodyInput = String(formData.get("body") ?? "").trim().slice(0, 5000);
+    let extraAttachmentsRaw: unknown;
+    try { extraAttachmentsRaw = JSON.parse(String(formData.get("extraAttachments") ?? "[]")); } catch { throw new Error("Invalid attachments."); }
+    if (!Array.isArray(extraAttachmentsRaw) || extraAttachmentsRaw.length > 10) throw new Error("Attach up to 10 extra files.");
+    const extraAttachments = (extraAttachmentsRaw as { url: string; name: string; mime: string; size: number }[]).map((a) => ({
+      url: validateCdnAttachment(a.url, a.name, a.mime, a.size), name: String(a.name).slice(0, 180), mime: String(a.mime).slice(0, 120), size: Math.floor(Number(a.size)),
+    }));
 
     const { supabase, userId } = await getEditableLead(leadId, assignmentId);
     const [{ data: proposal, error: proposalError }, { data: lead }] = await Promise.all([
@@ -3457,30 +3471,44 @@ export async function sendLeadProposalEmail(formData: FormData): Promise<{ ok: b
     if (!proposal.approved) throw new Error("This proposal has not been approved yet.");
     const leadName = [lead?.first_name, lead?.last_name].filter(Boolean).join(" ") || "there";
 
-    let sent = 0; const failed: string[] = []; let lastError = "";
-    for (const to of emails) {
-      try {
-        await sendEmailWithUserSmtp(userId, {
-          to, subject: `Proposal — ${leadName}`,
-          text: `Hi,\n\nPlease find the attached proposal.\n\nRegards`,
-          attachments: [{ filename: proposal.file_name, path: proposal.file_url }],
-        });
-        sent++;
-      } catch (e) { failed.push(to); lastError = e instanceof Error ? e.message : String(e); }
+    const subject = subjectInput || `Proposal — ${leadName}`;
+    const body = bodyInput || `Hi,\n\nPlease find the attached proposal.\n\nRegards`;
+
+    try {
+      // Always sent from the CRM's own shared address — not the sender's personal SMTP — so "From" reads as
+      // the CRM no matter who clicks Send, and no one needs their own email (SMTP) set up to send a proposal.
+      await sendSystemEmail({
+        to, cc, bcc, subject, text: body,
+        attachments: [{ filename: proposal.file_name, path: proposal.file_url }, ...extraAttachments.map((a) => ({ filename: a.name, path: a.url }))],
+      });
+    } catch (e) {
+      throw new Error(e instanceof Error ? e.message : "Could not send the email. Check the CRM's email configuration.");
     }
-    if (sent) {
+
+    const recipientNote = [`To: ${to.join(", ")}`, cc.length ? `Cc: ${cc.join(", ")}` : "", bcc.length ? `Bcc: ${bcc.join(", ")}` : ""].filter(Boolean).join(" · ");
+    await supabase.from("lead_activities").insert({
+      lead_id: leadId,
+      lead_product_assignment_id: assignmentId,
+      activity_type: "proposal_sent",
+      note: `Proposal emailed — ${recipientNote}.`,
+      metadata: { channel: "email", proposal_id: proposalId, to, cc, bcc, subject },
+      created_by: userId,
+    });
+    // Every extra file sent alongside the proposal also lands on this lead's Attachments tab, so there's a
+    // single, visible record of exactly what went out — same shape createLeadNoteWithAttachment uses.
+    for (const a of extraAttachments) {
       await supabase.from("lead_activities").insert({
         lead_id: leadId,
         lead_product_assignment_id: assignmentId,
-        activity_type: "proposal_sent",
-        note: `Proposal emailed to ${emails.filter((e) => !failed.includes(e)).join(", ")}.`,
-        metadata: { channel: "email", proposal_id: proposalId },
+        activity_type: "note",
+        note: `Attached with the proposal email to ${to.join(", ")}.`,
+        metadata: { attachments: [a] },
         created_by: userId,
       });
     }
+
     revalidatePath("/dashboard/leads");
-    if (!sent) return { ok: false, message: lastError || "Could not send the email. Check your SMTP settings." };
-    return { ok: true, message: failed.length ? `Sent to ${sent}, failed for ${failed.join(", ")}.` : `Emailed to ${sent}.` };
+    return { ok: true, message: `Emailed to ${to.length} recipient${to.length > 1 ? "s" : ""}${cc.length || bcc.length ? " (plus cc/bcc)" : ""}.` };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : "Unable to send the proposal." };
   }

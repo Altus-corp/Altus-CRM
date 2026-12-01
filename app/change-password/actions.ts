@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { createAdminClient } from "@/app/lib/supabase/admin";
 import { createClient } from "@/app/lib/supabase/server";
+import { isAmbassadorWorkspace } from "@/app/lib/roles";
 
 function validPassword(password: string) {
   return password.length >= 12 && /[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password) && /[^A-Za-z0-9]/.test(password);
@@ -39,6 +40,10 @@ export async function changePassword(formData: FormData) {
   });
 
   if (metadataError) redirect("/change-password?error=update-failed");
+
+  const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", user.id);
+  // A pure Ambassador login lands straight on the new CRM, not the classic one — same rule as a normal login.
+  if (isAmbassadorWorkspace((roles ?? []).map((r) => r.role))) redirect("/crm");
 
   redirect("/dashboard");
 }

@@ -106,6 +106,14 @@ Enter this code on the Altus CRM password reset page. It expires automatically. 
   await transporter.sendMail({ from: smtp.from, to: email, subject, text });
 }
 
+/** Sends from the CRM's own shared system address (SMTP_FROM) — not any individual user's personal mailbox.
+ * Used where the sender should always read as "the CRM", e.g. the proposal emailer, regardless of who clicks Send. */
+export async function sendSystemEmail({ to, cc, bcc, subject, text, attachments }: { to: string | string[]; cc?: string[]; bcc?: string[]; subject: string; text: string; attachments?: { filename: string; path: string }[] }) {
+  const smtp = getSmtpConfig();
+  const transporter = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.port === 465, auth: { user: smtp.user, pass: smtp.pass } });
+  await transporter.sendMail({ from: smtp.from, to, cc: cc?.length ? cc : undefined, bcc: bcc?.length ? bcc : undefined, subject, text, attachments });
+}
+
 export async function sendLeadMeetingInvitation({ email, name, topic, agenda, startTime, duration, joinUrl }: { email: string | string[]; name: string; topic: string; agenda: string; startTime: string; duration: number; joinUrl: string }) {
   const smtp = getSmtpConfig();
   const transporter = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.port === 465, auth: { user: smtp.user, pass: smtp.pass } });
