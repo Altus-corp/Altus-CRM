@@ -6,7 +6,7 @@ import { requireAdmin, requireUser } from "@/app/lib/auth";
 import { isAmbassadorWorkspace } from "@/app/lib/roles";
 import { createClient } from "@/app/lib/supabase/server";
 import { createAdminClient } from "@/app/lib/supabase/admin";
-import { sendLeadMeetingInvitation, sendSystemEmail } from "@/app/lib/email";
+import { sendLeadMeetingInvitation } from "@/app/lib/email";
 import { sendEmailWithUserSmtp } from "@/app/lib/smtp-settings";
 import type { MessageTemplate } from "@/app/lib/message-templates";
 import { createZoomMeeting } from "@/app/lib/zoom";
@@ -3475,14 +3475,14 @@ export async function sendLeadProposalEmail(formData: FormData): Promise<{ ok: b
     const body = bodyInput || `Hi,\n\nPlease find the attached proposal.\n\nRegards`;
 
     try {
-      // Always sent from the CRM's own shared address — not the sender's personal SMTP — so "From" reads as
-      // the CRM no matter who clicks Send, and no one needs their own email (SMTP) set up to send a proposal.
-      await sendSystemEmail({
+      // Sent via the clicking user's own connected mailbox (My email · SMTP), same as every other
+      // lead email in the CRM — "From" is simply not shown in the compose modal.
+      await sendEmailWithUserSmtp(userId, {
         to, cc, bcc, subject, text: body,
         attachments: [{ filename: proposal.file_name, path: proposal.file_url }, ...extraAttachments.map((a) => ({ filename: a.name, path: a.url }))],
       });
     } catch (e) {
-      throw new Error(e instanceof Error ? e.message : "Could not send the email. Check the CRM's email configuration.");
+      throw new Error(e instanceof Error ? e.message : "Could not send the email. Check your SMTP settings.");
     }
 
     const recipientNote = [`To: ${to.join(", ")}`, cc.length ? `Cc: ${cc.join(", ")}` : "", bcc.length ? `Bcc: ${bcc.join(", ")}` : ""].filter(Boolean).join(" · ");
