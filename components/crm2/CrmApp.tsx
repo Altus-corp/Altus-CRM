@@ -53,7 +53,7 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
   const mod = mods.find((m) => m.id === route.module) ?? mods[0];
   const items = sidebar(ctx, mod.id);
   const isDash = mod.id === "dashboards" || (mod.id === "sales" && route.page === "activity") || (mod.id === "ambassadors" && route.page === "targets");
-  const dashId = mod.id === "dashboards" ? route.page || DEFAULT_DASH[role] || "ai" : route.page === "activity" ? "resolution" : "targets";
+  const dashId = mod.id === "dashboards" ? (role === "ambassador" && route.page === "hot" ? DEFAULT_DASH.ambassador! : route.page || DEFAULT_DASH[role] || "ai") : route.page === "activity" ? "resolution" : "targets";
   const title = mod.id === "dashboards" ? DASHES.find((d) => d.id === dashId)?.label ?? "Dashboard" : items.find((i) => i.id === route.page)?.label ?? mod.label;
   // Ambassadors can't edit leads generally, but can add a new one from Sales Lead Master / Focused Leads (same
   // v2CreateLead flow as everyone else — it round-robins, it doesn't hand the lead to them).

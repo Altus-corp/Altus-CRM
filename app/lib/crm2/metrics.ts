@@ -174,12 +174,12 @@ export function productActivityTargets(ws: Workspace, users: string[], range: Da
   }) };
 }
 export function ambassadorIds(ws: Workspace) { return ws.people.filter((p) => p.roles.includes("ambassador")).map((p) => p.id); }
-export function ambTargets(ws: Workspace, range: DateRange, only?: string) {
+export function ambTargets(ws: Workspace, range: DateRange, only?: string, useSharedLeads = false) {
   const wk = rangeDays(range) / 7; const T = (x: number) => Math.max(1, Math.round(x * wk));
   return ambassadorIds(ws).filter((id) => !only || id === only).map((id) => {
     const t = { ...DEFAULT_TARGETS.ambassador, ...ws.targets[id] };
     const demos = ws.meetings.filter((e) => e.u === id && !e.upcoming && inRange(e.t, range)).length;
-    const leads = ws.ambLeads.filter((e) => e.u === id && inRange(e.t, range)).length;
+    const leads = (useSharedLeads && only && id === ws.me && ws.ambassadorTargetLeads ? ws.ambassadorTargetLeads : ws.ambLeads).filter((e) => e.u === id && inRange(e.t, range)).length;
     return { id, person: personName(ws, id), demosT: T(t.demos), demos, demosGap: demos - T(t.demos), leadsT: T(t.leads), leads, leadsGap: leads - T(t.leads) };
   });
 }

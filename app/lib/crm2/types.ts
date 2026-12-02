@@ -89,6 +89,7 @@ export type Workspace = {
   references: SimpleEv[];
   ambAppointed: SimpleEv[];
   ambLeads: SimpleEv[];
+  ambassadorTargetLeads?: SimpleEv[];
   targets: Record<string, TargetSet>;
   hygiene: HygieneRule[];
   /** `computedFrom` means the classic CRM derives this field from other fields (e.g. Full Name from first +

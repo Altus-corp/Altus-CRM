@@ -104,7 +104,7 @@ function TargetDetailModal({ title, items, onClose }: { title: string; items: De
 function Targets(x: DX) {
   const ctx = useCrm(); const isAmb = ctx.role === "ambassador"; const isAdmin = ctx.ws.roles.includes("admin"); const [tab, setTab] = useState(isAmb ? "amb" : "sales"); const [editPerson, setEditPerson] = useState<{ id: string; name: string } | null>(null);
   const [detail, setDetail] = useState<{ title: string; items: DetailItem[] } | null>(null);
-  const sales = M.targets(ctx.ws, x.users, x.range), amb = M.ambTargets(ctx.ws, x.range, isAmb ? ctx.ws.me : undefined); const sum = (rs: R[], k: string) => rs.reduce((s, r) => s + Number(r[k]), 0);
+  const sales = M.targets(ctx.ws, x.users, x.range), amb = M.ambTargets(ctx.ws, x.range, isAmb ? ctx.ws.me : undefined, isAmb); const sum = (rs: R[], k: string) => rs.reduce((s, r) => s + Number(r[k]), 0);
   const prod = M.productActivityTargets(ctx.ws, x.users, x.range); const prodByUser = new Map(prod.rows.map((r) => [r.id, r.byCode]));
   const tiles = tab === "sales" ? [["Demos / meetings / pitches", sum(sales, "demos"), sum(sales, "demosT")], ["References", sum(sales, "refs"), sum(sales, "refsT")], ["Ambassadors appointed", sum(sales, "ambs"), sum(sales, "ambT")], ["People on all targets", sales.filter((r) => r.demosGap >= 0 && r.refsGap >= 0 && r.ambGap >= 0).length, sales.length]] as const : [["Ambassador demos", sum(amb, "demos"), sum(amb, "demosT")], ["Ambassador leads", sum(amb, "leads"), sum(amb, "leadsT")], ["On demo target", amb.filter((r) => r.demosGap >= 0).length, amb.length]] as const;
   const targetRows: TRow2[] = sales.flatMap((r): TRow2[] => {

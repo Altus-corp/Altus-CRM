@@ -97,7 +97,7 @@ const SALES: AppRole[] = ["admin", "sales_manager", "sales_executive", "consulta
 export const DASHES: DashDef[] = [
   { id: "my-day", label: "My Day", icon: "home", tone: "slate", roles: ["sales_executive", "sales_manager", "consultant"] },
   { id: "my-ambassador", label: "My Ambassador Desk", icon: "home", tone: "slate", roles: ["ambassador"] },
-  { id: "hot", label: "Focus Now · Hot Pipeline", icon: "fire", tone: "mint", roles: [...SALES, "ambassador"] },
+  { id: "hot", label: "Focus Now · Hot Pipeline", icon: "fire", tone: "mint", roles: SALES },
   { id: "ai", label: "AI Insights", icon: "spark", tone: "aqua", roles: ALL },
   { id: "calling", label: "Calling Report", icon: "phone", tone: "sky", roles: SALES },
   { id: "ageing", label: "Lead Ageing", icon: "clock", tone: "butter", roles: SALES },

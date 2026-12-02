@@ -267,8 +267,22 @@ export async function loadWorkspace(user: User): Promise<Workspace> {
   const leadName = (r: Raw) => [r.first_name, r.last_name].filter(Boolean).join(" ") || "Lead";
   const references: SimpleEv[] = (refs.data ?? []).map((r: Raw) => ({ u: s(r.created_by), t: s(r.created_at), leadId: s(r.id), name: leadName(r) }));
   const ambLeads: SimpleEv[] = (ambL.data ?? []).map((r: Raw) => ({ u: s(r.ambassador_imported_by), t: s(r.created_at), leadId: s(r.id), name: leadName(r) }));
+  let ambassadorTargetLeads: SimpleEv[] | undefined;
+  if (isAmbassadorOnly) {
+    const targetLeads = new Map<string, SimpleEv>();
+    const collect = (rows: Raw[]) => rows.forEach((r) => targetLeads.set(s(r.id), { u: user.userId, t: s(r.created_at), leadId: s(r.id), name: leadName(r) }));
+    const own = await pageAll<Raw>((from, to) => db.from("leads").select("id, created_at, first_name, last_name").or(`created_by.eq.${user.userId},ambassador_imported_by.eq.${user.userId}`).gte("created_at", since60).order("id").range(from, to) as unknown as PromiseLike<{ data: Raw[] | null; error: { message: string } | null }>);
+    collect(own.data);
+    if (own.error) warnings.push("Ambassador target leads could not be fully loaded.");
+    for (let i = 0; i < ambassadorLeadIds.length; i += 300) {
+      const shared = await pageAll<Raw>((from, to) => db.from("leads").select("id, created_at, first_name, last_name").in("id", ambassadorLeadIds.slice(i, i + 300)).gte("created_at", since60).order("id").range(from, to) as unknown as PromiseLike<{ data: Raw[] | null; error: { message: string } | null }>);
+      collect(shared.data);
+      if (shared.error) warnings.push("Ambassador target leads could not be fully loaded.");
+    }
+    ambassadorTargetLeads = [...targetLeads.values()];
+  }
   const ambProduct = products.find((p) => p.code.toUpperCase() === "AMBASSADOR");
   const ambAppointed: SimpleEv[] = asg.data.filter((a) => ambProduct && s(a.product_id) === ambProduct.id && a.latest_resolution_id && resById.get(s(a.latest_resolution_id))?.bucket === "closing" && a.assigned_to).map((a) => ({ u: s(a.assigned_to), t: s(a.updated_at), leadId: s((a.lead as Raw)?.id), name: leadName((a.lead as Raw) ?? {}) }));
 
-  return { generatedAt: new Date().toISOString(), me: user.userId, roles: user.roles, displayName: user.displayName, scope, people, photos, products, resolutions, rows, ambassadorManagedRows, unassignedRows, ambassadorOwner, myAgreementLink, calls: callEv, meetings, references, ambAppointed, ambLeads, targets, hygiene, columns, warnings };
+  return { generatedAt: new Date().toISOString(), me: user.userId, roles: user.roles, displayName: user.displayName, scope, people, photos, products, resolutions, rows, ambassadorManagedRows, unassignedRows, ambassadorOwner, myAgreementLink, calls: callEv, meetings, references, ambAppointed, ambLeads, ambassadorTargetLeads, targets, hygiene, columns, warnings };
 }

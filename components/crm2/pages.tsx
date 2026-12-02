@@ -43,7 +43,7 @@ export function sidebar(ctx: Ctx, mod: string): NavItem[] {
     // Admin / Sales Manager / Sales Executive only — their own personal columns + filter combination, saved
     // on this browser (same per-user display-preference idea as DataTable's own column customization).
     ...(canCustomize ? [{ id: "custom-leads", label: "My Customized Leads", icon: "sliders" }] : []),
-    { id: "uncategorized", label: "Uncategorized", icon: "layers", cnt: ws.rows.filter((r) => r.product === "UNCATEGORIZED").length },
+    ...(isAmbassadorOnly ? [] : [{ id: "uncategorized", label: "Uncategorized", icon: "layers", cnt: ws.rows.filter((r) => r.product === "UNCATEGORIZED").length }]),
     { id: "follow-ups", label: "Follow-ups", icon: "cal", cnt: live.filter((r) => r.nextFollowUp && (M.daysSince(r.nextFollowUp) ?? 0) >= 0).length },
     { id: "product-ALL", label: "All products", icon: "cards", group: "Products", cnt: live.length },
     ...ws.products.map((p) => ({ id: "product-" + p.code, label: displayProductCode(p.code), group: "Products", cnt: live.filter((r) => r.product === p.code).length })),
@@ -227,7 +227,10 @@ export function PageBody({ mod, page }: { mod: string; page: string }) {
       const isAmbassadorOnly = ws.roles.includes("ambassador") && !ws.roles.some((r) => r === "admin" || r === "sales_executive" || r === "sales_manager" || r === "consultant");
       return isAmbassadorOnly ? <LeadPage pid="sales-leads" rows={live.filter((r) => r.product !== "UNCATEGORIZED")} sort={{ k: "score", dir: -1 }} /> : <LeadPage pid="sales-unassigned" rows={ws.unassignedRows} sort={{ k: "createdAt", dir: -1 }} />;
     }
-    if (page === "uncategorized") return <LeadPage pid="sales-uncat" rows={ws.rows.filter((r) => r.product === "UNCATEGORIZED")} />;
+    if (page === "uncategorized") {
+      const isAmbassadorOnly = ws.roles.includes("ambassador") && !ws.roles.some((r) => r === "admin" || r === "sales_executive" || r === "sales_manager" || r === "consultant");
+      return isAmbassadorOnly ? <LeadPage pid="sales-leads" rows={live.filter((r) => r.product !== "UNCATEGORIZED")} sort={{ k: "score", dir: -1 }} /> : <LeadPage pid="sales-uncat" rows={ws.rows.filter((r) => r.product === "UNCATEGORIZED")} />;
+    }
     if (page === "follow-ups") return <LeadPage pid="sales-fu" rows={live.filter((r) => r.nextFollowUp)} group="nextFollowUp" sort={{ k: "nextFollowUp", dir: 1 }} />;
     if (page.startsWith("product-")) { const code = page.slice(8); const p = ws.products.find((x) => x.code === code); return <LeadPage key={page} pid={"sales-" + page} rows={code === "ALL" ? live : live.filter((r) => r.product === code)} kanbanStages={p?.stages.map((s) => s.name)} />; }
     if (page === "dnd") return <LeadPage pid="sales-dnd" rows={ws.rows.filter((r) => !M.isLive(r))} group="resolution" />;
