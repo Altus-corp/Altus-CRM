@@ -18,6 +18,8 @@ import {
   logLeadProposalWhatsAppShare,
   manuallyAssignLeads,
   createLeadContact,
+  grantLeadHistoryAccess,
+  requestLeadHistoryAccess,
   sendLeadProposalEmail,
   setLeadProposalApproval,
   syncLeadCallTranscripts,
@@ -196,6 +198,17 @@ export async function v2AddNote(t: Target, note: string): Promise<ActionResult> 
   catch (e) { return { ok: false, message: e instanceof Error ? e.message : "Could not save the note." }; }
 }
 
+/** See app/dashboard/leads/actions.ts — asks an admin to unlock a transferred lead's
+ * pre-transfer activity history (hidden by default; set up by deleteUserAccount). */
+export async function v2RequestActivityHistoryAccess(leadId: string): Promise<ActionResult> {
+  try { return await requestLeadHistoryAccess(leadId); }
+  catch (e) { return { ok: false, message: e instanceof Error ? e.message : "Could not submit the request." }; }
+}
+export async function v2GrantActivityHistoryAccess(leadId: string, restrictedUserId: string, input: { level: "full" } | { level: "range"; rangeStart: string; rangeEnd: string }): Promise<ActionResult> {
+  try { return await grantLeadHistoryAccess(leadId, restrictedUserId, input); }
+  catch (e) { return { ok: false, message: e instanceof Error ? e.message : "Could not grant access." }; }
+}
+
 export async function v2AddAttachment(t: Target, file: { url: string; name: string; mime: string; size: number } | null, note: string): Promise<ActionResult> {
   const f = new FormData(); f.set("leadId", t.leadId); f.set("assignmentId", t.assignmentId); f.set("note", note);
   if (file) { f.set("attachmentUrl", file.url); f.set("attachmentName", file.name); f.set("attachmentMime", file.mime); f.set("attachmentSize", String(file.size)); }
@@ -278,7 +291,7 @@ export async function v2ShareEmail(input: { to: string; subject: string; text: s
 
 /* ---------- Admin Panel · Users (same read as app/dashboard/users/page.tsx, so the classic Add/Edit/Suspend/Delete user modals can be embedded here unchanged) ---------- */
 export type V2ManagedUser = ManagedUser & { salesPersonId: string | null; salesPersonName: string | null; ambassadorNames: string[] };
-export async function v2ListUsers(): Promise<{ users: V2ManagedUser[]; transferUsers: { id: string; name: string }[] }> {
+export async function v2ListUsers(): Promise<{ users: V2ManagedUser[]; transferUsers: { id: string; name: string }[]; transferAmbassadors: { id: string; name: string }[] }> {
   await requireAdmin();
   const admin = createAdminClient();
   const { data: authData, error: authError } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
@@ -308,7 +321,8 @@ export async function v2ListUsers(): Promise<{ users: V2ManagedUser[]; transferU
     return { ...u, salesPersonId: spId, salesPersonName: spId ? nameById.get(spId) ?? "Unknown" : null, ambassadorNames };
   });
   const transferUsers = users.filter((u) => !u.isSuspended && u.roles.some((r) => ["sales_executive", "sales_manager", "consultant"].includes(r))).map((u) => ({ id: u.id, name: u.name }));
-  return { users: usersOut, transferUsers };
+  const transferAmbassadors = users.filter((u) => !u.isSuspended && u.roles.includes("ambassador")).map((u) => ({ id: u.id, name: u.name }));
+  return { users: usersOut, transferUsers, transferAmbassadors };
 }
 
 /* ---------- Admin Panel · CRM Marketplace (same read as app/dashboard/crm-market-place/page.tsx) ---------- */

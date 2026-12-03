@@ -352,7 +352,7 @@ function AmbassadorsCell({ names }: { names: string[] }) {
     {open && <div style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 4 }}>{names.slice(1).map((n) => <span key={n} style={{ color: "var(--muted)", fontSize: 11.5 }}>{n}</span>)}</div>}
   </div>;
 }
-function userCols(transferUsers: { id: string; name: string }[]): Col<V2ManagedUser>[] {
+function userCols(transferUsers: { id: string; name: string }[], transferAmbassadors: { id: string; name: string }[]): Col<V2ManagedUser>[] {
   return [
     { k: "name", label: "User", w: 220, group: false, text: (r) => `${r.name} ${r.email}`, render: (r) => <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Avatar name={r.name} /><span><b>{r.name}</b><div style={{ color: "var(--muted)", fontSize: 11.5 }}>{r.email}</div></span></span> },
     { k: "phone", label: "Phone", group: false },
@@ -360,7 +360,7 @@ function userCols(transferUsers: { id: string; name: string }[]): Col<V2ManagedU
     { k: "salesPerson", label: "Sales person", text: (r) => r.salesPersonName ?? "", groupVal: (r) => (r.roles.includes("ambassador") ? r.salesPersonName ?? "Unassigned" : "—"), render: (r) => !r.roles.includes("ambassador") ? <span style={{ color: "var(--faint)" }}>—</span> : r.salesPersonName ? <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Avatar name={r.salesPersonName} />{r.salesPersonName}</span> : <span style={{ color: "var(--faint)" }}>Unassigned</span> },
     { k: "ambassadors", label: "Ambassadors assigned", group: false, text: (r) => (r.ambassadorNames ?? []).join(", "), render: (r) => <AmbassadorsCell names={r.ambassadorNames ?? []} /> },
     { k: "status", label: "Status", text: (r) => (r.isSuspended ? "Suspended" : "Active"), groupVal: (r) => (r.isSuspended ? "Suspended" : "Active"), groupTone: (r) => (r.isSuspended ? "rose" : "mint"), render: (r) => <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Pill tone={r.isSuspended ? "rose" : "mint"}>{r.isSuspended ? "Suspended" : "Active"}</Pill><form action={toggleUserSuspension}><input type="hidden" name="userId" value={r.id} /><input type="hidden" name="suspend" value={String(!r.isSuspended)} /><button className="btn sm">{r.isSuspended ? "Reactivate" : "Suspend"}</button></form></span> },
-    { k: "actions", label: "", w: 90, group: false, render: (r) => <span className="cact" onClick={(ev) => ev.stopPropagation()}><EditUserModal user={r} /><DeleteUserDialog user={{ id: r.id, name: r.name, email: r.email }} transferUsers={transferUsers} /></span> },
+    { k: "actions", label: "", w: 90, group: false, render: (r) => <span className="cact" onClick={(ev) => ev.stopPropagation()}><EditUserModal user={r} /><DeleteUserDialog user={{ id: r.id, name: r.name, email: r.email }} transferUsers={transferUsers} transferAmbassadors={transferAmbassadors} /></span> },
   ];
 }
 function userFilters(): FilterDef<V2ManagedUser>[] {
@@ -376,7 +376,7 @@ const userKpis = (rs: V2ManagedUser[]): Kpi<V2ManagedUser>[] => [
 ];
 /** Same Add / Edit / Suspend / Delete user flows as /dashboard/users, embedded here (same server actions, no backend changes) — filter bar + KPI chips + table match the rest of the v2 UI. */
 function AdminUsersPage() {
-  const [data, setData] = useState<{ users: V2ManagedUser[]; transferUsers: { id: string; name: string }[] } | null>(null);
+  const [data, setData] = useState<{ users: V2ManagedUser[]; transferUsers: { id: string; name: string }[]; transferAmbassadors: { id: string; name: string }[] } | null>(null);
   const [error, setError] = useState(""); const [gen, setGen] = useState(0);
   const [f, setF] = useState<FilterState>({}); const [q, setQ] = useState(""); const [k, setK] = useState<string | null>(null);
   const [opened, setOpened] = useState<V2ManagedUser | null>(null);
@@ -388,7 +388,7 @@ function AdminUsersPage() {
   return <>
     <FilterBar defs={filters} rows={data.users} state={f} setState={setF} q={q} setQ={setQ} lead={<><button className="btn" onClick={() => setGen((g) => g + 1)} title="Reload — a created/edited/suspended/deleted user doesn't appear until refreshed"><Icon n="refresh" s="s" /></button><UserModal /></>} />
     <KpiBar kpis={kp} active={k} onPick={setK} />
-    <DataTable<V2ManagedUser> id="admin-users" rows={shown} q={q} cols={userCols(data.transferUsers)} frozen={1} views={["table", "cards"]} exportName="Users" onOpen={(r) => setOpened(r)} />
+    <DataTable<V2ManagedUser> id="admin-users" rows={shown} q={q} cols={userCols(data.transferUsers, data.transferAmbassadors)} frozen={1} views={["table", "cards"]} exportName="Users" onOpen={(r) => setOpened(r)} />
     {opened && <UserWindow user={opened} onClose={() => { setOpened(null); setGen((g) => g + 1); }} />}
   </>;
 }

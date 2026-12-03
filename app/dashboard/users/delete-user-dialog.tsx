@@ -13,6 +13,7 @@ type TransferUser = { id: string; name: string };
 type DeleteUserDialogProps = {
   user: { id: string; name: string; email: string };
   transferUsers: TransferUser[];
+  transferAmbassadors: TransferUser[];
 };
 
 const UNASSIGNED_POOL_VALUE = "__unassigned_pool__";
@@ -21,7 +22,7 @@ function csvCell(value: string) {
   return `"${value.replaceAll('"', '""')}"`;
 }
 
-export function DeleteUserDialog({ user, transferUsers }: DeleteUserDialogProps) {
+export function DeleteUserDialog({ user, transferUsers, transferAmbassadors }: DeleteUserDialogProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [preview, setPreview] = useState<UserDeletionPreview | null>(null);
   const [previewError, setPreviewError] = useState("");
@@ -31,7 +32,9 @@ export function DeleteUserDialog({ user, transferUsers }: DeleteUserDialogProps)
   const [state, formAction, isDeleting] = useActionState(deleteUserAccount, {});
 
   const eligibleTransferUsers = transferUsers.filter((candidate) => candidate.id !== user.id);
+  const eligibleTransferAmbassadors = transferAmbassadors.filter((candidate) => candidate.id !== user.id);
   const needsTransfer = Boolean(preview && (preview.allAssignments || preview.directlyOwnedLeads));
+  const needsChannelPartnerTransfer = Boolean(preview?.channelPartnerLeads);
 
   function openDialog() {
     setIsOpen(true);
@@ -91,11 +94,12 @@ export function DeleteUserDialog({ user, transferUsers }: DeleteUserDialogProps)
           {previewError && <p role="alert" className="mt-5 rounded-lg bg-red-50 px-3 py-3 text-sm font-semibold text-red-700">{previewError}</p>}
           {preview && (
             <>
-              <div className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
                 <Impact label="Active assigned work" value={preview.activeAssignments} />
                 <Impact label="Lead Master" value={preview.leadMaster} />
                 <Impact label="Focused Leads today" value={preview.focusedLeads} />
                 <Impact label="Ambassadors" value={preview.ambassadors} />
+                <Impact label="Channel Partner leads" value={preview.channelPartnerLeads} />
               </div>
               <p className="mt-2 text-xs font-medium text-slate-500">{preview.allAssignments} total product-assignment record{preview.allAssignments === 1 ? "" : "s"} and {preview.directlyOwnedLeads} legacy lead owner record{preview.directlyOwnedLeads === 1 ? "" : "s"} will be transferred.</p>
               {(preview.teamsManaged > 0 || preview.seniorAmbassadorLinks > 0) && <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">{preview.teamsManaged > 0 && "This user manages a sales team. Reassign or remove that team before deletion. "}{preview.seniorAmbassadorLinks > 0 && "This user is a Senior Ambassador; reassign Junior Ambassadors before deletion."}</p>}
@@ -119,6 +123,16 @@ export function DeleteUserDialog({ user, transferUsers }: DeleteUserDialogProps)
               </select>
             </label>
             <p className="text-xs font-medium text-slate-500">Choose a CRM user to transfer ownership, or return the work to its product&apos;s unassigned pool. When returned to the pool, active Ambassador relationship-manager links are cleared rather than left pointing to a deleted user.</p>
+            {needsChannelPartnerTransfer && <>
+              <label className="block text-xs font-bold text-slate-700">Reassign Channel Partner leads
+                <select name="transferAmbassadorToUserId" required={needsChannelPartnerTransfer} defaultValue="" className="mt-1.5 h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 outline-none focus:border-red-500">
+                  <option value="">Choose an active Ambassador or remove this link</option>
+                  <option value={UNASSIGNED_POOL_VALUE}>Remove as Channel Partner (don&apos;t reassign)</option>
+                  {eligibleTransferAmbassadors.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
+                </select>
+              </label>
+              <p className="text-xs font-medium text-slate-500">This user is linked as the referring Ambassador (Channel Partner) on {preview?.channelPartnerLeads} lead{preview?.channelPartnerLeads === 1 ? "" : "s"} — separate from who is working the lead, above. Choose another Ambassador to receive credit for those leads, or remove the link.</p>
+            </>}
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" onClick={() => setIsOpen(false)} disabled={isDeleting} className="rounded-md border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 disabled:opacity-60">Cancel</button>
               <button disabled={!preview || isLoadingPreview || Boolean(preview?.teamsManaged) || Boolean(preview?.seniorAmbassadorLinks) || isDeleting} className="rounded-md bg-red-700 px-4 py-2 text-sm font-extrabold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:bg-slate-300">{isDeleting ? "Deleting…" : "Move work and delete user"}</button>

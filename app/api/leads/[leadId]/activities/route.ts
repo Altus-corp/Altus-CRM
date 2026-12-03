@@ -36,16 +36,50 @@ export async function GET(request: Request, context: { params: Promise<{ leadId:
       ? await supabase.from("profiles").select("id, first_name, last_name, full_name").in("id", actorIds)
       : { data: [] as { id: string; first_name: string | null; last_name: string | null; full_name: string | null }[] };
     const actors = new Map((profiles ?? []).map((profile) => [profile.id, profile.full_name || [profile.first_name, profile.last_name].filter(Boolean).join(" ") || "CRM user"]));
-    return Response.json({
-      ok: true,
-      activities: (data ?? []).map((activity) => ({
-        ...activity,
-        // The snapshot remains available even after the former employee's
-        // auth account is deleted and created_by has been set to null.
-        actor: activity.created_by_name?.trim()
-          || (activity.created_by ? actors.get(activity.created_by) ?? "CRM user" : "Former CRM user"),
-      })),
-    });
+    const activities = (data ?? []).map((activity) => ({
+      ...activity,
+      // The snapshot remains available even after the former employee's
+      // auth account is deleted and created_by has been set to null.
+      actor: activity.created_by_name?.trim()
+        || (activity.created_by ? actors.get(activity.created_by) ?? "CRM user" : "Former CRM user"),
+    }));
+
+    // When this lead was transferred off a deleted account, its pre-transfer history is hidden
+    // from the new owner by default (see lead_history_access_grants, written by deleteUserAccount).
+    // Admins always see everything, so they can review and grant access.
+    const adminClient = createAdminClient();
+    const { data: grants } = await adminClient
+      .from("lead_history_access_grants")
+      .select("id, restricted_user_id, restricted_before, access_level, range_start, range_end, requested_at")
+      .eq("lead_id", leadId);
+    const myGrant = (grants ?? []).find((g) => g.restricted_user_id === user.userId);
+    const pendingGrant = !user.roles.includes("admin") ? undefined : (grants ?? []).find((g) => g.access_level === "requested");
+
+    let visibleActivities = activities;
+    let restriction: Record<string, unknown> | null = null;
+    if (myGrant && myGrant.access_level !== "full") {
+      const cutoff = new Date(myGrant.restricted_before).getTime();
+      const rangeStart = myGrant.range_start ? new Date(myGrant.range_start).getTime() : null;
+      const rangeEnd = myGrant.range_end ? new Date(myGrant.range_end).getTime() : null;
+      visibleActivities = activities.filter((a) => {
+        const at = new Date(a.created_at).getTime();
+        if (at >= cutoff) return true; // the new owner's own activity is never hidden
+        if (myGrant.access_level === "range" && rangeStart != null && rangeEnd != null) return at >= rangeStart && at <= rangeEnd;
+        return false;
+      });
+      restriction = { scope: "self", status: myGrant.access_level, requestedAt: myGrant.requested_at };
+    } else if (pendingGrant) {
+      const { data: requester } = await adminClient.from("profiles").select("first_name, last_name, full_name").eq("id", pendingGrant.restricted_user_id).maybeSingle();
+      restriction = {
+        scope: "admin",
+        status: pendingGrant.access_level,
+        restrictedUserId: pendingGrant.restricted_user_id,
+        restrictedUserName: requester?.full_name || [requester?.first_name, requester?.last_name].filter(Boolean).join(" ") || "A CRM user",
+        requestedAt: pendingGrant.requested_at,
+      };
+    }
+
+    return Response.json({ ok: true, activities: visibleActivities, restriction });
   } catch {
     return Response.json({ ok: false, error: "Unable to load lead activity." }, { status: 401 });
   }

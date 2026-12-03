@@ -24,6 +24,7 @@ export type UserDeletionPreview = {
   directlyOwnedLeads: number;
   teamsManaged: number;
   seniorAmbassadorLinks: number;
+  channelPartnerLeads: number;
 };
 
 export type UserLeadExport = {
@@ -64,7 +65,7 @@ async function loadDeletionPreview(userId: string): Promise<UserDeletionPreview>
   const { data: target, error: targetError } = await admin.auth.admin.getUserById(userId);
   if (targetError || !target.user) throw new Error("This user could not be found.");
 
-  const [{ data: profile }, allAssignments, activeAssignments, leadMaster, focusedLeads, ambassadors, directlyOwnedLeads, teamsManaged, seniorAmbassadorLinks] = await Promise.all([
+  const [{ data: profile }, allAssignments, activeAssignments, leadMaster, focusedLeads, ambassadors, directlyOwnedLeads, teamsManaged, seniorAmbassadorLinks, channelPartnerLeads] = await Promise.all([
     admin.from("profiles").select("first_name, last_name, full_name").eq("id", userId).maybeSingle(),
     admin.from("lead_product_assignments").select("id", { count: "exact", head: true }).eq("assigned_to", userId),
     admin.from("lead_product_assignments").select("id", { count: "exact", head: true }).eq("assigned_to", userId).eq("is_active", true),
@@ -74,10 +75,14 @@ async function loadDeletionPreview(userId: string): Promise<UserDeletionPreview>
     admin.from("leads").select("id", { count: "exact", head: true }).eq("assigned_to", userId),
     admin.from("crm_teams").select("id", { count: "exact", head: true }).eq("manager_id", userId),
     admin.from("ambassador_hierarchy").select("junior_ambassador_id", { count: "exact", head: true }).eq("senior_ambassador_id", userId),
+    admin.from("lead_channel_partners").select("lead_id", { count: "exact", head: true }).eq("ambassador_id", userId),
   ]);
 
   const countResults = [allAssignments, activeAssignments, leadMaster, focusedLeads, ambassadors, directlyOwnedLeads, teamsManaged, seniorAmbassadorLinks];
   if (countResults.some((result) => result.error)) throw new Error("Unable to load this user’s CRM impact.");
+  // channel_partner_ids/lead_channel_partners were added by a later migration — treat "table not found" as
+  // zero rather than failing the whole preview on CRM installs that haven't run it yet.
+  if (channelPartnerLeads.error && !["42P01", "PGRST205"].includes(channelPartnerLeads.error.code ?? "")) throw new Error("Unable to load this user’s CRM impact.");
 
   const name = [profile?.first_name, profile?.last_name].filter(Boolean).join(" ") || profile?.full_name || target.user.email || "this user";
   return {
@@ -91,6 +96,7 @@ async function loadDeletionPreview(userId: string): Promise<UserDeletionPreview>
     directlyOwnedLeads: directlyOwnedLeads.count ?? 0,
     teamsManaged: teamsManaged.count ?? 0,
     seniorAmbassadorLinks: seniorAmbassadorLinks.count ?? 0,
+    channelPartnerLeads: channelPartnerLeads.count ?? 0,
   };
 }
 
@@ -402,6 +408,46 @@ export async function toggleUserSuspension(formData: FormData) {
   revalidatePath("/dashboard/users");
 }
 
+/** Bulk version of saveLeadChannelPartners' replace-set logic, for every lead where `userId` is a linked
+ * Channel Partner (the Ambassador who referred/introduced the lead — separate from who is doing the sales
+ * work on it, which deleteUserAccount already reassigns above). `newAmbassadorId` of null removes `userId`
+ * as a Channel Partner on those leads instead of handing them to someone else. */
+async function reassignChannelPartnerLeads(admin: ReturnType<typeof createAdminClient>, userId: string, newAmbassadorId: string | null) {
+  const { data: rows, error } = await admin.from("lead_channel_partners").select("lead_id").eq("ambassador_id", userId);
+  if (error) throw new Error("Unable to load this Ambassador's Channel Partner leads.");
+  const leadIds = [...new Set((rows ?? []).map((row) => row.lead_id))];
+  if (!leadIds.length) return;
+
+  if (newAmbassadorId) {
+    // A lead can't carry the same Ambassador twice — for leads where the new Ambassador is already a
+    // Channel Partner, just drop the departing user's link instead of trying to update onto a duplicate.
+    const { data: already, error: alreadyError } = await admin.from("lead_channel_partners").select("lead_id").eq("ambassador_id", newAmbassadorId).in("lead_id", leadIds);
+    if (alreadyError) throw new Error("Unable to verify the receiving Ambassador's existing Channel Partner leads.");
+    const alreadySet = new Set((already ?? []).map((row) => row.lead_id));
+    const toUpdate = leadIds.filter((id) => !alreadySet.has(id));
+    const toDropOnly = leadIds.filter((id) => alreadySet.has(id));
+    const results = await Promise.all([
+      ...toUpdate.map((leadId) => admin.from("lead_channel_partners").update({ ambassador_id: newAmbassadorId }).eq("lead_id", leadId).eq("ambassador_id", userId)),
+      toDropOnly.length ? admin.from("lead_channel_partners").delete().eq("ambassador_id", userId).in("lead_id", toDropOnly) : Promise.resolve({ error: null }),
+    ]);
+    if (results.some((result) => result.error)) throw new Error("Channel Partner leads could not be reassigned.");
+  } else {
+    const { error: deleteError } = await admin.from("lead_channel_partners").delete().eq("ambassador_id", userId);
+    if (deleteError) throw new Error("Channel Partner leads could not be updated.");
+  }
+
+  // Keep the legacy leads.channel_partner_ids mirror in sync for every affected lead (see
+  // saveLeadChannelPartners in app/dashboard/leads/actions.ts for why this column is kept alongside the table).
+  const { data: current, error: currentError } = await admin.from("lead_channel_partners").select("lead_id, ambassador_id").in("lead_id", leadIds);
+  if (currentError) throw new Error("Channel Partner leads were reassigned, but the lead display could not be refreshed.");
+  const byLead = new Map<string, string[]>(leadIds.map((id) => [id, []]));
+  (current ?? []).forEach((row) => byLead.get(row.lead_id)?.push(row.ambassador_id));
+  const mirrorResults = await Promise.all(leadIds.map((leadId) => admin.from("leads").update({ channel_partner_ids: byLead.get(leadId) ?? [] }).eq("id", leadId)));
+  if (mirrorResults.some((result) => result.error && !["42703", "PGRST204"].includes(result.error.code ?? ""))) {
+    throw new Error("Channel Partner leads were reassigned, but the lead display could not be refreshed.");
+  }
+}
+
 export async function deleteUserAccount(
   _previousState: DeleteUserState,
   formData: FormData,
@@ -410,11 +456,16 @@ export async function deleteUserAccount(
   const userId = String(formData.get("userId") ?? "");
   const transferToUserId = String(formData.get("transferToUserId") ?? "").trim();
   const returnToUnassignedPool = transferToUserId === UNASSIGNED_POOL_VALUE;
+  const transferAmbassadorToUserId = String(formData.get("transferAmbassadorToUserId") ?? "").trim();
+  const removeAsChannelPartner = transferAmbassadorToUserId === UNASSIGNED_POOL_VALUE;
 
   if (!isValidUserId(userId)) return { error: "Invalid user." };
   if (userId === currentUser.userId) return { error: "You cannot delete your own account." };
   if (transferToUserId && !returnToUnassignedPool && (!isValidUserId(transferToUserId) || transferToUserId === userId)) {
     return { error: "Choose a different active CRM user to receive the leads." };
+  }
+  if (transferAmbassadorToUserId && !removeAsChannelPartner && (!isValidUserId(transferAmbassadorToUserId) || transferAmbassadorToUserId === userId)) {
+    return { error: "Choose a different active Ambassador to receive the Channel Partner leads." };
   }
 
   const admin = createAdminClient();
@@ -455,6 +506,9 @@ export async function deleteUserAccount(
   if (needsTransfer && !transferToUserId) {
     return { error: "Choose a CRM user or return the work to the unassigned pool before deletion." };
   }
+  if (preview.channelPartnerLeads && !transferAmbassadorToUserId) {
+    return { error: "Choose an Ambassador to receive the Channel Partner leads, or remove this user as Channel Partner, before deletion." };
+  }
 
   let replacementName = "";
   if (returnToUnassignedPool) {
@@ -489,11 +543,50 @@ export async function deleteUserAccount(
     const reassignedAt = new Date().toISOString();
     const [assignmentsUpdate, leadsUpdate, managerUpdate] = await Promise.all([
       admin.from("lead_product_assignments").update({ assigned_to: transferToUserId, assigned_at: reassignedAt, assignment_origin: "manual" }).eq("assigned_to", userId),
-      admin.from("leads").update({ assigned_to: transferToUserId, assigned_at: reassignedAt, updated_at: reassignedAt }).eq("assigned_to", userId),
+      admin.from("leads").update({ assigned_to: transferToUserId, assigned_at: reassignedAt, updated_at: reassignedAt }).eq("assigned_to", userId).select("id"),
       admin.from("ambassador_relationship_managers").update({ crm_user_id: transferToUserId, updated_at: reassignedAt }).eq("crm_user_id", userId),
     ]);
     if (assignmentsUpdate.error || leadsUpdate.error || managerUpdate.error) {
       return { error: "Leads could not be transferred. The user has not been deleted." };
+    }
+
+    // The new owner shouldn't see the departing user's activity history by default — one
+    // row per transferred lead records the cutoff; they can request it, and an admin can
+    // grant full or date-range access later (see app/api/leads/[leadId]/activities/route.ts).
+    const transferredLeadIds = (leadsUpdate.data ?? []).map((row) => row.id as string);
+    if (transferredLeadIds.length) {
+      const { error: restrictionError } = await admin.from("lead_history_access_grants").upsert(
+        transferredLeadIds.map((leadId) => ({
+          lead_id: leadId,
+          restricted_user_id: transferToUserId,
+          restricted_before: reassignedAt,
+          access_level: "none",
+          range_start: null,
+          range_end: null,
+          requested_at: null,
+          granted_by: null,
+          granted_at: null,
+        })),
+        { onConflict: "lead_id,restricted_user_id" },
+      );
+      if (restrictionError && !["42P01", "PGRST205"].includes(restrictionError.code ?? "")) {
+        return { error: "Leads were transferred, but their activity history could not be restricted. The user has not been deleted." };
+      }
+    }
+  }
+
+  if (preview.channelPartnerLeads) {
+    if (!removeAsChannelPartner) {
+      const { data: replacementAmbassador, error: replacementAmbassadorError } = await admin.from("profiles").select("id, is_suspended").eq("id", transferAmbassadorToUserId).maybeSingle();
+      const { data: replacementAmbassadorRoles, error: replacementAmbassadorRolesError } = await admin.from("user_roles").select("role").eq("user_id", transferAmbassadorToUserId).eq("role", "ambassador");
+      if (replacementAmbassadorError || !replacementAmbassador || replacementAmbassador.is_suspended || replacementAmbassadorRolesError || !replacementAmbassadorRoles?.length) {
+        return { error: "Choose an active Ambassador." };
+      }
+    }
+    try {
+      await reassignChannelPartnerLeads(admin, userId, removeAsChannelPartner ? null : transferAmbassadorToUserId);
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : "Channel Partner leads could not be transferred. The user has not been deleted." };
     }
   }
 
@@ -505,6 +598,16 @@ export async function deleteUserAccount(
     if (adminCountError) return { error: "Unable to verify Admin accounts." };
     if ((adminCount ?? 0) <= 1) return { error: "You cannot delete the last Admin account." };
   }
+
+  // Supabase's internal auth-admin role (which performs this deletion) does not
+  // bypass RLS the way our service-role admin client does. RLS-protected tables
+  // with an ON DELETE CASCADE back to profiles/auth.users can silently block the
+  // cascade and surface as "Database error deleting user" — clear them here first.
+  const { error: roundRobinTargetsError } = await admin
+    .from("lead_round_robin_weekly_targets")
+    .delete()
+    .eq("user_id", userId);
+  if (roundRobinTargetsError) return { error: "Unable to clear this user’s round robin targets before deletion." };
 
   const { error: deleteError } = await admin.auth.admin.deleteUser(userId);
   if (deleteError) {

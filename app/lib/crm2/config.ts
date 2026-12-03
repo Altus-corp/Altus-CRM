@@ -44,17 +44,18 @@ export function resolutionRequiresFollowUp(name: string) {
   const normalized = name.trim().toLowerCase();
   return /follow\s*up/.test(normalized) || normalized === "verbal yes";
 }
-/** Same idea as resolutionRequiresFollowUp above, for the "Fully Paid" resolution (renamed from "Converted"):
- * picking it prompts for the conversion amount (stored in lead_product_assignments.conversion_amount), used by
- * dashboards like Ambassador Overview to total up revenue converted. */
+/** Same idea as resolutionRequiresFollowUp above, for the "Fully Paid" resolution (renamed from "Converted")
+ * and "Partial Paid": picking either prompts for the conversion amount (stored in
+ * lead_product_assignments.conversion_amount), used by dashboards like Ambassador Overview to total up
+ * revenue converted. */
 export function resolutionRequiresConversionAmount(name: string) {
-  return name.trim().toLowerCase() === "fully paid";
+  return ["fully paid", "partial paid"].includes(name.trim().toLowerCase());
 }
 
 /** Reporting-only grouping of Call Resolution values into named cards/rows (Reports dashboard — the
  * day-by-day sheet in M.reportMatrix). Independent of BUCKET/DEFAULT_RESOLUTION_BUCKETS above — this never
  * affects the priority-stage/kanban logic, just reporting. Exact 15-row breakdown given by the admin. */
-export type ReportGroupKey = "abandoned" | "ringing" | "callback" | "followup" | "cancelled" | "pitched" | "negotiation" | "verbalyes" | "delivered" | "nextmonth" | "escalated" | "notinterested" | "willgetback" | "wrongnumber" | "alreadydone";
+export type ReportGroupKey = "abandoned" | "ringing" | "callback" | "followup" | "cancelled" | "pitched" | "negotiation" | "verbalyes" | "delivered" | "nextmonth" | "escalated" | "notinterested" | "willgetback" | "wrongnumber" | "alreadydone" | "fullypartiallypaid";
 // Matched against lead_resolutions by a punctuation/case/space-insensitive normalizer (see M.reportGroups), so
 // listing one spelling here also catches "Follow up"/"Follow Up"/"Followup"-style duplicate rows automatically.
 // Different *wording* for the same real-world outcome (e.g. "Number Busy" vs "No Busy") still needs its own entry.
@@ -74,6 +75,8 @@ export const REPORT_GROUPS: { key: ReportGroupKey; label: string; tone: Tone; re
   { key: "willgetback", label: "I Will Get Back", tone: "rose", resolutions: ["i will get back", "i wil get back"] },
   { key: "wrongnumber", label: "Wrong Number", tone: "slate", resolutions: ["wrong number"] },
   { key: "alreadydone", label: "Already Done / Old Graduate", tone: "lav", resolutions: ["already done", "old graduate", "already client"] },
+  // Placed last so it renders as the row directly above the Total row in the Reports dashboard matrix.
+  { key: "fullypartiallypaid", label: "Fully/Partially Paid", tone: "sage", resolutions: ["fully paid", "partial paid"] },
 ];
 
 // Calendar-aware date filter — actual boundaries (IST) are computed by M.periodRange(key), not a fixed day count,

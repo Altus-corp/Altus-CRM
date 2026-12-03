@@ -22,6 +22,8 @@ import {
 import { isConnected } from "@/app/lib/altus-call-utils";
 import { BANT_FIELD_LABELS, BANT_OPTIONS, bantCustomKey, type BantField } from "@/app/lib/bant";
 import {
+  notifyActivityHistoryGranted,
+  notifyActivityHistoryRequested,
   notifyFreshFormLead,
   notifyLeadAssignment,
   notifyPaidPreStageLead,
@@ -3320,6 +3322,82 @@ export async function createLeadNote(formData: FormData, presetUser?: Awaited<Re
   revalidatePath("/dashboard/team-leads");
 }
 
+/** Called by the new owner of a transferred lead (see lead_history_access_grants, written by
+ * deleteUserAccount) to ask an admin for the previous owner's pre-transfer activity history,
+ * hidden by default. Notifies every admin; grantLeadHistoryAccess below lets one of them
+ * respond with full or date-range access. */
+export async function requestLeadHistoryAccess(leadId: string): Promise<{ ok: boolean; message: string }> {
+  const user = await requireUser();
+  const admin = createAdminClient();
+  const { data: grant, error: grantError } = await admin
+    .from("lead_history_access_grants")
+    .select("id, access_level")
+    .eq("lead_id", leadId)
+    .eq("restricted_user_id", user.userId)
+    .maybeSingle();
+  if (grantError) return { ok: false, message: "Unable to submit the request." };
+  if (!grant) return { ok: false, message: "This lead's earlier activity history isn't restricted." };
+  if (grant.access_level === "full") return { ok: true, message: "You already have full access to this lead's history." };
+
+  const requestedAt = new Date().toISOString();
+  const { error: updateError } = await admin
+    .from("lead_history_access_grants")
+    .update({ access_level: grant.access_level === "range" ? "range" : "requested", requested_at: requestedAt })
+    .eq("id", grant.id);
+  if (updateError) return { ok: false, message: "Unable to submit the request." };
+
+  const [{ data: lead }, { data: adminRoles }] = await Promise.all([
+    admin.from("leads").select("first_name, last_name").eq("id", leadId).maybeSingle(),
+    admin.from("user_roles").select("user_id").eq("role", "admin"),
+  ]);
+  const leadName = [lead?.first_name, lead?.last_name].filter(Boolean).join(" ");
+  try {
+    await notifyActivityHistoryRequested({
+      adminUserIds: (adminRoles ?? []).map((row) => row.user_id),
+      leadId,
+      leadName,
+      requestedByName: user.displayName,
+    });
+  } catch { /* the request is recorded even if the admin notification fails */ }
+  return { ok: true, message: "Requested — an admin will review it." };
+}
+
+/** Admin responds to a requestLeadHistoryAccess above (or grants proactively): either the full
+ * pre-transfer history, or only activity within a chosen date range. Notifies the new owner. */
+export async function grantLeadHistoryAccess(
+  leadId: string,
+  restrictedUserId: string,
+  input: { level: "full" } | { level: "range"; rangeStart: string; rangeEnd: string },
+): Promise<{ ok: boolean; message: string }> {
+  const admin2 = await requireAdmin();
+  if (input.level === "range" && (!input.rangeStart || !input.rangeEnd)) {
+    return { ok: false, message: "Choose both a start and end date." };
+  }
+  const admin = createAdminClient();
+  const grantedAt = new Date().toISOString();
+  const { data: grant, error: updateError } = await admin
+    .from("lead_history_access_grants")
+    .update({
+      access_level: input.level,
+      range_start: input.level === "range" ? input.rangeStart : null,
+      range_end: input.level === "range" ? input.rangeEnd : null,
+      granted_by: admin2.userId,
+      granted_at: grantedAt,
+    })
+    .eq("lead_id", leadId)
+    .eq("restricted_user_id", restrictedUserId)
+    .select("id")
+    .maybeSingle();
+  if (updateError || !grant) return { ok: false, message: "Unable to grant access." };
+
+  const { data: lead } = await admin.from("leads").select("first_name, last_name").eq("id", leadId).maybeSingle();
+  const leadName = [lead?.first_name, lead?.last_name].filter(Boolean).join(" ");
+  try {
+    await notifyActivityHistoryGranted({ userId: restrictedUserId, leadId, leadName, accessLevel: input.level });
+  } catch { /* access is granted even if the notification fails */ }
+  return { ok: true, message: input.level === "full" ? "Full history access granted." : "Date-range history access granted." };
+}
+
 export async function createLeadNoteWithAttachment(formData: FormData): Promise<{ ok: boolean; message: string }> {
   try {
     const leadId = String(formData.get("leadId") ?? "");
@@ -4839,8 +4917,8 @@ export async function updateLeadResolutionInline(formData: FormData, presetUser?
   if (requiresFollowUp && !followUpNote)
     throw new Error("Add a follow-up note.");
 
-  const isConverted = normalizedResolution === "fully paid";
-  if (isConverted) {
+  const requiresConversionAmount = ["fully paid", "partial paid"].includes(normalizedResolution);
+  if (requiresConversionAmount) {
     const conversionAmount = Number(conversionAmountRaw);
     if (!conversionAmountRaw || Number.isNaN(conversionAmount) || conversionAmount <= 0)
       throw new Error("Enter the conversion amount.");
@@ -4994,13 +5072,13 @@ export async function updateLeadResolutionInline(formData: FormData, presetUser?
       lead_id: leadId,
       lead_product_assignment_id: assignmentId,
       activity_type: "resolution_updated",
-      note: `Activity resolution set to ${resolutionName}.${isConverted ? ` Conversion amount: ${update.conversion_amount}.` : ""}${registeredStageName ? ` Moved to ${registeredStageName}.` : ""}${isAbandoned ? " Released to Admin's unassigned pool and available in the Abandoned workspace." : releasesForRingingStreak ? " Released to Admin's unassigned pool after 5 consecutive Ringing resolutions." : releasesForStallStreak ? " Released to Admin's unassigned pool after 10 consecutive No Busy/Call Back/Call for Next resolutions." : isDoNotCall || isOldGraduate ? " It remains assigned and is available only in its status workspace." : ""}`,
+      note: `Activity resolution set to ${resolutionName}.${requiresConversionAmount ? ` Conversion amount: ${update.conversion_amount}.` : ""}${registeredStageName ? ` Moved to ${registeredStageName}.` : ""}${isAbandoned ? " Released to Admin's unassigned pool and available in the Abandoned workspace." : releasesForRingingStreak ? " Released to Admin's unassigned pool after 5 consecutive Ringing resolutions." : releasesForStallStreak ? " Released to Admin's unassigned pool after 10 consecutive No Busy/Call Back/Call for Next resolutions." : isDoNotCall || isOldGraduate ? " It remains assigned and is available only in its status workspace." : ""}`,
       metadata: {
         resolution_id: resolutionId,
         released_to_admin_pool: releasesAssignment,
         ringing_streak: update.ringing_streak,
         stall_streak: update.stall_streak,
-        ...(isConverted ? { conversion_amount: update.conversion_amount } : {}),
+        ...(requiresConversionAmount ? { conversion_amount: update.conversion_amount } : {}),
       },
       created_by: userId,
       source: presetUser ? "mobile" : null,

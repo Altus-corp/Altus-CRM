@@ -269,9 +269,10 @@ function resolutionRequiresFollowUp(name: string) {
 }
 
 // Same idea as resolutionRequiresFollowUp above, for the "Fully Paid" resolution (renamed from "Converted")
-// — it prompts for the conversion amount instead of a follow-up date/note (see app/lib/crm2/config.ts on the web side).
+// and "Partial Paid" — both prompt for the conversion amount instead of a follow-up date/note (see
+// app/lib/crm2/config.ts on the web side).
 function resolutionRequiresConversionAmount(name: string) {
-  return name.trim().toLowerCase() === 'fully paid';
+  return ['fully paid', 'partial paid'].includes(name.trim().toLowerCase());
 }
 
 function LogCallModal({ resolutions, busy, onClose, onSubmit }: { resolutions: { id: string; name: string }[]; busy: boolean; onClose: () => void; onSubmit: (resolutionId: string, note: string, followUpAt: string | null, conversionAmount: string | null) => void }) {

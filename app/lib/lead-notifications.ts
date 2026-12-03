@@ -98,6 +98,63 @@ export async function notifyPaidPreStageLead({
     throw new Error(error.message);
 }
 
+export async function notifyActivityHistoryRequested({
+  adminUserIds,
+  leadId,
+  leadName,
+  requestedByName,
+}: {
+  adminUserIds: string[];
+  leadId: string;
+  leadName: string;
+  requestedByName: string;
+}) {
+  const ids = [...new Set(adminUserIds)].filter(Boolean);
+  if (!ids.length) return;
+  const { error } = await createAdminClient()
+    .from("crm_notifications")
+    .insert(
+      ids.map((userId) => ({
+        user_id: userId,
+        notification_type: "activity_history_requested",
+        title: "Activity history requested",
+        body: `${requestedByName} asked to see earlier activity on ${leadName || "a transferred lead"}.`,
+        href: "/dashboard/leads",
+        metadata: { lead_id: leadId, requested_by_name: requestedByName },
+      })),
+    );
+  if (error && error.code !== "42P01" && error.code !== "PGRST205")
+    throw new Error(error.message);
+}
+
+export async function notifyActivityHistoryGranted({
+  userId,
+  leadId,
+  leadName,
+  accessLevel,
+}: {
+  userId: string;
+  leadId: string;
+  leadName: string;
+  accessLevel: "full" | "range";
+}) {
+  if (!userId) return;
+  const { error } = await createAdminClient()
+    .from("crm_notifications")
+    .insert({
+      user_id: userId,
+      notification_type: "activity_history_granted",
+      title: "Activity history access granted",
+      body: accessLevel === "full"
+        ? `You can now see the full earlier activity history on ${leadName || "a lead"}.`
+        : `You can now see earlier activity on ${leadName || "a lead"} for the date range an admin chose.`,
+      href: "/crm",
+      metadata: { lead_id: leadId, access_level: accessLevel },
+    });
+  if (error && error.code !== "42P01" && error.code !== "PGRST205")
+    throw new Error(error.message);
+}
+
 export async function notifyLeadMovedToAmbassador({
   userId,
   leadName,

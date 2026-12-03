@@ -52,6 +52,9 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const transferUsers = users
     .filter((user) => !user.isSuspended && user.roles.some((role) => ["sales_executive", "sales_manager", "consultant"].includes(role)))
     .map((user) => ({ id: user.id, name: user.name }));
+  const transferAmbassadors = users
+    .filter((user) => !user.isSuspended && user.roles.includes("ambassador"))
+    .map((user) => ({ id: user.id, name: user.name }));
 
   return (
     <section className="mx-auto max-w-6xl">
@@ -63,7 +66,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         <UserModal />
       </div>
 
-      <UsersTable users={users} transferUsers={transferUsers} initialQuery={q ?? ""} />
+      <UsersTable users={users} transferUsers={transferUsers} transferAmbassadors={transferAmbassadors} initialQuery={q ?? ""} />
     </section>
   );
 }
