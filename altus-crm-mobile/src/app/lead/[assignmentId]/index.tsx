@@ -189,9 +189,9 @@ export default function LeadDetailScreen() {
           resolutions={lead.availableResolutions}
           busy={busy}
           onClose={() => setLogCallOpen(false)}
-          onSubmit={async (resolutionId, note, followUpAt) => {
+          onSubmit={async (resolutionId, note, followUpAt, conversionAmount) => {
             setBusy(true);
-            const result = await api.post<{ message: string }>(`/api/mobile/leads/${assignmentId}/calls`, { resolutionId, note, followUpAt });
+            const result = await api.post<{ message: string }>(`/api/mobile/leads/${assignmentId}/calls`, { resolutionId, note, followUpAt, conversionAmount });
             setBusy(false);
             if (result.ok) { setLogCallOpen(false); void load(); } else setError(result.error);
           }}
@@ -268,16 +268,24 @@ function resolutionRequiresFollowUp(name: string) {
   return /follow\s*up/.test(normalized) || normalized === 'verbal yes';
 }
 
-function LogCallModal({ resolutions, busy, onClose, onSubmit }: { resolutions: { id: string; name: string }[]; busy: boolean; onClose: () => void; onSubmit: (resolutionId: string, note: string, followUpAt: string | null) => void }) {
+// Same idea as resolutionRequiresFollowUp above, for the "Fully Paid" resolution (renamed from "Converted")
+// — it prompts for the conversion amount instead of a follow-up date/note (see app/lib/crm2/config.ts on the web side).
+function resolutionRequiresConversionAmount(name: string) {
+  return name.trim().toLowerCase() === 'fully paid';
+}
+
+function LogCallModal({ resolutions, busy, onClose, onSubmit }: { resolutions: { id: string; name: string }[]; busy: boolean; onClose: () => void; onSubmit: (resolutionId: string, note: string, followUpAt: string | null, conversionAmount: string | null) => void }) {
   const theme = useTheme();
   const [resolutionId, setResolutionId] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [followUpAt, setFollowUpAt] = useState<Date | null>(null);
   const [showPicker, setShowPicker] = useState(false);
+  const [conversionAmount, setConversionAmount] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const selectedResolution = resolutions.find((r) => r.id === resolutionId);
   const needsFollowUp = Boolean(selectedResolution && resolutionRequiresFollowUp(selectedResolution.name));
+  const needsConversionAmount = Boolean(selectedResolution && resolutionRequiresConversionAmount(selectedResolution.name));
   // Computed once per modal open rather than inline in render/JSX props, which the React Compiler
   // flags as an impure render (new Date()/Date.now() would otherwise re-evaluate every re-render).
   const now = useMemo(() => new Date(), []);
@@ -310,8 +318,10 @@ function LogCallModal({ resolutions, busy, onClose, onSubmit }: { resolutions: {
     if (!resolutionId) return;
     if (needsFollowUp && !followUpAt) return setValidationError('Choose a follow-up date and time.');
     if (needsFollowUp && !note.trim()) return setValidationError('Add a follow-up note.');
+    const amountValue = Number(conversionAmount);
+    if (needsConversionAmount && (!conversionAmount || Number.isNaN(amountValue) || amountValue <= 0)) return setValidationError('Enter the conversion amount.');
     setValidationError(null);
-    onSubmit(resolutionId, note, followUpAt ? followUpAt.toISOString() : null);
+    onSubmit(resolutionId, note, followUpAt ? followUpAt.toISOString() : null, needsConversionAmount ? conversionAmount : null);
   };
 
   return (
@@ -353,6 +363,17 @@ function LogCallModal({ resolutions, busy, onClose, onSubmit }: { resolutions: {
         placeholderTextColor={theme.faint}
         style={[styles.modalInput, { color: theme.text, borderColor: theme.border }]}
       />
+
+      {needsConversionAmount && (
+        <TextInput
+          value={conversionAmount}
+          onChangeText={setConversionAmount}
+          placeholder="Conversion amount *"
+          placeholderTextColor={theme.faint}
+          keyboardType="decimal-pad"
+          style={[styles.modalInput, { color: theme.text, borderColor: theme.border }]}
+        />
+      )}
 
       {validationError && (
         <ThemedText type="small" themeColor="accent" style={styles.errorText}>

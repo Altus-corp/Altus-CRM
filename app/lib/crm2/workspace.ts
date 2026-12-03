@@ -113,7 +113,7 @@ export async function loadWorkspace(user: User): Promise<Workspace> {
   (tgtRes.data ?? []).forEach((t: Raw) => { targets[s(t.user_id)] = { demos: Number(t.demos) || undefined, references: Number(t.references_per_week) || undefined, ambassadors: Number(t.ambassadors) || undefined, callsPerDay: Number(t.calls_per_day) || undefined, leads: Number(t.leads) || undefined, meetings: Number(t.meetings) || undefined, focusedCalls: Number(t.focused_calls) || undefined, products: t.product_targets && typeof t.product_targets === "object" ? t.product_targets as Record<string, number> : undefined }; });
 
   /* assignments (lead × product) */
-  const sel = "id, lead_id, product_id, stage_id, latest_resolution_id, assigned_to, assigned_at, next_follow_up_at, focused_on, is_new_inbound, is_active, updated_at, ambassador_user_id, ambassador_signed_agreement_link, lead:leads!inner(id, lead_number, first_name, last_name, email, phone, phone_key, created_at, custom_data, lead_database, ambassador_imported_by, created_by)";
+  const sel = "id, lead_id, product_id, stage_id, latest_resolution_id, assigned_to, assigned_at, next_follow_up_at, focused_on, is_new_inbound, is_active, updated_at, ambassador_user_id, ambassador_signed_agreement_link, conversion_amount, lead:leads!inner(id, lead_number, first_name, last_name, email, phone, phone_key, created_at, custom_data, lead_database, ambassador_imported_by, created_by)";
   /** For a pure Ambassador viewer, classic CRM's Lead Master/Focus shows both leads they personally imported
    * (leads.ambassador_imported_by) AND leads a salesperson tagged them on via the Channel Partner picker
    * (lead_channel_partners) — including that table's own `focused_on`, which can differ from the assignment's.
@@ -209,6 +209,7 @@ export async function loadWorkspace(user: User): Promise<Workspace> {
       focusedOn: isAmbassadorOnly ? (partnerFocusByLead.get(s(L.id)) ?? (a.focused_on ? s(a.focused_on) : null)) : (a.focused_on ? s(a.focused_on) : null),
       ambassadorHasAccount: !!a.ambassador_user_id, custom, photo: photoByPhone.get(s(L.phone_key)) ?? null,
       agreementLink: a.ambassador_signed_agreement_link ? s(a.ambassador_signed_agreement_link) : null,
+      conversionAmount: a.conversion_amount != null && a.conversion_amount !== "" ? Number(a.conversion_amount) : null,
     };
     // Secondary contacts: same lead/assignment (same product, stage, resolution, owner, etc.) — only their own
     // name, phone and email differ from the Primary (lead) row. Rendered as a child row under the lead in the table.

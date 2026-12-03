@@ -1,7 +1,7 @@
 "use client";
 // Lead columns, filters, KPI chips and bulk actions — shared by every lead table and dashboard list.
 import { useState, type ReactNode } from "react";
-import { BUCKET, BUCKETS, resolutionRequiresFollowUp, TONES, type Tone } from "@/app/lib/crm2/config";
+import { BUCKET, BUCKETS, resolutionRequiresConversionAmount, resolutionRequiresFollowUp, TONES, type Tone } from "@/app/lib/crm2/config";
 import { BANT_FIELD_LABELS, BANT_OPTIONS, bantCustomKey, bantToneStyle, type BantField } from "@/app/lib/bant";
 import { computedFieldValue, customRange, daysSince, inRange, missingFields, nextAction, periodRange, personName, photoFor, priorityScore, winProb } from "@/app/lib/crm2/metrics";
 import type { LeadRow, ResolutionDef, Workspace } from "@/app/lib/crm2/types";
@@ -141,14 +141,14 @@ export const hiddenWithCustom = (ws: Workspace) => [...LEAD_HIDDEN, ...ws.column
  * `extra` only applies to the "resolution" column — the follow-up date/note a caller collected (via
  * useLeadEditor's prompt) for a resolution like "Follow up"/"Verbal Yes" that requires them. */
 export function leadEditor(ctx: Ctx, toast: (m: string) => void) {
-  return async (rows: LeadRow[], col: Col<LeadRow>, value: string, extra?: { followUpAt?: string; followUpNote?: string }) => {
+  return async (rows: LeadRow[], col: Col<LeadRow>, value: string, extra?: { followUpAt?: string; followUpNote?: string; conversionAmount?: string }) => {
     if (col.k === "source") { for (const id of new Set(rows.map((r) => r.leadId))) { const result = await v2ChangeLeadType(id, value); toast(result.message); if (result.ok) ctx.patchRows(ctx.ws.rows.filter((r) => r.leadId === id).map((r) => r.id), { source: value.replace(/_/g, " ") }); } return; }
     const field = col.k === "stage" ? "stageId" : col.k === "owner" ? "owner" : col.k === "resolution" ? "resolutionId" : col.k === "nextFollowUp" ? "nextFollowUp" : col.k === "company" ? "company_name" : col.k.startsWith("c:") ? col.k.slice(2) : col.k;
     const res = await v2UpdateField(rows.map((r) => ({ leadId: r.leadId, assignmentId: r.id })), field, field === "nextFollowUp" ? new Date(value).toISOString() : value, extra);
     toast(res.message);
     if (!res.ok) return;
     if (field === "stageId") { await ctx.refresh(); return; }
-    const patch: Partial<LeadRow> = field === "owner" ? { owner: value, assignedAt: new Date().toISOString() } : field === "resolutionId" ? (() => { const x = ctx.ws.resolutions.find((q) => q.id === value); return { resolutionId: value, resolution: x?.name ?? null, bucket: x?.bucket ?? "approach", lastCalledAt: new Date().toISOString(), ...(extra?.followUpAt ? { nextFollowUp: extra.followUpAt } : {}) }; })() : field === "nextFollowUp" ? { nextFollowUp: new Date(value).toISOString() } : field === "company_name" ? { company: value } : field === "email" ? { email: value } : {};
+    const patch: Partial<LeadRow> = field === "owner" ? { owner: value, assignedAt: new Date().toISOString() } : field === "resolutionId" ? (() => { const x = ctx.ws.resolutions.find((q) => q.id === value); return { resolutionId: value, resolution: x?.name ?? null, bucket: x?.bucket ?? "approach", lastCalledAt: new Date().toISOString(), ...(extra?.followUpAt ? { nextFollowUp: extra.followUpAt } : {}), ...(extra?.conversionAmount ? { conversionAmount: Number(extra.conversionAmount) } : {}) }; })() : field === "nextFollowUp" ? { nextFollowUp: new Date(value).toISOString() } : field === "company_name" ? { company: value } : field === "email" ? { email: value } : {};
     if (col.k.startsWith("c:")) rows.forEach((r) => ctx.patchRows([r.id], { custom: { ...r.custom, [field]: value } }));
     else ctx.patchRows(rows.map((r) => r.id), patch);
   };
@@ -160,11 +160,14 @@ export function leadEditor(ctx: Ctx, toast: (m: string) => void) {
 export function useLeadEditor(ctx: Ctx, toast: (m: string) => void) {
   const editor = leadEditor(ctx, toast);
   const [fuPrompt, setFuPrompt] = useState<{ rows: LeadRow[]; res: ResolutionDef; when: string; note: string } | null>(null);
+  const [convPrompt, setConvPrompt] = useState<{ rows: LeadRow[]; res: ResolutionDef; amount: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [convBusy, setConvBusy] = useState(false);
   const onEdit = async (rows: LeadRow[], col: Col<LeadRow>, value: string) => {
     if (col.k === "resolution" && value) {
       const picked = ctx.ws.resolutions.find((r) => r.id === value);
       if (picked && resolutionRequiresFollowUp(picked.name)) { setFuPrompt({ rows, res: picked, when: "", note: "" }); return; }
+      if (picked && resolutionRequiresConversionAmount(picked.name)) { setConvPrompt({ rows, res: picked, amount: "" }); return; }
     }
     await editor(rows, col, value);
   };
@@ -175,12 +178,27 @@ export function useLeadEditor(ctx: Ctx, toast: (m: string) => void) {
     setBusy(false);
     setFuPrompt(null);
   };
-  const modal = fuPrompt && <Win small title={fuPrompt.res.name} onClose={() => setFuPrompt(null)}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-    <div style={{ color: "var(--muted)", fontSize: 12.5 }}>&quot;{fuPrompt.res.name}&quot; needs a follow-up date and a note before it can be saved.</div>
-    <div className="fld"><label>Follow-up date &amp; time</label><input type="datetime-local" value={fuPrompt.when} onChange={(e) => setFuPrompt((p) => (p ? { ...p, when: e.target.value } : p))} /></div>
-    <div className="fld"><label>Note</label><input value={fuPrompt.note} onChange={(e) => setFuPrompt((p) => (p ? { ...p, note: e.target.value } : p))} placeholder="What happened?" /></div>
-    <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="btn" onClick={() => setFuPrompt(null)}>Cancel</button><button type="button" className="btn red" disabled={busy || !fuPrompt.when || !fuPrompt.note.trim()} onClick={submit}>{busy ? "Saving…" : "Save"}</button></div>
-  </div></Win>;
+  const submitConv = async () => {
+    const amount = Number(convPrompt?.amount);
+    if (!convPrompt || !convPrompt.amount || Number.isNaN(amount) || amount <= 0) return;
+    setConvBusy(true);
+    await editor(convPrompt.rows, { k: "resolution", label: "Activity Resolutions" }, convPrompt.res.id, { conversionAmount: convPrompt.amount });
+    setConvBusy(false);
+    setConvPrompt(null);
+  };
+  const modal = <>
+    {fuPrompt && <Win small title={fuPrompt.res.name} onClose={() => setFuPrompt(null)}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ color: "var(--muted)", fontSize: 12.5 }}>&quot;{fuPrompt.res.name}&quot; needs a follow-up date and a note before it can be saved.</div>
+      <div className="fld"><label>Follow-up date &amp; time</label><input type="datetime-local" value={fuPrompt.when} onChange={(e) => setFuPrompt((p) => (p ? { ...p, when: e.target.value } : p))} /></div>
+      <div className="fld"><label>Note</label><input value={fuPrompt.note} onChange={(e) => setFuPrompt((p) => (p ? { ...p, note: e.target.value } : p))} placeholder="What happened?" /></div>
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="btn" onClick={() => setFuPrompt(null)}>Cancel</button><button type="button" className="btn red" disabled={busy || !fuPrompt.when || !fuPrompt.note.trim()} onClick={submit}>{busy ? "Saving…" : "Save"}</button></div>
+    </div></Win>}
+    {convPrompt && <Win small title={convPrompt.res.name} onClose={() => setConvPrompt(null)}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ color: "var(--muted)", fontSize: 12.5 }}>&quot;{convPrompt.res.name}&quot; needs the conversion amount before it can be saved.</div>
+      <div className="fld"><label>Conversion amount</label><input type="number" min={0} step="0.01" value={convPrompt.amount} onChange={(e) => setConvPrompt((p) => (p ? { ...p, amount: e.target.value } : p))} placeholder="0.00" autoFocus /></div>
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="btn" onClick={() => setConvPrompt(null)}>Cancel</button><button type="button" className="btn red" disabled={convBusy || !convPrompt.amount || Number(convPrompt.amount) <= 0} onClick={submitConv}>{convBusy ? "Saving…" : "Save"}</button></div>
+    </div></Win>}
+  </>;
   return { onEdit, modal };
 }
 /** "Add value" bulk panel — in the bulk bar between "Change field" and WhatsApp. Product is additive (checks

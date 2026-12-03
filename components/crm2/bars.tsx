@@ -5,16 +5,17 @@ import { PERIODS, TONES } from "@/app/lib/crm2/config";
 import type { FilterDef, FilterState, Kpi } from "./leads";
 import { Icon, Popover, fdate, fmt, usePop } from "./ui";
 
-export function FilterBar<T>({ defs, rows, state, setState, q, setQ, lead, trail }: { defs: FilterDef<T>[]; rows: T[]; state: FilterState; setState: (s: FilterState) => void; q: string; setQ: (q: string) => void; lead?: ReactNode; trail?: ReactNode }) {
+export function FilterBar<T>({ defs, rows, state, setState, q, setQ, lead, carouselLead, carouselLeadAfter = 0, trail }: { defs: FilterDef<T>[]; rows: T[]; state: FilterState; setState: (s: FilterState) => void; q: string; setQ: (q: string) => void; lead?: ReactNode; carouselLead?: ReactNode; carouselLeadAfter?: number; trail?: ReactNode }) {
   const [min, setMin] = useState(false); const car = useRef<HTMLDivElement>(null); const pop = usePop();
   const [searchOpen, setSearchOpen] = useState(false);
   const active = defs.filter((d) => { const v = state[d.k]; return v && ("period" in v || v.size > 0); });
   if (min) return <div className="bar can-hide"><button className="fchip" onClick={() => setMin(false)}><Icon n="funnel" s="s" /> Filters {active.length ? `(${active.length})` : ""} <Icon n="chevd" s="s" /></button></div>;
   const d = defs.find((x) => x.k === pop.key);
+  const chip = (x: FilterDef<T>) => { const v = state[x.k]; const on = !!v && ("period" in v || v.size > 0); const lab = !on ? x.label : "period" in v! ? `${x.label}: ${v.period === "custom" ? `${fdate(v.from)} – ${fdate(v.to)}` : PERIODS.find((p) => p.key === v.period)?.label}` : `${x.label} (${(v as Set<string>).size})`;
+    return <button key={x.k} className={`fchip ${on ? "on" : ""}`} onClick={(e) => pop.open(e.currentTarget, x.k)}><Icon n={x.icon} s="s" />{lab}{on ? <span className="x" onClick={(e) => { e.stopPropagation(); const n = { ...state }; delete n[x.k]; setState(n); }}><Icon n="x" s="s" /></span> : <Icon n="chevd" s="s" />}</button>; };
   return <div className="bar boxed can-hide">{lead}
-    {defs.length > 0 && <><button className="carr" onClick={() => car.current?.scrollBy({ left: -300, behavior: "smooth" })}><Icon n="chevl" s="s" /></button>
-    <div className="carousel" ref={car}>{defs.map((x) => { const v = state[x.k]; const on = !!v && ("period" in v || v.size > 0); const lab = !on ? x.label : "period" in v! ? `${x.label}: ${v.period === "custom" ? `${fdate(v.from)} – ${fdate(v.to)}` : PERIODS.find((p) => p.key === v.period)?.label}` : `${x.label} (${(v as Set<string>).size})`;
-      return <button key={x.k} className={`fchip ${on ? "on" : ""}`} onClick={(e) => pop.open(e.currentTarget, x.k)}><Icon n={x.icon} s="s" />{lab}{on ? <span className="x" onClick={(e) => { e.stopPropagation(); const n = { ...state }; delete n[x.k]; setState(n); }}><Icon n="x" s="s" /></span> : <Icon n="chevd" s="s" />}</button>; })}</div>
+    {(defs.length > 0 || carouselLead) && <><button className="carr" onClick={() => car.current?.scrollBy({ left: -300, behavior: "smooth" })}><Icon n="chevl" s="s" /></button>
+    <div className="carousel" ref={car}>{defs.slice(0, carouselLeadAfter).map(chip)}{carouselLead}{defs.slice(carouselLeadAfter).map(chip)}</div>
     <button className="carr" onClick={() => car.current?.scrollBy({ left: 300, behavior: "smooth" })}><Icon n="chevr" s="s" /></button></>}
     {active.length > 0 && <button className="clearall" onClick={() => setState({})}>Clear all ({active.length})</button>}
     {trail}

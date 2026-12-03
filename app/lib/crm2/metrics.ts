@@ -223,15 +223,26 @@ export function resolutionReport(ws: Workspace, leads: LeadRow[], range: DateRan
 // Strips case, spacing AND punctuation so "Follow up" / "Follow Up" / "old, graduate" / "Old Graduate" /
 // "Ringing/Did Not Pick" / "Ringing/ Did Not Pick" (real duplicate lead_resolutions rows) all collapse together.
 export const normResolution = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
-/** Groups leads by their current call resolution into the reporting cards (REPORT_GROUPS) — independent of
- * the priority-stage buckets. A lead whose resolution isn't in any group's list is left out of every card. */
-export function reportGroups(leads: LeadRow[], range: DateRange) {
-  return REPORT_GROUPS.map((g) => {
+/** Groups leads by their current call resolution into the reporting rows (REPORT_GROUPS), laid out as a
+ * day-by-day sheet — one row per group, one column per day in the selected range (classic CRM's "Activity
+ * resolution overview" / /dashboard/reports, same idea, reusing crm2's own report groups as the rows instead
+ * of raw Activity Resolutions). A lead counts toward a day using its lastCalledAt (when its current
+ * resolution was last set) — crm2 doesn't keep a full historical activity log in the workspace payload the
+ * way classic CRM's API query does, so this is a close but not byte-for-byte match if a resolution has been
+ * sitting unchanged for a while. A lead whose resolution isn't in any group's list is left out entirely. */
+export function reportMatrix(leads: LeadRow[], range: DateRange, days: number) {
+  const dayList: string[] = []; for (let i = days - 1; i >= 0; i--) dayList.push(dayKey(range.to - i * DAY));
+  const groups = REPORT_GROUPS.map((g) => {
     const names = new Set(g.resolutions.map(normResolution));
     const rows = leads.filter((l) => l.resolution && names.has(normResolution(l.resolution)));
-    const periodRows = rows.filter((l) => inRange(l.lastCalledAt, range));
-    return { key: g.key, label: g.label, tone: g.tone, rows, periodRows, total: rows.length, period: periodRows.length };
+    const byDay = new Map(dayList.map((d) => [d, rows.filter((l) => l.lastCalledAt && dayKey(l.lastCalledAt) === d)]));
+    const dailyCounts: Record<string, number> = Object.fromEntries(dayList.map((d) => [d, byDay.get(d)?.length ?? 0]));
+    const total = dayList.reduce((s, d) => s + dailyCounts[d], 0);
+    return { key: g.key, label: g.label, tone: g.tone, dailyCounts, byDay, total, avg: +(total / days).toFixed(1) };
   });
+  const dailyTotals: Record<string, number> = Object.fromEntries(dayList.map((d) => [d, groups.reduce((s, g) => s + g.dailyCounts[d], 0)]));
+  const grandTotal = groups.reduce((s, g) => s + g.total, 0);
+  return { days: dayList, groups, dailyTotals, grandTotal, avg: +(grandTotal / days).toFixed(1) };
 }
 export function funnel(ws: Workspace, code: string, leads: LeadRow[]) {
   const p = ws.products.find((x) => x.code === code); if (!p) return [];

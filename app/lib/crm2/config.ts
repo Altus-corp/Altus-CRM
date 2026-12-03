@@ -1,8 +1,9 @@
 // Altus CRM v2 — static configuration shared by server and client.
 import type { AppRole } from "@/app/lib/roles";
 
-export type Tone = "slate" | "lav" | "sky" | "peach" | "butter" | "mint" | "rose" | "sage" | "aqua";
+export type Tone = "slate" | "lav" | "sky" | "peach" | "butter" | "mint" | "rose" | "sage" | "aqua" | "white";
 export const TONES: Record<Tone, { name: string; bg: string; bd: string; ink: string; mk: string; means: string }> = {
+  white: { name: "White", bg: "#FFFFFF", bd: "#E2E5EA", ink: "#4A5568", mk: "#C3C9D2", means: "No fill · plain" },
   slate: { name: "Slate", bg: "#EEF1F5", bd: "#D5DBE4", ink: "#3E4A5C", mk: "#8592A6", means: "Totals · neutral counts" },
   lav: { name: "Lavender", bg: "#F1EDFB", bd: "#DCD3F4", ink: "#4B3A8F", mk: "#7E6BC9", means: "New · not yet called · not read" },
   sky: { name: "Sky", bg: "#E8F2FB", bd: "#CDE1F4", ink: "#1F4F7A", mk: "#4F93D2", means: "Approach · in progress · meetings & demos" },
@@ -32,6 +33,7 @@ export const DEFAULT_RESOLUTION_BUCKETS: Record<string, BucketKey> = {
   "follow up": "followup", "call back": "followup", "call for next": "followup", "i will get back": "followup", "demo given": "followup", "meeting scheduled": "followup", "invite again": "followup", tentative: "followup", registered: "followup",
   ringing: "approach", busy: "approach", "no busy": "approach", escalated: "approach", "did not attend": "approach",
   "not interested": "lost", lost: "lost", dnd: "lost", "wrong number": "lost", "junk lead": "lost", "meeting cancelled": "lost", abandoned: "lost", cancelled: "lost", "old, graduate": "lost",
+  "fully paid": "closing",
 };
 
 /** Same rule app/dashboard/leads/actions.ts's updateLeadResolutionInline enforces server-side: "Verbal
@@ -42,24 +44,36 @@ export function resolutionRequiresFollowUp(name: string) {
   const normalized = name.trim().toLowerCase();
   return /follow\s*up/.test(normalized) || normalized === "verbal yes";
 }
+/** Same idea as resolutionRequiresFollowUp above, for the "Fully Paid" resolution (renamed from "Converted"):
+ * picking it prompts for the conversion amount (stored in lead_product_assignments.conversion_amount), used by
+ * dashboards like Ambassador Overview to total up revenue converted. */
+export function resolutionRequiresConversionAmount(name: string) {
+  return name.trim().toLowerCase() === "fully paid";
+}
 
-/** Reporting-only grouping of Call Resolution values into named cards (Reports dashboard). Independent of
- * BUCKET/DEFAULT_RESOLUTION_BUCKETS above — this never affects the priority-stage/kanban logic, just reporting. */
-export type ReportGroupKey = "registered" | "tentative" | "callfollow" | "notinterested" | "pastattended" | "ringing" | "wrongnumber" | "pitched" | "proposalsent";
+/** Reporting-only grouping of Call Resolution values into named cards/rows (Reports dashboard — the
+ * day-by-day sheet in M.reportMatrix). Independent of BUCKET/DEFAULT_RESOLUTION_BUCKETS above — this never
+ * affects the priority-stage/kanban logic, just reporting. Exact 15-row breakdown given by the admin. */
+export type ReportGroupKey = "abandoned" | "ringing" | "callback" | "followup" | "cancelled" | "pitched" | "negotiation" | "verbalyes" | "delivered" | "nextmonth" | "escalated" | "notinterested" | "willgetback" | "wrongnumber" | "alreadydone";
 // Matched against lead_resolutions by a punctuation/case/space-insensitive normalizer (see M.reportGroups), so
 // listing one spelling here also catches "Follow up"/"Follow Up"/"Followup"-style duplicate rows automatically.
 // Different *wording* for the same real-world outcome (e.g. "Number Busy" vs "No Busy") still needs its own entry.
 export const REPORT_GROUPS: { key: ReportGroupKey; label: string; tone: Tone; resolutions: string[] }[] = [
-  { key: "registered", label: "Registered/Next/Verbal Yes", tone: "mint", resolutions: ["registered", "registered for next", "verbal yes"] },
-  { key: "tentative", label: "Tentative/for Next", tone: "butter", resolutions: ["tentative", "tentative for next"] },
-  { key: "callfollow", label: "Call for Next/Follow Ups", tone: "peach", resolutions: ["call for next", "follow up"] },
-  { key: "notinterested", label: "Not Interested/DND", tone: "rose", resolutions: ["not interested", "dnd"] },
-  // "Past Attended" has no separate resolution row of its own — confirmed it's the same thing as Old Graduate.
-  { key: "pastattended", label: "Past Attended/Old Graduate", tone: "lav", resolutions: ["old graduate"] },
-  { key: "ringing", label: "Ringing/No Busy/Call Back", tone: "sky", resolutions: ["no busy", "number busy", "ringing", "ringing/did not pick", "call back"] },
+  { key: "abandoned", label: "Abandoned", tone: "slate", resolutions: ["abandoned"] },
+  { key: "ringing", label: "No Busy / Ringing / Did Not Pick", tone: "white", resolutions: ["no busy", "number busy", "ringing", "ringing/ did not pick", "ringing/did not pick", "ringing did not pick"] },
+  { key: "callback", label: "Call Back", tone: "slate", resolutions: ["call back"] },
+  { key: "followup", label: "Follow Up / Call for Next", tone: "butter", resolutions: ["follow up", "call for next"] },
+  { key: "cancelled", label: "Cancelled", tone: "sky", resolutions: ["cancelled"] },
+  { key: "pitched", label: "Pitched / Demo Given / Invite Again / Call for Next / Proposal Drafted / Agreement Sent / Scheduled / Meeting Scheduled", tone: "peach", resolutions: ["pitched", "demo given", "demo done", "demo scheduled", "redemo done", "invite again", "call for next", "proposal drafted", "agreement sent", "scheduled", "meeting scheduled"] },
+  { key: "negotiation", label: "Negotiation / Queries / Tentative", tone: "peach", resolutions: ["negotiation", "negotiation queries", "negotiation / queries", "negotiation/ queries", "negotiation/queries", "tentative"] },
+  { key: "verbalyes", label: "Verbal Yes", tone: "mint", resolutions: ["verbal yes", "verbal"] },
+  { key: "delivered", label: "Delivered / Proposal Signed / Agreement Signed Waived / Registered", tone: "sage", resolutions: ["delivered", "proposal signed", "agreement signed/ waived", "agreement signed / waived", "agreement signed", "registered", "won"] },
+  { key: "nextmonth", label: "Next Month / Did Not Attend", tone: "sky", resolutions: ["next month", "did not attend"] },
+  { key: "escalated", label: "Escalated", tone: "slate", resolutions: ["escalated"] },
+  { key: "notinterested", label: "Not Interested / DND / Lost", tone: "rose", resolutions: ["not interested", "dnd", "lost"] },
+  { key: "willgetback", label: "I Will Get Back", tone: "rose", resolutions: ["i will get back", "i wil get back"] },
   { key: "wrongnumber", label: "Wrong Number", tone: "slate", resolutions: ["wrong number"] },
-  { key: "pitched", label: "Pitched/Demo Given", tone: "aqua", resolutions: ["pitched", "demo given", "demo done", "demo scheduled", "redemo done"] },
-  { key: "proposalsent", label: "Proposal sent/ Agreement Sent", tone: "butter", resolutions: ["proposal sent", "agreement sent"] },
+  { key: "alreadydone", label: "Already Done / Old Graduate", tone: "lav", resolutions: ["already done", "old graduate", "already client"] },
 ];
 
 // Calendar-aware date filter — actual boundaries (IST) are computed by M.periodRange(key), not a fixed day count,
@@ -96,6 +110,7 @@ const MGMT: AppRole[] = ["admin", "sales_manager"];
 const SALES: AppRole[] = ["admin", "sales_manager", "sales_executive", "consultant"];
 export const DASHES: DashDef[] = [
   { id: "my-day", label: "My Day", icon: "home", tone: "slate", roles: ["sales_executive", "sales_manager", "consultant"] },
+  { id: "ambassador-overview", label: "Overview", icon: "home", tone: "mint", roles: ["ambassador"] },
   { id: "my-ambassador", label: "My Ambassador Desk", icon: "home", tone: "slate", roles: ["ambassador"] },
   { id: "hot", label: "Focus Now · Hot Pipeline", icon: "fire", tone: "mint", roles: SALES },
   { id: "ai", label: "AI Insights", icon: "spark", tone: "aqua", roles: ALL },
@@ -118,7 +133,7 @@ export const DASHES: DashDef[] = [
   { id: "lost", label: "Lost & DND Reasons", icon: "ban", tone: "rose", roles: [...MGMT, "marketing_manager"] },
   { id: "custom", label: "My Customized Dashboard", icon: "sliders", tone: "lav", roles: ["admin", "sales_manager", "sales_executive"] },
 ];
-export const DEFAULT_DASH: Partial<Record<AppRole, string>> = { admin: "hot", sales_manager: "hot", sales_executive: "my-day", consultant: "my-day", ambassador: "my-ambassador", marketing_manager: "sources", marketing_executive: "sources" };
+export const DEFAULT_DASH: Partial<Record<AppRole, string>> = { admin: "hot", sales_manager: "hot", sales_executive: "my-day", consultant: "my-day", ambassador: "ambassador-overview", marketing_manager: "sources", marketing_executive: "sources" };
 export const primaryRole = (roles: AppRole[]): AppRole => (["admin", "sales_manager", "sales_executive", "consultant", "marketing_manager", "marketing_executive", "ambassador"] as AppRole[]).find((r) => roles.includes(r)) ?? roles[0];
 // "ai" stays in DASHES as a last-resort fallback id (see CrmApp.tsx), but is hidden from the sidebar for everyone.
 export const dashesFor = (roles: AppRole[]) => DASHES.filter((d) => d.id !== "ai" && d.roles.some((r) => roles.includes(r)));

@@ -1,6 +1,6 @@
 "use client";
 // Altus CRM v2 — every dashboard. Same Workspace rows, same metrics, one panel at a time (no scrolling).
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { BUCKET, PERIODS, PRODUCT_TARGET_RESOLUTIONS, TONES, dashesFor, type Tone } from "@/app/lib/crm2/config";
 import * as M from "@/app/lib/crm2/metrics";
 import type { LeadRow, Workspace } from "@/app/lib/crm2/types";
@@ -16,7 +16,14 @@ import { Avatar, Icon, Pill, Tiles, Win, cap, fdate, fdt, fmt, money, toneStyle,
 type R = Record<string, unknown> & { id: string };
 export type DX = { ctx: Ctx; users: string[]; leads: LeadRow[]; range: M.DateRange; days: number; periodLabel: string; listWin: (title: string, rows: LeadRow[]) => void; goDash: (id: string) => void };
 const Panel = ({ title, children, extra, fit }: { title: string; children: ReactNode; extra?: ReactNode; fit?: boolean }) => <div className="panel" style={{ minHeight: 0, minWidth: 0, ...(fit ? { flexShrink: 0 } : {}) }}><div className="panel-h"><span className="lbl">{title}</span>{extra}</div><div style={{ padding: "8px 10px", overflow: fit ? "visible" : "auto", flex: fit ? "none" : 1, minWidth: 0 }}>{children}</div></div>;
-const Split = ({ l, r, lw = "36%" }: { l: ReactNode; r: ReactNode; lw?: string }) => <div className="dsplit" style={{ display: "grid", gridTemplateColumns: `${lw} 1fr`, gap: 10, flex: 1, minHeight: 0 }}>{l}{r}</div>;
+// Grid items default to min-width:auto (their content's intrinsic width), so a wide right-hand table (lots
+// of columns) can force the whole grid — and the page under it — wider instead of just scrolling inside its
+// own box. minWidth:0 on both halves lets each side shrink to the track and scroll internally instead.
+// Each side gets its own bounded box (minWidth:0 + overflow:hidden) so a wide table scrolls — with its
+// own frozen columns — INSIDE itself (DataTable's own .tw scroll area), instead of the table spilling out
+// uncontained and the whole dashboard body having to scroll instead (which breaks "frozen" column stickiness,
+// since that's relative to the table's own scroll container, not the page's).
+const Split = ({ l, r, lw = "36%" }: { l: ReactNode; r: ReactNode; lw?: string }) => <div className="dsplit" style={{ display: "grid", gridTemplateColumns: `${lw} 1fr`, gap: 10, flex: 1, minHeight: 0, minWidth: 0 }}><div style={{ minWidth: 0, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>{l}</div><div style={{ minWidth: 0, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>{r}</div></div>;
 const S = (pairs: [string, Tone][]): Series[] => pairs.map(([n, tone]) => ({ n, tone }));
 const person = (ws: Workspace, k = "person"): Col<R> => ({ k, label: "Person", group: false, render: (r) => <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Avatar name={String(r[k])} photo={M.photoFor(ws, r.id)} /><b>{String(r[k])}</b></span> });
 const num = (k: string, label: string, render?: (r: R) => ReactNode): Col<R> => ({ k, label, num: true, group: false, val: (r) => Number(r[k]), render });
@@ -213,10 +220,38 @@ D.resolution = (x) => {
   return <Split lw="30%" l={<Panel title="Resolutions by bucket"><Donut parts={parts} sub="LEADS" /></Panel>} r={<DataTable<R> id="d-res" title="Activity resolution overview" exportName="Activity resolution" rows={rows} group="bucket" rowTone={(r) => r.tone as Tone}
     cols={[{ k: "name", label: "Activity resolution", group: false, render: (r) => <Pill tone={r.tone as Tone}>{String(r.name)}</Pill> }, { k: "bucket", label: "Bucket", groupTone: (r) => r.tone as Tone }, num("today", "Today"), num("period", x.periodLabel), num("avg", "Average / day"), num("total", "Total")]} />} />;
 };
+// Same idea as classic CRM's /dashboard/reports "Activity resolution overview": a day-by-day sheet, one row
+// per report card, one column per day in the selected range, plus Average/Total — just built from crm2's own
+// report-group cards (REPORT_GROUPS) instead of raw Activity Resolutions, and reusing the dashboard's own
+// date-range picker instead of a separate one.
 D.reports = (x) => {
-  const groups = M.reportGroups(x.leads, x.range);
-  return <><Tiles items={groups.map((g) => ({ label: g.label, value: g.period, sub: `${g.total} total`, tone: g.tone, icon: "list", onClick: () => x.listWin(g.label, g.periodRows) }))} />
-    <LeadList id="d-rep" rows={groups.flatMap((g) => g.rows)} title={`All leads across the report cards · ${x.periodLabel}`} group="resolution" /></>;
+  const m = M.reportMatrix(x.leads, x.range, x.days);
+  const freeze = m.days.length >= 5;
+  const sticky: CSSProperties = freeze ? { position: "sticky", left: 0, zIndex: 2, background: "#fff" } : {};
+  return <div style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: "auto" }} className="hide-scrollbar">
+    <table className="t" style={{ width: "max-content", minWidth: "100%" }}>
+      <thead><tr>
+        <th style={{ ...sticky, zIndex: freeze ? 4 : 3, minWidth: 340, maxWidth: 340, whiteSpace: "normal" }}>Report card</th>
+        {m.days.map((d) => <th key={d} className="num" style={{ minWidth: 86 }}>{fdate(d)}</th>)}
+        <th className="num">Average</th>
+        <th className="num">Total</th>
+      </tr></thead>
+      <tbody>
+        {m.groups.map((g) => <tr key={g.key} style={{ height: "auto" }}>
+          <td style={{ ...sticky, maxWidth: 340, whiteSpace: "normal", height: "auto", padding: "8px 10px" }}><Pill tone={g.tone}>{g.label}</Pill></td>
+          {m.days.map((d) => { const n = g.dailyCounts[d]; const rows = g.byDay.get(d) ?? []; return <td key={d} className="num" style={{ fontWeight: 700, cursor: n ? "pointer" : "default", color: n ? undefined : "var(--faint)" }} onClick={() => n && x.listWin(`${g.label} · ${fdate(d)}`, rows)}>{n || 0}</td>; })}
+          <td className="num" style={{ fontWeight: 700 }}>{g.avg}</td>
+          <td className="num" style={{ fontWeight: 700, cursor: g.total ? "pointer" : "default" }} onClick={() => g.total && x.listWin(g.label, [...g.byDay.values()].flat())}>{g.total}</td>
+        </tr>)}
+        <tr style={{ fontWeight: 800 }}>
+          <td style={{ ...sticky, background: "var(--ink-2)", color: "#fff" }}>Total</td>
+          {m.days.map((d) => <td key={d} className="num" style={{ fontWeight: 800 }}>{m.dailyTotals[d]}</td>)}
+          <td className="num" style={{ fontWeight: 800 }}>{m.avg}</td>
+          <td className="num" style={{ fontWeight: 800 }}>{m.grandTotal}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>;
 };
 D.funnel = (x) => {
   const ctx = x.ctx; const prods = ctx.product === "ALL" ? ctx.ws.products : ctx.ws.products.filter((p) => p.code === ctx.product);
@@ -268,6 +303,62 @@ function MyAmbassadorDash(x: DX) {
     <LeadList id="d-ma" rows={shown} title="Leads I have introduced" hideExtra={["contact", "hyg", "win"]} q={q} /></>;
 }
 D["my-ambassador"] = (x) => <MyAmbassadorDash {...x} />;
+
+/** Ambassador's landing dashboard — the first tab they see, above My Ambassador Desk. Headline KPIs are the
+ * outcomes of the leads they've introduced (Conversion Amt/Fully Paid/Verbal Yes/Lost, resolution-based — see
+ * resolutionRequiresConversionAmount in config.ts for how "Fully Paid" (renamed from "Converted") collects its
+ * amount), with a product-wise breakdown (Fully Paid/Verbal Yes/Lost/Abandoned counts + Conversion %/Connected %)
+ * below, plus one-click jumps to the other ambassador dashboards. */
+function AmbassadorOverview(x: DX) {
+  const ctx = x.ctx;
+  const mine = ctx.ws.rows.filter((r) => r.ambassador === ctx.ws.me);
+  const norm = (v: string | null) => (v ?? "").trim().toLowerCase();
+  const isConverted = (r: LeadRow) => norm(r.resolution) === "fully paid";
+  const isVerbalYes = (r: LeadRow) => norm(r.resolution) === "verbal yes";
+  const isLost = (r: LeadRow) => norm(r.resolution) === "lost";
+  const isAbandoned = (r: LeadRow) => norm(r.resolution) === "abandoned";
+  const converted = mine.filter(isConverted), verbalYes = mine.filter(isVerbalYes), lost = mine.filter(isLost);
+  const conversionAmt = converted.reduce((s, r) => s + (r.conversionAmount ?? 0), 0);
+  const products = [...new Set(mine.map((r) => r.product))];
+  const byProduct = products.map((code) => {
+    const rows = mine.filter((r) => r.product === code);
+    const conv = rows.filter(isConverted).length, vy = rows.filter(isVerbalYes).length, lo = rows.filter(isLost).length, ab = rows.filter(isAbandoned).length;
+    const connected = rows.filter((r) => r.connected > 0).length;
+    return { id: code, product: displayProductCode(code), total: rows.length, conv, vy, lo, ab, connected, convPct: rows.length ? Math.round((conv / rows.length) * 100) : 0, connPct: rows.length ? Math.round((connected / rows.length) * 100) : 0 };
+  }) as unknown as R[];
+  return <>
+    <Tiles items={[
+      { label: "Conversion Amt", value: money(conversionAmt), tone: "sage", icon: "trend", onClick: () => x.listWin("Fully Paid", converted) },
+      { label: "Fully Paid", value: converted.length, tone: "mint", icon: "check", onClick: () => x.listWin("Fully Paid", converted) },
+      { label: "Verbal Yes", value: verbalYes.length, tone: "butter", icon: "check", onClick: () => x.listWin("Verbal Yes", verbalYes) },
+      { label: "Lost", value: lost.length, tone: "rose", icon: "flag", onClick: () => x.listWin("Lost", lost) },
+    ]} />
+    {/* Table on the left (gets the lion's share of the width — it has 8 columns), chart fixed-width on the
+        right. Both sides are bounded (minWidth:0 + overflow:hidden) so the table scrolls — with its Product
+        column frozen — INSIDE its own box; it no longer forces the row (or the page) wider. The "dsplit" class
+        already collapses this to a stacked column on mobile (see the max-width:767px override in crm.css). */}
+    <div className="dsplit" style={{ display: "grid", gridTemplateColumns: "1fr 340px", gap: 10, flex: 1, minHeight: 0, minWidth: 0 }}>
+      <div style={{ minWidth: 0, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+        <DataTable<R> id="d-amb-ov" title="Product-wise breakdown" exportName="Ambassador overview" rows={byProduct} sort={{ k: "total", dir: -1 }}
+          cols={[{ k: "product", label: "Product", group: false, render: (r) => <b>{String(r.product)}</b> }, num("total", "Total leads"), num("conv", "Fully Paid", (r) => <button type="button" style={{ border: 0, background: "none", padding: 0, cursor: "pointer" }} onClick={() => x.listWin(`Fully Paid · ${r.product}`, converted.filter((l) => l.product === String(r.id)))}>{Number(r.conv)}</button>), num("vy", "Verbal Yes"), num("lo", "Lost"), num("ab", "Abandoned"), num("convPct", "Conversion %", (r) => `${r.convPct}%`), num("connPct", "Connected %", (r) => `${r.connPct}%`)]} />
+      </div>
+      <div style={{ minWidth: 0, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+        <Panel title="Fully Paid · Verbal Yes · Lost · Abandoned — by product">
+          <Bars stacked={false} data={byProduct.map((p) => ({ label: String(p.product), short: String(p.product), v: [Number(p.conv), Number(p.vy), Number(p.lo), Number(p.ab)] }))} series={S([["Fully Paid", "mint"], ["Verbal Yes", "butter"], ["Lost", "rose"], ["Abandoned", "slate"]])} />
+          <Legend series={S([["Fully Paid", "mint"], ["Verbal Yes", "butter"], ["Lost", "rose"], ["Abandoned", "slate"]])} />
+        </Panel>
+      </div>
+    </div>
+    <div className="bar" style={{ flex: "none" }}>
+      <span className="sample">Jump to:</span>
+      <button type="button" className="btn sm" onClick={() => x.goDash("my-ambassador")}><Icon n="home" s="s" /> My Ambassador Desk</button>
+      <button type="button" className="btn sm" onClick={() => x.goDash("hot")}><Icon n="fire" s="s" /> Focus Now · Hot Pipeline</button>
+      <button type="button" className="btn sm" onClick={() => x.goDash("targets")}><Icon n="target" s="s" /> Targets</button>
+      <button type="button" className="btn sm" onClick={() => x.goDash("meetings")}><Icon n="video" s="s" /> Meetings &amp; Demos</button>
+    </div>
+  </>;
+}
+D["ambassador-overview"] = (x) => <AmbassadorOverview {...x} />;
 D.ai = (x) => <AiDash {...x} />;
 
 /** My Customized Dashboard — pick which of the CRM's existing dashboards (Targets, Lead Ageing, Reports,
@@ -298,11 +389,11 @@ function CustomDashboard(x: DX) {
     <div className="bar" style={{ flex: "none" }}><span className="lbl">My Customized Dashboard</span><span className="sample" style={{ marginLeft: "auto" }}>Pick which dashboards appear here and drag to reorder them — saved on this browser.</span>
       <button type="button" className="btn sm" onClick={() => setEditing((v) => !v)}>{editing ? "Done" : "Customize"}</button></div>
     {editing && <Panel fit title="Choose &amp; reorder your dashboards — click to add/remove, drag an added one to reorder">
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+      <div className="hide-scrollbar" style={{ display: "flex", flexWrap: "nowrap", gap: 8, overflowX: "auto", paddingBottom: 4 }}>
         {palette.map((d) => {
           const on = selected.includes(d.id);
           return <div key={d.id} draggable={on} onDragStart={() => { dragKey.current = d.id; }} onDragOver={(e) => on && e.preventDefault()} onDrop={() => { if (dragKey.current && on) reorder(dragKey.current, d.id); }}
-            className="pill" role="button" tabIndex={0} style={{ ...toneStyle(d.tone), cursor: on ? "grab" : "pointer", opacity: on ? 1 : 0.45, userSelect: "none" }}
+            className="pill" role="button" tabIndex={0} style={{ ...toneStyle(d.tone), cursor: on ? "grab" : "pointer", opacity: on ? 1 : 0.45, userSelect: "none", flexShrink: 0, whiteSpace: "nowrap" }}
             onClick={() => toggle(d.id)} onKeyDown={(e) => e.key === "Enter" && toggle(d.id)}>
             <Icon n={d.icon} s="s" /> {d.label} {on && <Icon n="check" s="s" />}
           </div>;

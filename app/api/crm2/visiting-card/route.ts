@@ -1,0 +1,125 @@
+// Altus CRM v2 — visiting card scan for the Add Contact tab. No AI/LLM involved. Cards with a normal
+// amount of text (most cards) are read by tesseract.js — free, no signup, runs right inside this
+// serverless function. Busy cards (lots of text — multiple numbers, a tagline, an address block etc.)
+// confuse tesseract, so when the first pass comes back long or low-confidence, OCR.space (a free hosted
+// OCR API — see OCR_SPACE_API_KEY below) is tried as a sharper second pass; if that call fails or isn't
+// configured, the tesseract reading is kept rather than failing the whole scan. A few regexes/heuristics
+// then guess which recognized line is the email, phone, name and company — the UI always shows the
+// guesses for the user to fix before applying, so an imperfect guess is just a quick edit, not a wrong save.
+//
+// OCR.space key (optional): free sign-up at https://ocr.space/ocrapi/freekey (no card required, 25,000
+// requests/month), set as OCR_SPACE_API_KEY. Without it, busy cards just keep the tesseract reading.
+import { createWorker } from "tesseract.js";
+import { requireUser } from "@/app/lib/auth";
+
+export const maxDuration = 60;
+
+type CardImage = { dataUrl: string };
+type Body = { front?: CardImage; back?: CardImage };
+export type ScannedFields = { firstName: string; lastName: string; email: string; phone: string; company: string };
+type OcrSpaceResult = { ParsedResults?: { ParsedText?: string }[]; IsErroredOnProcessing?: boolean; ErrorMessage?: string | string[] };
+
+const EMAIL_RE = /[a-zA-Z0-9.+_-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+const PHONE_RE = /(\+?\d[\d\s().-]{7,}\d)/g;
+// Strong legal-entity suffixes only — generic words like "technology"/"solutions"/"services" are left out
+// because they show up just as often in a tagline ("Your Technology Partner") as in an actual company name,
+// and a false match there would steal the company slot from the real header line.
+const COMPANY_SUFFIX_RE = /\b(pvt\.?|private|ltd\.?|limited|llp|plc|llc|inc\.?|incorporated|corp\.?|corporation|enterprises?|industr(y|ies)|group|holdings?|associates?|consultants?)\b/i;
+const URLISH_RE = /^https?:\/\/|^www\.|^[a-z0-9.-]+\.(com|in|co|net|org|io)\b/i;
+// Marketing/tagline lines ("Your Technology Partner", "Trusted since 1998") — never a name or company value,
+// just noise that happens to be short and letters-only enough to otherwise look like a candidate for either.
+const TAGLINE_RE = /\b(your|we are|trusted|leading|innovative|committed|excellence|quality|since\s*\d{4}|est\.?\s*\d{4})\b/i;
+// Words that only ever show up in a job title or an org's own name, never in a person's name — used to keep
+// "Business Development Manager" or "OM SAI CORPORATION" from being mistaken for the card holder's name.
+const NOT_NAME_RE = /\b(manager|director|officer|founder|owner|proprietor|ceo|coo|cto|cfo|president|partner|partners|consultant|engineer|developer|analyst|specialist|representative|associate|assistant|supervisor|lead|chief|executive|head|advisor|administrator|coordinator|designer|architect|technician|sales|marketing|business|development|operations|finance|admin|support|technology|technologies|solutions?|services?|systems?|group|industries|enterprises?|corporation|company|pvt|ltd|llc|inc|private|limited)\b/i;
+// A person's name on a card is 2-3 Title Case words ("Sonali Kubde") — not ALL CAPS (that's usually a logo/
+// company lockup) and not a single word (that's usually an acronym like "OSG").
+const NAME_SHAPE_RE = /^[A-Z][a-zA-Z'.-]*(?:\s+[A-Z][a-zA-Z'.-]*){1,2}$/;
+
+function parseFields(text: string): ScannedFields {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).filter((l) => !TAGLINE_RE.test(l));
+  const email = text.match(EMAIL_RE)?.[0] ?? "";
+  const phoneMatches = [...text.matchAll(PHONE_RE)].map((m) => m[0]);
+  // A mobile number printed with its country code ("+91 86575 30763") is far more likely to be the card
+  // holder's own number than a plain digit run, which on a lot of cards is an office line with extensions
+  // ("T: 2870 3030 / 4040 / 6060") — prefer a "+"-prefixed match, otherwise the longest digit run found.
+  const phoneMatch = phoneMatches.find((p) => p.trim().startsWith("+")) ?? [...phoneMatches].sort((a, b) => b.replace(/\D/g, "").length - a.replace(/\D/g, "").length)[0] ?? "";
+  const phone = phoneMatch.replace(/[^\d+]/g, "");
+
+  // Lines that are "used up" by the email/phone matches (or look like a URL/address) are taken out of the
+  // running for name/company, since a card's contact-detail line is rarely also its name or company line.
+  const remaining = lines.filter((l) => !(email && l.includes(email)) && !phoneMatches.some((p) => l.includes(p)) && !URLISH_RE.test(l));
+
+  let company = remaining.find((l) => COMPANY_SUFFIX_RE.test(l)) ?? "";
+  // Cards usually print the company name in all-caps/larger type even without a Pvt/Ltd-style suffix —
+  // fall back to the longest all-caps line left once the obvious contact-detail lines are removed.
+  if (!company) {
+    const caps = remaining.filter((l) => l.length > 3 && l === l.toUpperCase() && /[A-Z]/.test(l) && l !== l.replace(/[a-z]/g, ""));
+    company = caps.sort((a, b) => b.length - a.length)[0] ?? "";
+  }
+  const nameLine = remaining.find((l) => l !== company && NAME_SHAPE_RE.test(l) && l !== l.toUpperCase() && !NOT_NAME_RE.test(l)) ?? "";
+  const [firstName = "", ...rest] = nameLine.split(/\s+/).filter(Boolean);
+  return { firstName, lastName: rest.join(" "), email, phone, company };
+}
+
+// Past this much text, or below this confidence, a card is "busy" enough that tesseract tends to mangle
+// it (merged columns, misread digits in long number strings, etc.) — worth a sharper second pass.
+const BUSY_TEXT_LENGTH = 350;
+const BUSY_LINE_COUNT = 14;
+const LOW_CONFIDENCE = 65;
+
+async function ocrSpaceText(apiKey: string, dataUrl: string): Promise<string> {
+  const form = new FormData();
+  form.set("apikey", apiKey);
+  form.set("base64Image", dataUrl);
+  form.set("language", "eng");
+  form.set("OCREngine", "2");
+  form.set("scale", "true");
+  const r = await fetch("https://api.ocr.space/parse/image", { method: "POST", body: form });
+  const j = (await r.json()) as OcrSpaceResult;
+  if (j.IsErroredOnProcessing) throw new Error([j.ErrorMessage].flat().filter(Boolean).join(" ") || "OCR failed.");
+  return j.ParsedResults?.[0]?.ParsedText ?? "";
+}
+
+export async function POST(request: Request) {
+  await requireUser();
+
+  const body = (await request.json().catch(() => null)) as Body | null;
+  const images = [body?.front?.dataUrl, body?.back?.dataUrl].filter((v): v is string => !!v);
+  if (!images.length) return Response.json({ ok: false, message: "Upload at least one side of the card." });
+
+  const worker = await createWorker("eng");
+  let text: string;
+  try {
+    const texts: string[] = [];
+    let confidenceSum = 0;
+    for (const img of images) {
+      const { data } = await worker.recognize(img);
+      texts.push(data.text);
+      confidenceSum += data.confidence ?? 0;
+    }
+    text = texts.join("\n").trim();
+    const confidence = confidenceSum / images.length;
+    const lineCount = text.split(/\r?\n/).filter((l) => l.trim()).length;
+    const looksBusy = !text || text.length > BUSY_TEXT_LENGTH || lineCount > BUSY_LINE_COUNT || confidence < LOW_CONFIDENCE;
+
+    if (looksBusy) {
+      const apiKey = process.env.OCR_SPACE_API_KEY?.trim();
+      if (apiKey) {
+        try {
+          const sharper = (await Promise.all(images.map((img) => ocrSpaceText(apiKey, img)))).join("\n").trim();
+          if (sharper) text = sharper;
+        } catch {
+          // OCR.space failed or is unavailable — keep whatever tesseract already read instead of failing outright.
+        }
+      }
+    }
+  } finally {
+    await worker.terminate();
+  }
+
+  if (!text.trim()) return Response.json({ ok: false, message: "Could not read any text off the card." });
+  const fields = parseFields(text);
+  if (!fields.firstName && !fields.email && !fields.phone && !fields.company) return Response.json({ ok: false, message: "Could not read any details from the card." });
+  return Response.json({ ok: true, fields });
+}

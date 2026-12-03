@@ -11,7 +11,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ as
   const owned = await resolveOwnedAssignment(user, assignmentId);
   if (!owned) return mobileError("This lead is not available.", 404);
 
-  let body: { resolutionId?: unknown; followUpAt?: unknown; note?: unknown };
+  let body: { resolutionId?: unknown; followUpAt?: unknown; note?: unknown; conversionAmount?: unknown };
   try { body = await request.json(); } catch { return mobileError("Invalid request body."); }
   const resolutionId = String(body.resolutionId ?? "");
   if (!resolutionId) return mobileError("Choose a call resolution.");
@@ -22,6 +22,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ as
   form.set("resolutionId", resolutionId);
   if (body.followUpAt) form.set("followUpAt", String(body.followUpAt));
   if (body.note) form.set("followUpNote", String(body.note));
+  if (body.conversionAmount) form.set("conversionAmount", String(body.conversionAmount));
 
   try {
     await updateLeadResolutionInline(form, user);

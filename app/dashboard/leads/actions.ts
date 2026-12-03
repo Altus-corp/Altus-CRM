@@ -2297,6 +2297,7 @@ export async function createManualLead(
     .trim()
     .toLowerCase();
   const phone = String(formData.get("phone") ?? "").trim();
+  const companyName = String(formData.get("companyName") ?? "").trim().slice(0, 160);
   const productIds = [...new Set(formData.getAll("productId").map(String).map((value) => value.trim()).filter(Boolean))];
   const productId = productIds[0] ?? "";
   const stageId = String(formData.get("stageId") ?? "");
@@ -2379,6 +2380,7 @@ export async function createManualLead(
       created_by: user.userId,
       lead_database: "leads",
       channel_partner_ids: ambassadorId ? [ambassadorId] : [],
+      ...(companyName ? { custom_data: { company_name: companyName } } : {}),
     })
     .select("id, assigned_to")
     .single();
@@ -4767,6 +4769,7 @@ export async function updateLeadResolutionInline(formData: FormData, presetUser?
   const resolutionId = String(formData.get("resolutionId") ?? "");
   const followUpAt = String(formData.get("followUpAt") ?? "");
   const followUpNote = String(formData.get("followUpNote") ?? "").trim();
+  const conversionAmountRaw = String(formData.get("conversionAmount") ?? "").trim();
   if (!leadId || !resolutionId)
     throw new Error("A lead and call resolution are required.");
   const followUpDate = followUpAt ? new Date(followUpAt) : null;
@@ -4792,6 +4795,7 @@ export async function updateLeadResolutionInline(formData: FormData, presetUser?
     stage_id?: string;
     ringing_streak?: number;
     stall_streak?: number;
+    conversion_amount?: number;
   } = {
     latest_resolution_id: resolutionId,
   };
@@ -4834,6 +4838,14 @@ export async function updateLeadResolutionInline(formData: FormData, presetUser?
     throw new Error("Choose a follow-up date and time.");
   if (requiresFollowUp && !followUpNote)
     throw new Error("Add a follow-up note.");
+
+  const isConverted = normalizedResolution === "fully paid";
+  if (isConverted) {
+    const conversionAmount = Number(conversionAmountRaw);
+    if (!conversionAmountRaw || Number.isNaN(conversionAmount) || conversionAmount <= 0)
+      throw new Error("Enter the conversion amount.");
+    update.conversion_amount = conversionAmount;
+  }
 
   let transfersToPsOnboarding = false;
   if (["deposit paid", "fully paid"].includes(normalizedResolution)) {
@@ -4982,12 +4994,13 @@ export async function updateLeadResolutionInline(formData: FormData, presetUser?
       lead_id: leadId,
       lead_product_assignment_id: assignmentId,
       activity_type: "resolution_updated",
-      note: `Activity resolution set to ${resolutionName}.${registeredStageName ? ` Moved to ${registeredStageName}.` : ""}${isAbandoned ? " Released to Admin's unassigned pool and available in the Abandoned workspace." : releasesForRingingStreak ? " Released to Admin's unassigned pool after 5 consecutive Ringing resolutions." : releasesForStallStreak ? " Released to Admin's unassigned pool after 10 consecutive No Busy/Call Back/Call for Next resolutions." : isDoNotCall || isOldGraduate ? " It remains assigned and is available only in its status workspace." : ""}`,
+      note: `Activity resolution set to ${resolutionName}.${isConverted ? ` Conversion amount: ${update.conversion_amount}.` : ""}${registeredStageName ? ` Moved to ${registeredStageName}.` : ""}${isAbandoned ? " Released to Admin's unassigned pool and available in the Abandoned workspace." : releasesForRingingStreak ? " Released to Admin's unassigned pool after 5 consecutive Ringing resolutions." : releasesForStallStreak ? " Released to Admin's unassigned pool after 10 consecutive No Busy/Call Back/Call for Next resolutions." : isDoNotCall || isOldGraduate ? " It remains assigned and is available only in its status workspace." : ""}`,
       metadata: {
         resolution_id: resolutionId,
         released_to_admin_pool: releasesAssignment,
         ringing_streak: update.ringing_streak,
         stall_streak: update.stall_streak,
+        ...(isConverted ? { conversion_amount: update.conversion_amount } : {}),
       },
       created_by: userId,
       source: presetUser ? "mobile" : null,

@@ -97,9 +97,10 @@ export async function v2SelectLeadProducts(leadId: string, assignmentId: string,
 }
 
 /** Change one field on many rows. Fields map 1:1 to existing actions.
- * `extra` only applies to the "resolutionId" field — it carries the follow-up date/note the caller
- * collected (e.g. via a prompt for resolutions like "Follow up"/"Verbal Yes" that require them). */
-export async function v2UpdateField(targets: Target[], field: string, value: string, extra?: { followUpAt?: string; followUpNote?: string }): Promise<ActionResult> {
+ * `extra` only applies to the "resolutionId" field — it carries the follow-up date/note/conversion amount
+ * the caller collected (e.g. via a prompt for resolutions like "Follow up"/"Verbal Yes"/"Fully Paid" that
+ * require them). */
+export async function v2UpdateField(targets: Target[], field: string, value: string, extra?: { followUpAt?: string; followUpNote?: string; conversionAmount?: string }): Promise<ActionResult> {
   await requireUser();
   if (!targets.length) return { ok: false, message: "Nothing selected." };
   try {
@@ -109,7 +110,7 @@ export async function v2UpdateField(targets: Target[], field: string, value: str
     }
     let done = 0;
     for (const t of targets) {
-      if (field === "resolutionId") await updateLeadResolutionInline(fd({ leadId: t.leadId, assignmentId: t.assignmentId, resolutionId: value, followUpAt: extra?.followUpAt ?? "", followUpNote: extra?.followUpNote ?? "" }));
+      if (field === "resolutionId") await updateLeadResolutionInline(fd({ leadId: t.leadId, assignmentId: t.assignmentId, resolutionId: value, followUpAt: extra?.followUpAt ?? "", followUpNote: extra?.followUpNote ?? "", conversionAmount: extra?.conversionAmount ?? "" }));
       else if (field === "nextFollowUp") await updateLeadFollowUp(fd({ leadId: t.leadId, assignmentId: t.assignmentId, followUpAt: value }));
       else if (field === "stageId") await updateLeadStageInline(fd({ leadId: t.leadId, assignmentId: t.assignmentId, stageId: value }));
       else await updateLeadDetails(fd({ leadId: t.leadId, assignmentId: t.assignmentId, values: JSON.stringify([{ key: field, value }]) }));
@@ -549,8 +550,8 @@ export async function v2SetLeadPhoto(leadId: string, assignmentId: string, url: 
 }
 
 /* ---------- Add lead (uses the existing createManualLead: duplicate checks, round robin, notifications) ---------- */
-export async function v2CreateLead(input: { firstName: string; lastName: string; phone: string; email: string; productIds: string[] }): Promise<ActionResult> {
-  const f = new FormData(); f.set("firstName", input.firstName); f.set("lastName", input.lastName); f.set("phone", input.phone); f.set("email", input.email); input.productIds.forEach((p) => f.append("productId", p));
+export async function v2CreateLead(input: { firstName: string; lastName: string; phone: string; email: string; companyName?: string; productIds: string[] }): Promise<ActionResult> {
+  const f = new FormData(); f.set("firstName", input.firstName); f.set("lastName", input.lastName); f.set("phone", input.phone); f.set("email", input.email); if (input.companyName) f.set("companyName", input.companyName); input.productIds.forEach((p) => f.append("productId", p));
   try { const r = await createManualLead(f); return r && typeof r === "object" && "ok" in r ? { ok: Boolean(r.ok), message: String((r as { message?: string }).message ?? "Saved") } : { ok: true, message: "Lead added" }; }
   catch (e) { return { ok: false, message: e instanceof Error ? e.message : "Could not add the lead." }; }
 }

@@ -1,7 +1,7 @@
 "use client";
 // Lead detail opens as a WINDOW (not a side panel): ‹ › moves through the list it came from; maximise; tabs.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BUCKET, resolutionRequiresFollowUp, TONES, type Tone } from "@/app/lib/crm2/config";
+import { BUCKET, resolutionRequiresConversionAmount, resolutionRequiresFollowUp, TONES, type Tone } from "@/app/lib/crm2/config";
 import { displayProductCode } from "@/app/lib/product-display";
 import { isChannelPartnerColumn } from "@/app/lib/channel-partner";
 import { ChannelPartnerSelect } from "@/components/leads/channel-partner-select";
@@ -87,6 +87,8 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
   const [dmBusy, setDmBusy] = useState(false);
   const [fuPrompt, setFuPrompt] = useState<{ res: ResolutionDef; when: string; note: string } | null>(null);
   const [fuBusy, setFuBusy] = useState(false);
+  const [convPrompt, setConvPrompt] = useState<{ res: ResolutionDef; amount: string } | null>(null);
+  const [convBusy, setConvBusy] = useState(false);
   useEffect(() => { if (tab !== "activity" && tab !== "notes" && tab !== "attachments" && tab !== "calls") return; let live = true; fetch(`/api/leads/${l.leadId}/activities?assignmentId=${l.id}`).then((r) => r.json()).then((j) => live && setActsFor({ key: actKey, data: j.ok ? j.activities : [] })).catch(() => live && setActsFor({ key: actKey, data: [] })); return () => { live = false; }; }, [tab, l.leadId, l.id, actKey, activitiesNonce]);
   // Altus Contacts calls aren't pushed into the CRM by a webhook — they're pulled on demand, matched by this
   // lead's phone number so a call placed by ANY user (not just whoever opens this lead) still shows up here.
@@ -152,6 +154,16 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
     toast(r.message);
     if (r.ok) ctx.patchRows([l.id], { resolutionId: fuPrompt.res.id, resolution: fuPrompt.res.name, bucket: fuPrompt.res.bucket, lastCalledAt: new Date().toISOString(), nextFollowUp: followUpAt });
     setFuPrompt(null);
+  };
+  const submitConversion = async () => {
+    const amount = Number(convPrompt?.amount);
+    if (!convPrompt || !convPrompt.amount || Number.isNaN(amount) || amount <= 0) return;
+    setConvBusy(true);
+    const r = await v2UpdateField([{ leadId: l.leadId, assignmentId: l.id }], "resolutionId", convPrompt.res.id, { conversionAmount: convPrompt.amount });
+    setConvBusy(false);
+    toast(r.message);
+    if (r.ok) ctx.patchRows([l.id], { resolutionId: convPrompt.res.id, resolution: convPrompt.res.name, bucket: convPrompt.res.bucket, lastCalledAt: new Date().toISOString(), conversionAmount: amount });
+    setConvPrompt(null);
   };
   // Overview's text fields are uncontrolled (save-on-blur) — dictation just appends into the live DOM value via
   // a ref, same as typing would; the existing onBlur still picks it up whenever the field loses focus.
@@ -230,6 +242,7 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
         <select disabled={!ctx.canEdit} value={l.resolutionId ?? ""} onChange={(e) => {
           const x = availableResolutions.find((r) => r.id === e.target.value);
           if (x && resolutionRequiresFollowUp(x.name)) { setFuPrompt({ res: x, when: "", note: "" }); return; }
+          if (x && resolutionRequiresConversionAmount(x.name)) { setConvPrompt({ res: x, amount: "" }); return; }
           save("resolutionId", e.target.value, { resolutionId: e.target.value, resolution: x?.name ?? null, bucket: x?.bucket ?? l.bucket, lastCalledAt: new Date().toISOString() });
         }}>
           <option value="">Not called</option>
@@ -515,6 +528,11 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
       <div className="fld"><label>Follow-up date &amp; time</label><input type="datetime-local" value={fuPrompt.when} onChange={(e) => setFuPrompt((p) => (p ? { ...p, when: e.target.value } : p))} /></div>
       <div className="fld"><label>Note</label><input value={fuPrompt.note} onChange={(e) => setFuPrompt((p) => (p ? { ...p, note: e.target.value } : p))} placeholder="What happened?" /></div>
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="btn" onClick={() => setFuPrompt(null)}>Cancel</button><button type="button" className="btn red" disabled={fuBusy || !fuPrompt.when || !fuPrompt.note.trim()} onClick={submitFollowUp}>{fuBusy ? "Saving…" : "Save"}</button></div>
+    </div></Win>}
+    {convPrompt && <Win small title={convPrompt.res.name} onClose={() => setConvPrompt(null)}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ color: "var(--muted)", fontSize: 12.5 }}>&quot;{convPrompt.res.name}&quot; needs the conversion amount before it can be saved.</div>
+      <div className="fld"><label>Conversion amount</label><input type="number" min={0} step="0.01" value={convPrompt.amount} onChange={(e) => setConvPrompt((p) => (p ? { ...p, amount: e.target.value } : p))} placeholder="0.00" autoFocus /></div>
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="btn" onClick={() => setConvPrompt(null)}>Cancel</button><button type="button" className="btn red" disabled={convBusy || !convPrompt.amount || Number(convPrompt.amount) <= 0} onClick={submitConversion}>{convBusy ? "Saving…" : "Save"}</button></div>
     </div></Win>}
     {gmeetOpen && <GoogleMeetModal leadId={l.leadId} assignmentId={l.id} leadName={l.name} onClose={() => setGmeetOpen(false)} onScheduled={() => { ctx.refresh(); setMeetingsNonce((n) => n + 1); }} />}
     {zoomOpen && <ZoomMeetingModal leadId={l.leadId} assignmentId={l.id} leadName={l.name} onClose={() => setZoomOpen(false)} onScheduled={() => { ctx.refresh(); setMeetingsNonce((n) => n + 1); }} />}

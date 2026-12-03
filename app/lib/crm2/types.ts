@@ -32,6 +32,9 @@ export type LeadRow = {
   lastActivityAt: string | null;
   calls: number;
   connected: number;
+  /** Amount entered when resolution is set to "Fully Paid" (lead_product_assignments.conversion_amount) —
+   * null for every other resolution. Used to total up conversion revenue per person/product. */
+  conversionAmount: number | null;
   createdAt: string;
   source: string; // leads.lead_database
   ambassador: string | null; // leads.ambassador_imported_by

@@ -3,9 +3,11 @@
 // (createLeadContact, updateLeadContact, makeLeadContactPrimary, sendEmailToLeadContact) unchanged.
 import { useEffect, useState } from "react";
 import { createLeadContact, makeLeadContactPrimary, sendEmailToLeadContact, updateLeadContact } from "@/app/dashboard/leads/actions";
+import { v2UpdateField } from "@/app/crm/actions";
 import type { Workspace } from "@/app/lib/crm2/types";
 import { dialLead } from "./leads";
 import { Icon, Pill, Win, useToast } from "./ui";
+import { CardReviewStep, CardUploadStep, useCardScanState, type ScannedFields } from "./VisitingCardScan";
 
 type LeadContact = { id: string; first_name: string; last_name: string | null; email: string | null; phone: string | null; designation: string | null; department_function: string | null; contact_type: "primary" | "secondary"; created_at: string };
 const fd = (o: Record<string, string>) => { const f = new FormData(); Object.entries(o).forEach(([k, v]) => f.set(k, v)); return f; };
@@ -19,6 +21,7 @@ export function ContactsTab({ leadId, assignmentId, ws, readOnly }: { leadId: st
   const [editing, setEditing] = useState<LeadContact | null>(null);
   const [emailing, setEmailing] = useState<LeadContact | null>(null);
   const [dialling, setDialling] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
 
   const designationOptions = ws.columns.find((c) => c.source === "custom" && c.fieldType === "dropdown" && normalize(c.label) === "designation")?.options ?? [];
   const departmentOptions = ws.columns.find((c) => c.source === "custom" && c.fieldType === "dropdown" && normalize(c.label) === "departmentfunction")?.options ?? [];
@@ -40,6 +43,9 @@ export function ContactsTab({ leadId, assignmentId, ws, readOnly }: { leadId: st
     <div><h4 style={{ margin: "0 0 4px" }}>Lead contacts</h4><p style={{ color: "var(--muted)", fontSize: 12 }}>The lead record is the Primary contact. Saving a new Primary contact updates the lead and preserves the previous lead contact as Secondary.</p></div>
 
     {!readOnly && <div className="panel" style={{ padding: 14 }}>
+      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 10 }}>
+        <button type="button" className="btn ghost sm" onClick={() => setScanning(true)}><Icon n="upload" s="s" /> Upload visiting card (front &amp; back)</button>
+      </div>
       <div className="fgrid" style={{ padding: 0 }}>
         <div className="fld"><label>First name *</label><input value={draft.firstName} onChange={(e) => setDraft({ ...draft, firstName: e.target.value })} /></div>
         <div className="fld"><label>Last name</label><input value={draft.lastName} onChange={(e) => setDraft({ ...draft, lastName: e.target.value })} /></div>
@@ -71,7 +77,30 @@ export function ContactsTab({ leadId, assignmentId, ws, readOnly }: { leadId: st
 
     {editing && <EditContact contact={editing} leadId={leadId} assignmentId={assignmentId} designationOptions={designationOptions} departmentOptions={departmentOptions} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
     {emailing?.email && <EmailContact leadId={leadId} assignmentId={assignmentId} to={emailing.email} name={[emailing.first_name, emailing.last_name].filter(Boolean).join(" ")} onClose={() => setEmailing(null)} />}
+    {scanning && <ScanCardModal leadId={leadId} assignmentId={assignmentId} onClose={() => setScanning(false)} onApply={(f) => {
+      setDraft((d) => ({ ...d, firstName: f.firstName || d.firstName, lastName: f.lastName || d.lastName, email: f.email || d.email, phone: f.phone || d.phone }));
+      setScanning(false);
+    }} />}
   </div>;
+}
+
+function ScanCardModal({ leadId, assignmentId, onClose, onApply }: { leadId: string; assignmentId: string; onClose: () => void; onApply: (f: ScannedFields) => void }) {
+  const toast = useToast();
+  const scanState = useCardScanState();
+  const [updateCompany, setUpdateCompany] = useState(true);
+
+  const apply = async () => {
+    if (!scanState.result) return;
+    if (updateCompany && scanState.result.company) { const r = await v2UpdateField([{ leadId, assignmentId }], "company_name", scanState.result.company); if (!r.ok) toast(r.message); }
+    onApply(scanState.result);
+  };
+
+  return <Win small title="Scan visiting card" onClose={onClose}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+    {!scanState.result && <CardUploadStep front={scanState.front} back={scanState.back} onFront={scanState.setFront} onBack={scanState.setBack} busy={scanState.busy} onCancel={onClose} onScan={() => scanState.run(toast)} />}
+    {scanState.result && <CardReviewStep result={scanState.result} onChange={scanState.setResult} onRescan={() => scanState.setResult(null)} onApply={apply} applyLabel="Apply to contact form">
+      {scanState.result.company && <label className="pi" style={{ cursor: "pointer" }}><input type="checkbox" className="cb" checked={updateCompany} onChange={(e) => setUpdateCompany(e.target.checked)} /> Also set this as the lead&apos;s Company</label>}
+    </CardReviewStep>}
+  </div></Win>;
 }
 
 function EditContact({ contact, leadId, assignmentId, designationOptions, departmentOptions, onClose, onSaved }: { contact: LeadContact; leadId: string; assignmentId: string; designationOptions: string[]; departmentOptions: string[]; onClose: () => void; onSaved: () => void }) {
