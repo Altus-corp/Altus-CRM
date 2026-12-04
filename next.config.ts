@@ -15,6 +15,7 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["192.168.0.102", "192.168.1.2"],
   experimental: {
     agentFeedback: true,
+    agentUpgrade: "security",
     serverActions: {
       allowedOrigins: ["192.168.0.102", "192.168.0.102:3000", "192.168.1.2"],
     },
