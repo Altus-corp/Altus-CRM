@@ -99,7 +99,10 @@ async function ocrSpaceText(apiKey: string, dataUrl: string): Promise<string> {
   form.set("language", "eng");
   form.set("OCREngine", "2");
   form.set("scale", "true");
-  const r = await fetch("https://api.ocr.space/parse/image", { method: "POST", body: form });
+  // Without an explicit timeout, a slow or unresponsive OCR.space call hangs the whole request until
+  // Vercel's own function timeout kills it — which looks to the user like the scan is stuck on "Reading…"
+  // forever instead of falling back to the tesseract reading already in hand.
+  const r = await fetch("https://api.ocr.space/parse/image", { method: "POST", body: form, signal: AbortSignal.timeout(20_000) });
   const j = (await r.json()) as OcrSpaceResult;
   if (j.IsErroredOnProcessing) throw new Error([j.ErrorMessage].flat().filter(Boolean).join(" ") || "OCR failed.");
   return j.ParsedResults?.[0]?.ParsedText ?? "";
