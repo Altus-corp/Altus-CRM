@@ -9,6 +9,7 @@
 //
 // OCR.space key (optional): free sign-up at https://ocr.space/ocrapi/freekey (no card required, 25,000
 // requests/month), set as OCR_SPACE_API_KEY. Without it, busy cards just keep the tesseract reading.
+import path from "node:path";
 import { createWorker } from "tesseract.js";
 import { requireUser } from "@/app/lib/auth";
 
@@ -137,10 +138,12 @@ export async function POST(request: Request) {
   // tesseract.js's defaults (cachePath "." and langPath = jsdelivr CDN) work locally because the dev
   // server's cwd is writable, but Vercel's deployed functions have a read-only filesystem outside /tmp —
   // the write-back after a CDN download throws there, which is why this worked locally and silently
-  // failed to scan once deployed. Point it at our own bundled trained-data file (served from /public, so
-  // it's always part of the deployment regardless of Next's file tracing) and a cache dir that's writable
-  // in every environment.
-  const langPath = `${new URL(request.url).origin}/tessdata`;
+  // failed to scan once deployed. A local filesystem langPath (rather than our own public HTTPS URL) makes
+  // tesseract.js read the trained-data file straight off disk in Node — no network round-trip at all, so
+  // there's nothing to hang on self-fetching our own deployment (the earlier cause of indefinite "Reading…"
+  // hangs on Vercel). `outputFileTracingIncludes` in next.config.ts bundles the file alongside the function
+  // so it's actually present at this path at runtime, not just served from the public CDN.
+  const langPath = path.join(process.cwd(), "public", "tessdata");
   let worker: Awaited<ReturnType<typeof createWorker>>;
   try {
     worker = await withTimeout(createWorker("eng", 1, { langPath, gzip: false, cachePath: "/tmp" }), 20_000, "setting up the OCR engine");
