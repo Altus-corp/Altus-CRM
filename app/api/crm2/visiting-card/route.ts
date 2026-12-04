@@ -1,14 +1,19 @@
-// Altus CRM v2 — visiting card scan for the Add Contact tab. No AI/LLM involved. Cards with a normal
-// amount of text (most cards) are read by tesseract.js — free, no signup, runs right inside this
-// serverless function. Busy cards (lots of text — multiple numbers, a tagline, an address block etc.)
-// confuse tesseract, so when the first pass comes back long or low-confidence, OCR.space (a free hosted
-// OCR API — see OCR_SPACE_API_KEY below) is tried as a sharper second pass; if that call fails or isn't
-// configured, the tesseract reading is kept rather than failing the whole scan. A few regexes/heuristics
-// then guess which recognized line is the email, phone, name and company — the UI always shows the
-// guesses for the user to fix before applying, so an imperfect guess is just a quick edit, not a wrong save.
+// Altus CRM v2 — visiting card scan for the Add Contact tab. No AI/LLM involved.
 //
-// OCR.space key (optional): free sign-up at https://ocr.space/ocrapi/freekey (no card required, 25,000
-// requests/month), set as OCR_SPACE_API_KEY. Without it, busy cards just keep the tesseract reading.
+// Two different OCR engines, split by environment (see ON_VERCEL below):
+// - In production (Vercel): OCR.space (a free hosted OCR API) is the ONLY engine, and OCR_SPACE_API_KEY is
+//   required. tesseract.js's Node implementation runs its engine inside a worker_threads.Worker, which
+//   crashes on Vercel's runtime (`Cannot find module '..'` from Vercel's own module loader) — a platform
+//   incompatibility, not something fixable by bundling more files, so it cannot be used there at all.
+// - Locally (`next dev`): tesseract.js runs fine in a normal Node process — free, no signup, no network
+//   needed. Busy cards (lots of text) still escalate to OCR.space as a sharper second pass if a key is
+//   configured, same as before.
+// A few regexes/heuristics then guess which recognized line is the email, phone, name and company — the UI
+// always shows the guesses for the user to fix before applying, so an imperfect guess is a quick edit, not a
+// wrong save.
+//
+// OCR.space key: free sign-up at https://ocr.space/ocrapi/freekey (no card required, 25,000 requests/month),
+// set as OCR_SPACE_API_KEY. Required in Vercel's environment variables for scanning to work in production.
 import path from "node:path";
 import { createWorker } from "tesseract.js";
 import { requireUser } from "@/app/lib/auth";
@@ -128,29 +133,29 @@ function withTimeout<T>(promise: Promise<T>, ms: number, step: string): Promise<
   ]);
 }
 
-export async function POST(request: Request) {
-  await requireUser();
+// tesseract.js's Node implementation runs its OCR engine inside a worker_threads.Worker started from a
+// runtime-built file path. On Vercel's deployed functions that crashes outright — `Cannot find module '..'`
+// thrown from inside Vercel's own module loader (confirmed from a real production log) — because Vercel's
+// runtime doesn't correctly resolve a relative require() made from a dynamically-started worker thread. No
+// amount of bundling the right files fixes this; it's a platform incompatibility with how tesseract.js is
+// built for Node, not a missing-file problem. `VERCEL` is a platform-set env var present in every Vercel
+// deployment (production and preview) but not in local `next dev`, so it reliably tells the two apart.
+const ON_VERCEL = Boolean(process.env.VERCEL);
 
-  const body = (await request.json().catch(() => null)) as Body | null;
-  const images = [body?.front?.dataUrl, body?.back?.dataUrl].filter((v): v is string => !!v);
-  if (!images.length) return Response.json({ ok: false, message: "Upload at least one side of the card." });
+async function recognizeImages(images: string[]): Promise<string> {
+  const apiKey = process.env.OCR_SPACE_API_KEY?.trim();
 
-  // tesseract.js's defaults (cachePath "." and langPath = jsdelivr CDN) work locally because the dev
-  // server's cwd is writable, but Vercel's deployed functions have a read-only filesystem outside /tmp —
-  // the write-back after a CDN download throws there, which is why this worked locally and silently
-  // failed to scan once deployed. A local filesystem langPath (rather than our own public HTTPS URL) makes
-  // tesseract.js read the trained-data file straight off disk in Node — no network round-trip at all, so
-  // there's nothing to hang on self-fetching our own deployment (the earlier cause of indefinite "Reading…"
-  // hangs on Vercel). `outputFileTracingIncludes` in next.config.ts bundles the file alongside the function
-  // so it's actually present at this path at runtime, not just served from the public CDN.
-  const langPath = path.join(process.cwd(), "public", "tessdata");
-  let worker: Awaited<ReturnType<typeof createWorker>>;
-  try {
-    worker = await withTimeout(createWorker("eng", 1, { langPath, gzip: false, cachePath: "/tmp" }), 20_000, "setting up the OCR engine");
-  } catch (err) {
-    return Response.json({ ok: false, message: err instanceof Error ? err.message : "Could not start the card scanner." });
+  if (ON_VERCEL) {
+    // OCR.space is a plain HTTPS call with no native module or worker thread involved, so it's the only
+    // engine that actually works on Vercel — required here, not just an optional sharper second pass.
+    if (!apiKey) throw new Error("Card scanning isn't configured on this server. Set OCR_SPACE_API_KEY in Vercel's environment variables.");
+    return (await Promise.all(images.map((img) => withTimeout(ocrSpaceText(apiKey, img), 25_000, "reading the card image")))).join("\n").trim();
   }
-  let text: string;
+
+  // Local dev: a normal Node process, not Vercel's sandboxed runtime, so tesseract.js's worker thread works
+  // fine here — read the trained-data file straight off disk (no network round-trip to worry about locally).
+  const langPath = path.join(process.cwd(), "public", "tessdata");
+  const worker = await withTimeout(createWorker("eng", 1, { langPath, gzip: false, cachePath: "/tmp" }), 20_000, "setting up the OCR engine");
   try {
     const texts: string[] = [];
     let confidenceSum = 0;
@@ -159,26 +164,37 @@ export async function POST(request: Request) {
       texts.push(data.text);
       confidenceSum += data.confidence ?? 0;
     }
-    text = texts.join("\n").trim();
+    let text = texts.join("\n").trim();
     const confidence = confidenceSum / images.length;
     const lineCount = text.split(/\r?\n/).filter((l) => l.trim()).length;
     const looksBusy = !text || text.length > BUSY_TEXT_LENGTH || lineCount > BUSY_LINE_COUNT || confidence < LOW_CONFIDENCE;
 
-    if (looksBusy) {
-      const apiKey = process.env.OCR_SPACE_API_KEY?.trim();
-      if (apiKey) {
-        try {
-          const sharper = (await Promise.all(images.map((img) => ocrSpaceText(apiKey, img)))).join("\n").trim();
-          if (sharper) text = sharper;
-        } catch {
-          // OCR.space failed or is unavailable — keep whatever tesseract already read instead of failing outright.
-        }
+    if (looksBusy && apiKey) {
+      try {
+        const sharper = (await Promise.all(images.map((img) => ocrSpaceText(apiKey, img)))).join("\n").trim();
+        if (sharper) text = sharper;
+      } catch {
+        // OCR.space failed or is unavailable — keep whatever tesseract already read instead of failing outright.
       }
     }
-  } catch (err) {
-    return Response.json({ ok: false, message: err instanceof Error ? err.message : "Could not read the card." });
+    return text;
   } finally {
     await worker.terminate();
+  }
+}
+
+export async function POST(request: Request) {
+  await requireUser();
+
+  const body = (await request.json().catch(() => null)) as Body | null;
+  const images = [body?.front?.dataUrl, body?.back?.dataUrl].filter((v): v is string => !!v);
+  if (!images.length) return Response.json({ ok: false, message: "Upload at least one side of the card." });
+
+  let text: string;
+  try {
+    text = await recognizeImages(images);
+  } catch (err) {
+    return Response.json({ ok: false, message: err instanceof Error ? err.message : "Could not read the card." });
   }
 
   if (!text.trim()) return Response.json({ ok: false, message: "Could not read any text off the card." });
