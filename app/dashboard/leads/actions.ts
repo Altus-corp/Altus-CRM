@@ -6,7 +6,7 @@ import { requireAdmin, requireUser } from "@/app/lib/auth";
 import { isAmbassadorWorkspace } from "@/app/lib/roles";
 import { createClient } from "@/app/lib/supabase/server";
 import { createAdminClient } from "@/app/lib/supabase/admin";
-import { sendLeadMeetingInvitation } from "@/app/lib/email";
+import { sendLeadMeetingInvitation, sendLeadGoogleMeetInvitation, sendPhysicalMeetingInviteEmail } from "@/app/lib/email";
 import { sendEmailWithUserSmtp } from "@/app/lib/smtp-settings";
 import type { MessageTemplate } from "@/app/lib/message-templates";
 import { createZoomMeeting } from "@/app/lib/zoom";
@@ -5395,13 +5395,35 @@ export async function scheduleLeadGoogleMeet(
         calendar_url: meeting.calendarUrl,
       });
     if (saveError) throw new Error(saveError.message);
+    const clientName =
+      [leadDetails.first_name, leadDetails.last_name]
+        .filter(Boolean)
+        .join(" ") || "there";
+    const clientInviteEmails = [...new Set([leadDetails.email, ...extraEmails])];
+    let inviteMessage = "Calendar invitation sent.";
+    try {
+      await sendLeadGoogleMeetInvitation({
+        email: clientInviteEmails,
+        name: clientName,
+        topic,
+        description,
+        startTime: startDate.toLocaleString("en-IN", {
+          timeZone: "Asia/Kolkata",
+        }),
+        duration,
+        meetUrl: meeting.meetUrl,
+      });
+    } catch {
+      inviteMessage =
+        "Meeting created, but the professional invitation email could not be sent. Check SMTP configuration.";
+    }
     const { error: activityError } = await supabase
       .from("lead_activities")
       .insert({
         lead_id: lead.lead_id,
         lead_product_assignment_id: assignmentId,
         activity_type: "google_meet_scheduled",
-        note: `Google Meet scheduled: ${topic}. Calendar invitation sent to ${allAttendeeEmails.join(", ")}.`,
+        note: `Google Meet scheduled: ${topic}. ${inviteMessage} Recipients: ${allAttendeeEmails.join(", ")}.`,
         metadata: {
           google_event_id: meeting.eventId,
           meet_url: meeting.meetUrl,
@@ -5415,8 +5437,8 @@ export async function scheduleLeadGoogleMeet(
     return {
       ok: true,
       message: meeting.autoRecordingAccepted
-        ? "Google Meet created and Calendar invitation sent. This meeting will record automatically."
-        : "Google Meet created and Calendar invitation sent. Google did not confirm auto-recording for this meeting — your Workspace plan may not support it.",
+        ? `Google Meet created. ${inviteMessage} This meeting will record automatically.`
+        : `Google Meet created. ${inviteMessage} Google did not confirm auto-recording for this meeting — your Workspace plan may not support it.`,
       meetUrl: meeting.meetUrl,
     };
   } catch (error) {
@@ -5428,6 +5450,98 @@ export async function scheduleLeadGoogleMeet(
           : "Unable to schedule Google Meet.",
     };
   }
+}
+
+export async function sendPhysicalMeetingInvite(
+  formData: FormData,
+): Promise<{ ok: boolean; message: string }> {
+  const leadId = String(formData.get("leadId") ?? "");
+  const assignmentId = String(formData.get("assignmentId") ?? "");
+  const addressLine1 = String(formData.get("addressLine1") ?? "").trim();
+  const addressLine2 = String(formData.get("addressLine2") ?? "").trim();
+  const addressLine3 = String(formData.get("addressLine3") ?? "").trim();
+  const pinCode = String(formData.get("pinCode") ?? "").trim();
+  const mapUrl = String(formData.get("mapUrl") ?? "").trim();
+  const parkingAvailable = String(formData.get("parkingAvailable") ?? "") === "yes";
+  const parkingFirstName = String(formData.get("parkingFirstName") ?? "").trim();
+  const parkingLastName = String(formData.get("parkingLastName") ?? "").trim();
+  const parkingContactNumber = String(formData.get("parkingContactNumber") ?? "").trim();
+
+  if (!leadId || !assignmentId)
+    return { ok: false, message: "Choose the lead to invite." };
+  if (!addressLine1 || addressLine1.length > 200)
+    return { ok: false, message: "Enter address line 1." };
+  if (addressLine2.length > 200 || addressLine3.length > 200)
+    return { ok: false, message: "Address lines must be 200 characters or fewer." };
+  if (!pinCode || !/^[0-9]{4,10}$/.test(pinCode))
+    return { ok: false, message: "Enter a valid pin code." };
+  if (mapUrl && !/^https?:\/\//i.test(mapUrl))
+    return { ok: false, message: "Enter a valid Google Maps link, starting with http:// or https://." };
+  if (parkingAvailable) {
+    if (!parkingFirstName)
+      return { ok: false, message: "Enter the parking contact's first name." };
+    if (parkingContactNumber.replace(/\D/g, "").length < 7)
+      return { ok: false, message: "Enter a valid parking contact number." };
+  }
+
+  const { supabase, lead, userId } = await getEditableLead(leadId, assignmentId);
+  const { data: leadDetails, error: leadError } = await supabase
+    .from("leads")
+    .select("first_name, last_name, email")
+    .eq("id", leadId)
+    .single();
+  if (leadError) return { ok: false, message: "Unable to load this lead's contact details." };
+
+  const clientName =
+    [leadDetails?.first_name, leadDetails?.last_name].filter(Boolean).join(" ") || "there";
+  const parkingContactName = parkingAvailable
+    ? [parkingFirstName, parkingLastName].filter(Boolean).join(" ")
+    : null;
+  const metadata = {
+    address_line1: addressLine1,
+    address_line2: addressLine2 || null,
+    address_line3: addressLine3 || null,
+    pin_code: pinCode,
+    map_url: mapUrl || null,
+    parking_available: parkingAvailable,
+    parking_contact_name: parkingContactName,
+    parking_contact_number: parkingAvailable ? parkingContactNumber : null,
+  };
+
+  let inviteMessage = "Invitation email sent.";
+  if (leadDetails?.email) {
+    try {
+      await sendPhysicalMeetingInviteEmail({
+        email: leadDetails.email,
+        name: clientName,
+        addressLine1,
+        addressLine2: addressLine2 || null,
+        addressLine3: addressLine3 || null,
+        pinCode,
+        mapUrl: mapUrl || null,
+        parkingAvailable,
+        parkingContactName,
+        parkingContactNumber: parkingAvailable ? parkingContactNumber : null,
+      });
+    } catch {
+      inviteMessage = "Invite saved, but the email could not be sent. Check SMTP configuration.";
+    }
+  } else {
+    inviteMessage = "Invite saved. This lead has no email address, so no invitation email was sent.";
+  }
+
+  const { error: activityError } = await supabase.from("lead_activities").insert({
+    lead_id: lead.lead_id,
+    lead_product_assignment_id: assignmentId,
+    activity_type: "physical_meeting_invite_sent",
+    note: `Physical meeting invite sent: ${[addressLine1, addressLine2, addressLine3].filter(Boolean).join(", ")}, Pin ${pinCode}. ${inviteMessage}`,
+    metadata,
+    created_by: userId,
+  });
+  if (activityError) return { ok: false, message: activityError.message };
+
+  revalidatePath("/dashboard/leads");
+  return { ok: true, message: inviteMessage };
 }
 
 export async function saveLeadTablePreferences(formData: FormData) {

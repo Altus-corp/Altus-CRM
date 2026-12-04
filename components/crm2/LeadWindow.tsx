@@ -6,6 +6,7 @@ import { displayProductCode } from "@/app/lib/product-display";
 import { isChannelPartnerColumn } from "@/app/lib/channel-partner";
 import { ChannelPartnerSelect } from "@/components/leads/channel-partner-select";
 import { AgreementDocUpload } from "@/components/ambassadors/agreement-doc-upload";
+import { PhysicalInviteButton } from "@/components/leads/physical-invite-modal";
 import { ZoomMeetingModal } from "@/components/leads/zoom-meeting-modal";
 import { GoogleMeetModal } from "@/components/leads/google-meet-modal";
 import { googleCalendarCreateUrl } from "@/app/lib/google-calendar-link";
@@ -40,13 +41,13 @@ const ACT_META: Record<string, { icon: string; tone: Tone }> = {
   lead_created: { icon: "plus", tone: "lav" }, fresh_form_received: { icon: "spark", tone: "lav" }, lead_released: { icon: "ban", tone: "rose" }, assigned: { icon: "user", tone: "sky" },
   details_updated: { icon: "edit", tone: "slate" }, stage_updated: { icon: "trend", tone: "sky" }, resolution_updated: { icon: "check", tone: "aqua" },
   follow_up_scheduled: { icon: "cal", tone: "butter" }, follow_up_rescheduled: { icon: "cal", tone: "butter" },
-  google_meet_scheduled: { icon: "video", tone: "sky" }, zoom_meeting_scheduled: { icon: "video", tone: "sky" },
+  google_meet_scheduled: { icon: "video", tone: "sky" }, zoom_meeting_scheduled: { icon: "video", tone: "sky" }, physical_meeting_invite_sent: { icon: "pin", tone: "peach" },
   proposal_sent: { icon: "mail", tone: "mint" }, proposal_uploaded: { icon: "file", tone: "slate" }, transcript_attached: { icon: "note", tone: "slate" },
   contact_added: { icon: "plus", tone: "lav" }, contact_promoted: { icon: "user", tone: "mint" }, contact_updated: { icon: "edit", tone: "slate" },
   nature_of_business_added: { icon: "edit", tone: "slate" }, product_added: { icon: "layers", tone: "lav" }, product_updated: { icon: "layers", tone: "slate" },
 };
 const actMeta = (type: string) => ACT_META[type] ?? { icon: "info", tone: "slate" as Tone };
-const actLabel = (type: string) => ({ call: "Logged call", note: "Note added", email: "Email sent", whatsapp_message: "WhatsApp message", lead_created: "Lead created", fresh_form_received: "New inbound lead", lead_released: "Released to pool", assigned: "Assigned", details_updated: "Details updated", stage_updated: "Stage updated", resolution_updated: "Resolution updated", follow_up_scheduled: "Follow-up scheduled", follow_up_rescheduled: "Follow-up rescheduled", google_meet_scheduled: "Google Meet scheduled", zoom_meeting_scheduled: "Zoom meeting scheduled", proposal_sent: "Proposal sent", proposal_uploaded: "Proposal uploaded", transcript_attached: "Transcript attached", contact_added: "Contact added", contact_promoted: "Contact promoted", contact_updated: "Contact updated", nature_of_business_added: "Business details added", product_added: "Product added", product_updated: "Product updated" } as Record<string, string>)[type] ?? cap(type.replace(/_/g, " "));
+const actLabel = (type: string) => ({ call: "Logged call", note: "Note added", email: "Email sent", whatsapp_message: "WhatsApp message", lead_created: "Lead created", fresh_form_received: "New inbound lead", lead_released: "Released to pool", assigned: "Assigned", details_updated: "Details updated", stage_updated: "Stage updated", resolution_updated: "Resolution updated", follow_up_scheduled: "Follow-up scheduled", follow_up_rescheduled: "Follow-up rescheduled", google_meet_scheduled: "Google Meet scheduled", zoom_meeting_scheduled: "Zoom meeting scheduled", physical_meeting_invite_sent: "Physical meeting invite sent", proposal_sent: "Proposal sent", proposal_uploaded: "Proposal uploaded", transcript_attached: "Transcript attached", contact_added: "Contact added", contact_promoted: "Contact promoted", contact_updated: "Contact updated", nature_of_business_added: "Business details added", product_added: "Product added", product_updated: "Product updated" } as Record<string, string>)[type] ?? cap(type.replace(/_/g, " "));
 
 /** Long call notes/AI summaries clamp to 50 words with a "Read more" toggle — raw Altus Contacts
  * transcripts dumped into an activity note can otherwise run to hundreds of words. */
@@ -349,6 +350,7 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
         <div className="lp-row"><Icon n="cal" s="s" /><span>Created {fdate(l.createdAt)}</span></div>
         {l.product === "AMBASSADOR" && <div className="lp-agreement"><div className="lp-section-title">Agreement</div><AgreementDocUpload leadId={l.leadId} assignmentId={l.id} documentUrl={l.agreementLink} canUpload={ctx.canEdit} onUploaded={() => ctx.refresh()} /></div>}
       </div>}
+      {v2 && ctx.canEdit && <div className="lead-profile-section" style={{ textAlign: "left" }}><PhysicalInviteButton leadId={l.leadId} assignmentId={l.id} /></div>}
       {/* New lead screen shows Decision Details inline on the Overview tab instead — never in this sidebar,
           on any tab, so the same fields are never mounted twice at once (duplicate refs would break voice
           dictation / revert-on-cancel for whichever copy loses the race) and the sidebar stays a compact
@@ -378,6 +380,7 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
             {ctx.canEdit && <div style={{ marginTop: 6 }}><AddMoreProducts leadId={l.leadId} assignmentId={l.id} already={others.map((o) => o.product)} onAdded={() => ctx.refresh()} /></div>}</div>
           {channelPartnerColumn && <div className="fld"><label>{channelPartnerColumn.label}</label>{cp ? <ChannelPartnerSelect leadId={l.leadId} assignmentId={l.id} names={cp.names} options={[]} selectedIds={cp.ids} onSaved={(ids) => setCp({ ids, names: ids.map((id) => personName(ws, id)).join(", ") })} /> : <span style={{ color: "var(--faint)" }}>Loading…</span>}</div>}
           {l.product === "AMBASSADOR" && <div className="fld"><label>Agreement</label><AgreementDocUpload leadId={l.leadId} assignmentId={l.id} documentUrl={l.agreementLink} canUpload={ctx.canEdit} onUploaded={() => ctx.refresh()} /></div>}
+          {ctx.canEdit && <div className="fld"><label>Physical Invite</label><PhysicalInviteButton leadId={l.leadId} assignmentId={l.id} /></div>}
           </div>}
       </div>}
       {tab === "products" && <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>{productList === null ? <div className="empty">Loading products…</div> : productList.map((o) => { const pd = ws.products.find((p) => p.id === o.productId); return <div key={o.id} className="panel"><div className="panel-h"><Pill tone="slate">{displayProductCode(o.code)}</Pill><span style={{ color: "var(--muted)", fontWeight: 400 }}>{o.name}</span><span style={{ flex: 1 }} />{o.resolution && <Pill tone="slate">{o.resolution}</Pill>}<span style={{ color: "var(--muted)", fontWeight: 400 }}>{personName(ws, o.owner)}</span>{o.canRemove && <button className="btn sm" disabled={!!removing} onClick={async () => { if (!window.confirm(`Remove ${displayProductCode(o.code)}? Its history will be preserved.`)) return; setRemoving(o.id); const result = await v2RemoveProduct(l.leadId, o.id); setRemoving(null); toast(result.message); if (result.ok) { if (o.id === l.id) onClose(); else setProductNonce((n) => n + 1); await ctx.refresh(); } }}>Remove</button>}</div>

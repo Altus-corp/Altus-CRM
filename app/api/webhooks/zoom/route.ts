@@ -2,6 +2,8 @@ import "server-only";
 import crypto from "crypto";
 import { createAdminClient } from "@/app/lib/supabase/admin";
 import { downloadZoomTranscript } from "@/app/lib/zoom";
+import { sendMeetingThankYouEmail } from "@/app/lib/email";
+import { notifyMeetingRecordingUploaded } from "@/app/lib/lead-notifications";
 
 type ZoomWebhookPayload = {
   event?: string;
@@ -54,6 +56,31 @@ export async function POST(request: Request) {
           metadata: { attachments: [{ url: recordingUrl, name: "Watch recording" }] },
           created_by: meeting.host_user_id,
         });
+        const { data: client } = await admin
+          .from("leads")
+          .select("first_name, last_name, email")
+          .eq("id", meeting.lead_id)
+          .maybeSingle();
+        const clientName = [client?.first_name, client?.last_name].filter(Boolean).join(" ") || "there";
+        if (client?.email) {
+          try {
+            await sendMeetingThankYouEmail({ email: client.email, name: clientName });
+          } catch {
+            // Recording stays saved even if the thank-you email could not be sent; not retried.
+          }
+        }
+        if (meeting.host_user_id) {
+          try {
+            await notifyMeetingRecordingUploaded({
+              userId: meeting.host_user_id,
+              leadName: clientName,
+              leadId: meeting.lead_id,
+              source: "zoom",
+            });
+          } catch {
+            // Non-fatal: the recording itself is already saved above.
+          }
+        }
       }
     }
   }

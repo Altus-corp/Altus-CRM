@@ -74,7 +74,12 @@ export function CardSlot({ label, dataUrl, onPick }: { label: string; dataUrl: s
     <div style={{ display: "flex", gap: 6 }}>
       <label className="btn ghost sm" style={{ flex: 1, cursor: "pointer", justifyContent: "center" }}>
         <Icon n="upload" s="s" /> Upload
-        <input type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) fileToDataUrl(file).then(onPick); }} />
+        {/* `capture` is a mobile-only hint (desktop browsers ignore it): it opens the phone's native camera
+            app directly instead of the gallery picker. That makes this button a reliable fallback for the
+            live in-browser Camera button below — the native camera app works even where getUserMedia is
+            blocked (very old iOS home-screen PWA builds, locked-down work phones, camera permission denied
+            for this site specifically but not for the OS camera app). */}
+        <input type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) fileToDataUrl(file).then(onPick); }} />
       </label>
       <button type="button" className="btn ghost sm" style={{ flex: 1, justifyContent: "center" }} onClick={() => setCameraOpen(true)}><Icon n="camera" s="s" /> Camera</button>
     </div>

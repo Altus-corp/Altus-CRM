@@ -88,7 +88,14 @@ export async function POST(request: Request) {
   const images = [body?.front?.dataUrl, body?.back?.dataUrl].filter((v): v is string => !!v);
   if (!images.length) return Response.json({ ok: false, message: "Upload at least one side of the card." });
 
-  const worker = await createWorker("eng");
+  // tesseract.js's defaults (cachePath "." and langPath = jsdelivr CDN) work locally because the dev
+  // server's cwd is writable, but Vercel's deployed functions have a read-only filesystem outside /tmp —
+  // the write-back after a CDN download throws there, which is why this worked locally and silently
+  // failed to scan once deployed. Point it at our own bundled trained-data file (served from /public, so
+  // it's always part of the deployment regardless of Next's file tracing) and a cache dir that's writable
+  // in every environment.
+  const langPath = `${new URL(request.url).origin}/tessdata`;
+  const worker = await createWorker("eng", 1, { langPath, gzip: false, cachePath: "/tmp" });
   let text: string;
   try {
     const texts: string[] = [];

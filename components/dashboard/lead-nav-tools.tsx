@@ -17,6 +17,8 @@ type Notification = {
 type AssignmentPopup = { ids: string[]; leadCount: number };
 const isAssignmentPopupNotification = (notification: Notification) =>
   ["lead_assigned", "fresh_form_lead", "pre_paid_lead", "qualified_inbound_lead"].includes(notification.notification_type ?? "");
+const isAlertPopupNotification = (notification: Notification) =>
+  ["meeting_recording_uploaded"].includes(notification.notification_type ?? "");
 type SearchResult = {
   assignmentId: string;
   leadId: string;
@@ -39,6 +41,7 @@ export function LeadNavTools({ isAdmin = false }: { isAdmin?: boolean }) {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [assignmentPopupsEnabled, setAssignmentPopupsEnabled] = useState(true);
   const [assignmentPopup, setAssignmentPopup] = useState<AssignmentPopup | null>(null);
+  const [alertPopup, setAlertPopup] = useState<Notification | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
 
@@ -67,6 +70,11 @@ export function LeadNavTools({ isAdmin = false }: { isAdmin?: boolean }) {
       leadCount: batch.reduce((total, notification) => total + Math.max(1, Number(notification.metadata?.count) || 1), 0),
     });
   }, [notifications, assignmentPopup, assignmentPopupsEnabled]);
+  useEffect(() => {
+    if (alertPopup) return;
+    const next = notifications.find(isAlertPopupNotification);
+    if (next) setAlertPopup(next);
+  }, [notifications, alertPopup]);
   useEffect(() => {
     if (searchOpen) window.setTimeout(() => inputRef.current?.focus(), 0);
   }, [searchOpen]);
@@ -132,6 +140,18 @@ export function LeadNavTools({ isAdmin = false }: { isAdmin?: boolean }) {
     });
     if (openLeadList)
       router.push("/dashboard/leads?view=focused");
+  };
+  const dismissAlertPopup = async (openHref: boolean) => {
+    const popup = alertPopup;
+    if (!popup) return;
+    setAlertPopup(null);
+    setNotifications((current) => current.filter((item) => item.id !== popup.id));
+    await fetch("/api/notifications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ notificationIds: [popup.id] }),
+    });
+    if (openHref && popup.href) router.push(popup.href);
   };
 
   return (
@@ -319,6 +339,44 @@ export function LeadNavTools({ isAdmin = false }: { isAdmin?: boolean }) {
                 className="rounded-lg bg-[#df0000] px-4 py-2 text-sm font-bold text-white"
               >
                 Accepted
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+      {alertPopup && (
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/40 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label={alertPopup.title}
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-red-600">
+              Recording uploaded
+            </p>
+            <h2 className="mt-2 text-xl font-extrabold text-slate-900">
+              {alertPopup.title}
+            </h2>
+            {alertPopup.body && (
+              <p className="mt-2 text-sm leading-6 text-slate-600">
+                {alertPopup.body}
+              </p>
+            )}
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => void dismissAlertPopup(false)}
+                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600"
+              >
+                Dismiss
+              </button>
+              <button
+                type="button"
+                onClick={() => void dismissAlertPopup(true)}
+                className="rounded-lg bg-[#df0000] px-4 py-2 text-sm font-bold text-white"
+              >
+                View lead
               </button>
             </div>
           </section>

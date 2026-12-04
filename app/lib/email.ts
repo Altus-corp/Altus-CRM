@@ -51,7 +51,7 @@ export async function sendAccountCredentials({
     secure: smtp.port === 465,
     auth: { user: smtp.user, pass: smtp.pass },
   });
-  const appUrl = process.env.APP_URL ?? "http://192.168.0.111:3000";
+  const appUrl = getAppUrl();
 
   await transporter.sendMail({
     from: smtp.from,
@@ -114,5 +114,172 @@ export async function sendLeadMeetingInvitation({ email, name, topic, agenda, st
     to: email,
     subject: `Zoom meeting: ${topic}`,
     text: `Hello ${name},\n\nYou are invited to a Zoom meeting.\n\nTitle: ${topic}\nDescription: ${agenda || "—"}\nTime: ${startTime}\nDuration: ${duration} minutes\n\nJoin Zoom Meeting: ${joinUrl}\n`,
+  });
+}
+
+function getAppUrl() {
+  // A couple of environments have had APP_URL saved with a duplicated
+  // "APP_URL=" prefix inside the value itself; strip it defensively so a
+  // bad .env value doesn't silently break every link/image in these emails.
+  const raw = (process.env.APP_URL ?? "").trim().replace(/^APP_URL=/i, "").trim();
+  return (raw || "https://crm.altuscorp.in").replace(/\/$/, "");
+}
+
+/** Shared brand wrapper for client-facing HTML emails — keep this the only place that sets Altus's email look. */
+function altusEmailLayout({ preheader, bodyHtml }: { preheader: string; bodyHtml: string }) {
+  return `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Altus Corp</title>
+  </head>
+  <body style="margin:0;padding:0;background:#f4f4f6;font-family:Segoe UI,Helvetica,Arial,sans-serif;">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${preheader}</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f6;padding:32px 0;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:10px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,0.06);">
+            <tr>
+              <td style="background:#C8102E;padding:22px 32px;">
+                <span style="color:#ffffff;font-size:18px;font-weight:700;letter-spacing:.3px;">Altus Corp</span>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:32px;color:#1f2430;font-size:15px;line-height:1.6;">
+                ${bodyHtml}
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:18px 32px;background:#fafafa;border-top:1px solid #eee;color:#8a8f98;font-size:12px;">
+                This is an automated message from Altus Corp. Please do not reply directly to this email.
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+}
+
+export async function sendLeadGoogleMeetInvitation({
+  email,
+  name,
+  topic,
+  description,
+  startTime,
+  duration,
+  meetUrl,
+}: {
+  email: string | string[];
+  name: string;
+  topic: string;
+  description: string;
+  startTime: string;
+  duration: number;
+  meetUrl: string;
+}) {
+  const smtp = getSmtpConfig();
+  const transporter = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.port === 465, auth: { user: smtp.user, pass: smtp.pass } });
+  const html = altusEmailLayout({
+    preheader: `You're invited to a Google Meet with Altus Corp: ${topic}`,
+    bodyHtml: `
+      <p style="margin:0 0 16px;">Dear ${name},</p>
+      <p style="margin:0 0 16px;">Thank you for your time. We're pleased to confirm the following meeting with the Altus Corp team.</p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fafafa;border:1px solid #eee;border-radius:8px;margin:0 0 20px;">
+        <tr><td style="padding:14px 18px;font-size:14px;color:#555;width:110px;">Meeting</td><td style="padding:14px 18px;font-size:14px;color:#1f2430;font-weight:600;">${topic}</td></tr>
+        <tr><td style="padding:0 18px 14px;font-size:14px;color:#555;">Date &amp; Time</td><td style="padding:0 18px 14px;font-size:14px;color:#1f2430;">${startTime} IST</td></tr>
+        <tr><td style="padding:0 18px 14px;font-size:14px;color:#555;">Duration</td><td style="padding:0 18px 14px;font-size:14px;color:#1f2430;">${duration} minutes</td></tr>
+        ${description ? `<tr><td style="padding:0 18px 14px;font-size:14px;color:#555;">Agenda</td><td style="padding:0 18px 14px;font-size:14px;color:#1f2430;">${description}</td></tr>` : ""}
+      </table>
+      <div style="text-align:center;margin:0 0 24px;">
+        <a href="${meetUrl}" style="display:inline-block;background:#C8102E;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 28px;border-radius:6px;">Join Google Meet</a>
+      </div>
+      <p style="margin:0 0 8px;font-size:13px;color:#777;">Or copy this link into your browser:<br /><a href="${meetUrl}" style="color:#C8102E;">${meetUrl}</a></p>
+      <p style="margin:24px 0 0;">We look forward to speaking with you.</p>
+      <p style="margin:16px 0 0;">Warm regards,<br /><strong>Team Altus Corp</strong></p>
+    `,
+  });
+  await transporter.sendMail({
+    from: smtp.from,
+    to: email,
+    subject: `Meeting Confirmation: ${topic} — Altus Corp`,
+    text: `Dear ${name},\n\nThank you for your time. We're pleased to confirm the following meeting with the Altus Corp team.\n\nMeeting: ${topic}\nDate & Time: ${startTime} IST\nDuration: ${duration} minutes\n${description ? `Agenda: ${description}\n` : ""}\nJoin Google Meet: ${meetUrl}\n\nWe look forward to speaking with you.\n\nWarm regards,\nTeam Altus Corp\n`,
+    html,
+  });
+}
+
+export async function sendPhysicalMeetingInviteEmail({
+  email,
+  name,
+  addressLine1,
+  addressLine2,
+  addressLine3,
+  pinCode,
+  mapUrl,
+  parkingAvailable,
+  parkingContactName,
+  parkingContactNumber,
+}: {
+  email: string;
+  name: string;
+  addressLine1: string;
+  addressLine2: string | null;
+  addressLine3: string | null;
+  pinCode: string;
+  mapUrl: string | null;
+  parkingAvailable: boolean;
+  parkingContactName: string | null;
+  parkingContactNumber: string | null;
+}) {
+  const smtp = getSmtpConfig();
+  const transporter = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.port === 465, auth: { user: smtp.user, pass: smtp.pass } });
+  const addressLines = [addressLine1, addressLine2, addressLine3].filter(Boolean).join(", ");
+  const parkingText = parkingAvailable
+    ? `Parking is available on-site. Please ask for ${parkingContactName || "our team"}${parkingContactNumber ? ` (${parkingContactNumber})` : ""}.`
+    : null;
+  const html = altusEmailLayout({
+    preheader: `You're invited to meet us in person — Altus Corp`,
+    bodyHtml: `
+      <p style="margin:0 0 16px;">Dear ${name},</p>
+      <p style="margin:0 0 16px;">We would be delighted to welcome you in person. Please find the venue details below.</p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fafafa;border:1px solid #eee;border-radius:8px;margin:0 0 20px;">
+        <tr><td style="padding:14px 18px;font-size:14px;color:#555;width:110px;">Address</td><td style="padding:14px 18px;font-size:14px;color:#1f2430;font-weight:600;">${addressLines}</td></tr>
+        <tr><td style="padding:0 18px 14px;font-size:14px;color:#555;">Pin Code</td><td style="padding:0 18px 14px;font-size:14px;color:#1f2430;">${pinCode}</td></tr>
+        ${parkingText ? `<tr><td style="padding:0 18px 14px;font-size:14px;color:#555;">Parking</td><td style="padding:0 18px 14px;font-size:14px;color:#1f2430;">${parkingText}</td></tr>` : ""}
+      </table>
+      ${mapUrl ? `<div style="text-align:center;margin:0 0 24px;"><a href="${mapUrl}" style="display:inline-block;background:#C8102E;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 28px;border-radius:6px;">Get Directions</a></div>` : ""}
+      <p style="margin:24px 0 0;">We look forward to welcoming you.</p>
+      <p style="margin:16px 0 0;">Warm regards,<br /><strong>Team Altus Corp</strong></p>
+    `,
+  });
+  await transporter.sendMail({
+    from: smtp.from,
+    to: email,
+    subject: "You're Invited — Meeting Venue Details — Altus Corp",
+    text: `Dear ${name},\n\nWe would be delighted to welcome you in person. Please find the venue details below.\n\nAddress: ${addressLines}\nPin Code: ${pinCode}\n${parkingText ? `Parking: ${parkingText}\n` : ""}${mapUrl ? `Directions: ${mapUrl}\n` : ""}\nWe look forward to welcoming you.\n\nWarm regards,\nTeam Altus Corp\n`,
+    html,
+  });
+}
+
+export async function sendMeetingThankYouEmail({ email, name }: { email: string; name: string }) {
+  const smtp = getSmtpConfig();
+  const transporter = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.port === 465, auth: { user: smtp.user, pass: smtp.pass } });
+  const html = altusEmailLayout({
+    preheader: "Thank you for your time today — Altus Corp",
+    bodyHtml: `
+      <p style="margin:0 0 16px;">Dear ${name},</p>
+      <p style="margin:0 0 16px;">Thank you for coming over today, it means a lot that you gave your time to us.</p>
+      <p style="margin:0 0 16px;">We look forward to building a long term association with you.</p>
+      <p style="margin:24px 0 0;">Warm regards,<br /><strong>Team Altus Corp</strong></p>
+    `,
+  });
+  await transporter.sendMail({
+    from: smtp.from,
+    to: email,
+    subject: "Thank You for Your Time Today — Altus Corp",
+    text: `Dear ${name},\n\nThank you for coming over today, it means a lot that you gave your time to us.\n\nWe look forward to building a long term association with you.\n\nWarm regards,\nTeam Altus Corp\n`,
+    html,
   });
 }

@@ -179,3 +179,33 @@ export async function notifyLeadMovedToAmbassador({
   if (error && error.code !== "42P01" && error.code !== "PGRST205")
     throw new Error(error.message);
 }
+
+export async function notifyMeetingRecordingUploaded({
+  userId,
+  leadName,
+  leadId,
+  source,
+}: {
+  userId: string;
+  leadName: string;
+  leadId: string;
+  source: "zoom" | "google_meet";
+}) {
+  if (!userId) return;
+  const platform = source === "zoom" ? "Zoom" : "Google Meet";
+  const { error } = await createAdminClient()
+    .from("crm_notifications")
+    .insert({
+      user_id: userId,
+      notification_type: "meeting_recording_uploaded",
+      title: "Recording uploaded successfully",
+      body: `${leadName || "The client"}'s ${platform} meeting recording has been uploaded successfully.`,
+      href: "/dashboard/leads?view=focused",
+      metadata: { lead_id: leadId, lead_name: leadName, source },
+    });
+
+  // The recording stays saved even before the notifications migration has
+  // been deployed in a new environment.
+  if (error && error.code !== "42P01" && error.code !== "PGRST205")
+    throw new Error(error.message);
+}
