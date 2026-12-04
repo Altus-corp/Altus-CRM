@@ -115,6 +115,18 @@ async function ocrSpaceText(apiKey: string, dataUrl: string): Promise<string> {
   return j.ParsedResults?.[0]?.ParsedText ?? "";
 }
 
+// Neither tesseract.js's worker setup nor its recognize() call accept an abort signal, so a stuck step
+// (e.g. the self-fetch of our own /tessdata file hanging on a cold/misconfigured deployment) would otherwise
+// leave the request pending until Vercel's platform-level limit kills the function outright — which drops the
+// connection with no response at all, so the browser just shows "Reading…" forever with no way to tell why.
+// Racing each step against this gives the client an actual error message instead, naming which step stalled.
+function withTimeout<T>(promise: Promise<T>, ms: number, step: string): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`Scanning timed out while ${step}. Try again, or use a clearer photo.`)), ms)),
+  ]);
+}
+
 export async function POST(request: Request) {
   await requireUser();
 
@@ -129,13 +141,18 @@ export async function POST(request: Request) {
   // it's always part of the deployment regardless of Next's file tracing) and a cache dir that's writable
   // in every environment.
   const langPath = `${new URL(request.url).origin}/tessdata`;
-  const worker = await createWorker("eng", 1, { langPath, gzip: false, cachePath: "/tmp" });
+  let worker: Awaited<ReturnType<typeof createWorker>>;
+  try {
+    worker = await withTimeout(createWorker("eng", 1, { langPath, gzip: false, cachePath: "/tmp" }), 20_000, "setting up the OCR engine");
+  } catch (err) {
+    return Response.json({ ok: false, message: err instanceof Error ? err.message : "Could not start the card scanner." });
+  }
   let text: string;
   try {
     const texts: string[] = [];
     let confidenceSum = 0;
     for (const img of images) {
-      const { data } = await worker.recognize(img);
+      const { data } = await withTimeout(worker.recognize(img), 20_000, "reading the card image");
       texts.push(data.text);
       confidenceSum += data.confidence ?? 0;
     }
@@ -155,6 +172,8 @@ export async function POST(request: Request) {
         }
       }
     }
+  } catch (err) {
+    return Response.json({ ok: false, message: err instanceof Error ? err.message : "Could not read the card." });
   } finally {
     await worker.terminate();
   }
