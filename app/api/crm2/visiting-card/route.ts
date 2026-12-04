@@ -19,12 +19,25 @@ type Body = { front?: CardImage; back?: CardImage };
 export type ScannedFields = { firstName: string; lastName: string; email: string; phone: string; company: string };
 type OcrSpaceResult = { ParsedResults?: { ParsedText?: string }[]; IsErroredOnProcessing?: boolean; ErrorMessage?: string | string[] };
 
-const EMAIL_RE = /[a-zA-Z0-9.+_-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+const EMAIL_RE = /[a-zA-Z0-9.+_-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 const PHONE_RE = /(\+?\d[\d\s().-]{7,}\d)/g;
+// A line explicitly labelled as the card holder's own number ("M:", "Mobile:", "Cell:") — checked against
+// the *line* a phone match came from, not the match text itself, since the label always sits before the
+// digits. This matters because an untagged office line with an STD code ("022-4970 1789", 11 digits) is
+// often numerically longer than the holder's own mobile ("75066 87314", 10 digits), so the old "longest
+// digit run wins" fallback picked the office line over the holder's own number on several real cards.
+const MOBILE_LABEL_RE = /\b(mobile|cell|m)\s*[:.]/i;
+// A line starting with a landline-style label — deprioritised the same way mobile lines are prioritised.
+const LANDLINE_LABEL_RE = /\b(tel|phone|office|landline|fax)\s*[:.]/i;
+// Mailbox-style addresses (info@, sales@, enquiry@...) are a company's generic inbox, not the card holder's
+// own — several cards print both; when a non-generic email is also present, prefer that one.
+const GENERIC_EMAIL_RE = /^(info|sales|enquiry|enquiries|support|contact|admin|hello|office|help|care|mail)@/i;
 // Strong legal-entity suffixes only — generic words like "technology"/"solutions"/"services" are left out
 // because they show up just as often in a tagline ("Your Technology Partner") as in an actual company name,
-// and a false match there would steal the company slot from the real header line.
-const COMPANY_SUFFIX_RE = /\b(pvt\.?|private|ltd\.?|limited|llp|plc|llc|inc\.?|incorporated|corp\.?|corporation|enterprises?|industr(y|ies)|group|holdings?|associates?|consultants?)\b/i;
+// and a false match there would steal the company slot from the real header line. Professional-services
+// firms (CAs, advocates, architects) print their practice type instead of a Pvt/Ltd suffix, so those are
+// treated the same way.
+const COMPANY_SUFFIX_RE = /\b(pvt\.?|private|ltd\.?|limited|llp|plc|llc|inc\.?|incorporated|corp\.?|corporation|enterprises?|industr(y|ies)|group|holdings?|associates?|consultants?|chartered accountants?|advocates?|solicitors?|architects?)\b/i;
 const URLISH_RE = /^https?:\/\/|^www\.|^[a-z0-9.-]+\.(com|in|co|net|org|io)\b/i;
 // Marketing/tagline lines ("Your Technology Partner", "Trusted since 1998") — never a name or company value,
 // just noise that happens to be short and letters-only enough to otherwise look like a candidate for either.
@@ -38,13 +51,24 @@ const NAME_SHAPE_RE = /^[A-Z][a-zA-Z'.-]*(?:\s+[A-Z][a-zA-Z'.-]*){1,2}$/;
 
 function parseFields(text: string): ScannedFields {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).filter((l) => !TAGLINE_RE.test(l));
-  const email = text.match(EMAIL_RE)?.[0] ?? "";
-  const phoneMatches = [...text.matchAll(PHONE_RE)].map((m) => m[0]);
-  // A mobile number printed with its country code ("+91 86575 30763") is far more likely to be the card
-  // holder's own number than a plain digit run, which on a lot of cards is an office line with extensions
-  // ("T: 2870 3030 / 4040 / 6060") — prefer a "+"-prefixed match, otherwise the longest digit run found.
-  const phoneMatch = phoneMatches.find((p) => p.trim().startsWith("+")) ?? [...phoneMatches].sort((a, b) => b.replace(/\D/g, "").length - a.replace(/\D/g, "").length)[0] ?? "";
+
+  // Prefer a personal-looking email over a generic company mailbox when a card prints both.
+  const emailMatches = [...new Set([...text.matchAll(EMAIL_RE)].map((m) => m[0]))];
+  const email = emailMatches.find((e) => !GENERIC_EMAIL_RE.test(e)) ?? emailMatches[0] ?? "";
+
+  // A phone match is judged by the line it came from: a line labelled Mobile/Cell/"M:" wins outright, a
+  // "+"-prefixed number (almost always the holder's personal line) wins next, and only once neither is
+  // present does it fall back to the longest digit run — which otherwise tends to pick an office landline
+  // (longer due to its STD code) over the holder's own mobile.
+  const phoneCandidates = lines.flatMap((line) => [...line.matchAll(PHONE_RE)].map((m) => ({ match: m[0], line })));
+  const phoneMatch =
+    phoneCandidates.find((c) => MOBILE_LABEL_RE.test(c.line))?.match ??
+    phoneCandidates.find((c) => c.match.trim().startsWith("+"))?.match ??
+    phoneCandidates.filter((c) => !LANDLINE_LABEL_RE.test(c.line)).sort((a, b) => b.match.replace(/\D/g, "").length - a.match.replace(/\D/g, "").length)[0]?.match ??
+    phoneCandidates.sort((a, b) => b.match.replace(/\D/g, "").length - a.match.replace(/\D/g, "").length)[0]?.match ??
+    "";
   const phone = phoneMatch.replace(/[^\d+]/g, "");
+  const phoneMatches = phoneCandidates.map((c) => c.match);
 
   // Lines that are "used up" by the email/phone matches (or look like a URL/address) are taken out of the
   // running for name/company, since a card's contact-detail line is rarely also its name or company line.
