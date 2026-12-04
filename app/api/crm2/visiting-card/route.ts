@@ -49,8 +49,15 @@ const NOT_NAME_RE = /\b(manager|director|officer|founder|owner|proprietor|ceo|co
 // company lockup) and not a single word (that's usually an acronym like "OSG").
 const NAME_SHAPE_RE = /^[A-Z][a-zA-Z'.-]*(?:\s+[A-Z][a-zA-Z'.-]*){1,2}$/;
 
+// Many card layouts put a vertical divider bar before each contact line ("| Sujit Bathe", "| Phone: ...") to
+// separate two columns — tesseract reads that divider as a literal leading "|" (or similar stray mark), which
+// then fails the name-shape regex below since it requires the line to *start* with a capital letter. Only
+// unambiguous divider glyphs are stripped — not single letters like "I"/"l", which are legitimate line starts
+// ("IT Infrastructure") and would otherwise get mangled.
+const LEADING_DIVIDER_RE = /^[|¦!¡┃║;:,.]+\s*/;
+
 function parseFields(text: string): ScannedFields {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).filter((l) => !TAGLINE_RE.test(l));
+  const lines = text.split(/\r?\n/).map((l) => l.trim().replace(LEADING_DIVIDER_RE, "").trim()).filter(Boolean).filter((l) => !TAGLINE_RE.test(l));
 
   // Prefer a personal-looking email over a generic company mailbox when a card prints both.
   const emailMatches = [...new Set([...text.matchAll(EMAIL_RE)].map((m) => m[0]))];
