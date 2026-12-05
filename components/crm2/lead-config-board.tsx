@@ -45,7 +45,7 @@ export function AdminProductsPage() {
   useEffect(() => { let live = true; v2LeadProducts().then((d) => live && setData(d)); return () => { live = false; }; }, [gen]);
   if (!data) return <Loading />;
   if (!data.ready) return <Err text="Lead configuration is not available. Run the lead-engine database migration first." />;
-  return <div style={{ display: "flex", flexDirection: "column", gap: 14 }}><Refresh onClick={() => setGen((g) => g + 1)} /><LeadConfiguration products={data.products} stages={data.stages} resolutions={data.resolutions} /></div>;
+  return <div style={{ display: "flex", flexDirection: "column", gap: 14 }}><Refresh onClick={() => setGen((g) => g + 1)} /><LeadConfiguration products={data.products} stages={data.stages} resolutions={data.resolutions} onChange={() => setGen((g) => g + 1)} /></div>;
 }
 
 export function AdminDropdownsPage() {

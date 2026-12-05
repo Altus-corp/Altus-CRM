@@ -30,10 +30,12 @@ export function LeadConfiguration({
   products,
   stages,
   resolutions,
+  onChange,
 }: {
   products: Product[];
   stages: Stage[];
   resolutions: ProductResolution[];
+  onChange?: () => void;
 }) {
   const [selectedProductId, setSelectedProductId] = useState(
     products[0]?.id ?? "",
@@ -79,6 +81,7 @@ export function LeadConfiguration({
             onCreated={(product) => {
               setSelectedProductId(product.id);
               setShowCreateProduct(false);
+              onChange?.();
             }}
           />
         )}
@@ -188,7 +191,12 @@ export function LeadConfiguration({
                     <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
                   </svg>
                 </button>
-                <form action={deleteLeadStage}>
+                <form
+                  action={async (formData) => {
+                    await deleteLeadStage(formData);
+                    onChange?.();
+                  }}
+                >
                   <input type="hidden" name="stageId" value={stage.id} />
                   <button
                     title="Delete stage"
@@ -201,7 +209,10 @@ export function LeadConfiguration({
             ))}
           </div>
           <form
-            action={createLeadStage}
+            action={async (formData) => {
+              await createLeadStage(formData);
+              onChange?.();
+            }}
             className="mt-4 flex gap-2 border-t border-slate-100 pt-3"
           >
             <input type="hidden" name="productId" value={selectedProduct.id} />
@@ -238,7 +249,13 @@ export function LeadConfiguration({
           </div>
           <div className="mt-3 flex min-h-[132px] content-start flex-wrap gap-1.5">
             {productResolutions.map((resolution) => (
-              <form key={resolution.id} action={deleteLeadProductResolution}>
+              <form
+                key={resolution.id}
+                action={async (formData) => {
+                  await deleteLeadProductResolution(formData);
+                  onChange?.();
+                }}
+              >
                 <input
                   type="hidden"
                   name="productResolutionId"
@@ -255,7 +272,10 @@ export function LeadConfiguration({
             ))}
           </div>
           <form
-            action={createLeadResolution}
+            action={async (formData) => {
+              await createLeadResolution(formData);
+              onChange?.();
+            }}
             className="mt-4 flex gap-2 border-t border-slate-100 pt-3"
           >
             <input type="hidden" name="productId" value={selectedProduct.id} />
@@ -283,6 +303,7 @@ export function LeadConfiguration({
             action={async (formData) => {
               await updateLeadStage(formData);
               setEditingStage(null);
+              onChange?.();
             }}
             className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl"
           >
@@ -344,6 +365,7 @@ export function LeadConfiguration({
           onCreated={(product) => {
             setSelectedProductId(product.id);
             setShowCreateProduct(false);
+            onChange?.();
           }}
         />
       )}
@@ -351,6 +373,7 @@ export function LeadConfiguration({
         <DeleteProductModal
           product={selectedProduct}
           onClose={() => setShowDeleteProduct(false)}
+          onDeleted={() => onChange?.()}
         />
       )}
     </section>
@@ -360,9 +383,11 @@ export function LeadConfiguration({
 function DeleteProductModal({
   product,
   onClose,
+  onDeleted,
 }: {
   product: Product;
   onClose: () => void;
+  onDeleted: () => void;
 }) {
   const router = useRouter();
   const [usage, setUsage] = useState<{
@@ -393,6 +418,7 @@ function DeleteProductModal({
         formData.set("productId", product.id);
         await deleteLeadProduct(formData);
         router.refresh();
+        onDeleted();
         onClose();
       } catch (error) {
         setMessage(
