@@ -2556,8 +2556,8 @@ export async function manuallyAssignLeads(formData: FormData) {
   if (!isAdmin) {
     teamMemberIds = new Set(await getSalesManagerTeamMemberIds(userId));
     if (!teamMemberIds.size) throw new Error("You do not have a configured sales team.");
-    if (!teamMemberIds.has(assigneeId)) {
-      throw new Error("You can assign leads only to a member of your sales team.");
+    if (assigneeId !== userId && !teamMemberIds.has(assigneeId)) {
+      throw new Error("You can assign leads only to yourself or a member of your sales team.");
     }
   }
   const [
@@ -2596,10 +2596,18 @@ export async function manuallyAssignLeads(formData: FormData) {
     );
   if (!isAdmin && assignments.some((assignment) => assignment.is_ambassador))
     throw new Error("Only an admin can reassign an Ambassador.");
-  // A manager may hand out work that's currently unassigned (the Unassigned Leads pool), not just
-  // reassign what's already theirs — team membership of the destination user is still checked above.
-  if (!isAdmin && assignments.some((assignment) => assignment.assigned_to !== userId && assignment.assigned_to !== null))
-    throw new Error("You can only assign product work that is currently assigned to you or unassigned.");
+  // A manager may move around any work that's currently theirs, unassigned, or already held by one of
+  // their own team members — i.e. anything inside their team — not work held by someone outside it.
+  if (
+    !isAdmin &&
+    assignments.some(
+      (assignment) =>
+        assignment.assigned_to !== userId &&
+        assignment.assigned_to !== null &&
+        !teamMemberIds.has(assignment.assigned_to),
+    )
+  )
+    throw new Error("You can only assign product work that is currently assigned to you, unassigned, or held by one of your team members.");
   const assignedAt = new Date().toISOString();
   const focusedOn = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",
