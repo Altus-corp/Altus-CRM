@@ -2587,17 +2587,17 @@ export async function manuallyAssignLeads(formData: FormData) {
   const { data: assignments, error: assignmentsError } = await supabase
     .from("lead_product_assignments")
     .select(
-      "id, lead_id, product_id, assigned_to, is_ambassador, product:lead_products(code), stage:lead_stages(name), lead:leads(first_name, last_name)",
+      "id, lead_id, product_id, assigned_to, is_ambassador, ambassador_user_id, product:lead_products(code), stage:lead_stages(name), lead:leads(first_name, last_name)",
     )
     .in("id", assignmentIds);
   if (assignmentsError || !assignments?.length || assignments.length !== assignmentIds.length)
     throw new Error(
       "The selected product assignments are no longer available.",
     );
-  if (!isAdmin && assignments.some((assignment) => assignment.is_ambassador))
-    throw new Error("Only an admin can reassign an Ambassador.");
   // A manager may move around any work that's currently theirs, unassigned, or already held by one of
-  // their own team members — i.e. anything inside their team — not work held by someone outside it.
+  // their own team members — i.e. anything inside their team — not work held by someone outside it. This
+  // now also covers an Ambassador's own record: a manager may hand that off within their team too, which
+  // cascades the Ambassador's referred leads to the new owner below.
   if (
     !isAdmin &&
     assignments.some(
@@ -2628,7 +2628,10 @@ export async function manuallyAssignLeads(formData: FormData) {
       assignments.map((assignment) => assignment.id),
     )
     .select("id");
-  if (!isAdmin) assignmentUpdate = assignmentUpdate.or(`assigned_to.eq.${userId},assigned_to.is.null`);
+  if (!isAdmin) {
+    const allowedOwnerIds = [userId, ...teamMemberIds];
+    assignmentUpdate = assignmentUpdate.or(`assigned_to.in.(${allowedOwnerIds.join(",")}),assigned_to.is.null`);
+  }
   const { data: updatedAssignments, error } = await assignmentUpdate;
   if (error || updatedAssignments?.length !== assignments.length)
     throw new Error(error?.message ?? "One or more leads changed before they could be assigned.");
@@ -2653,6 +2656,39 @@ export async function manuallyAssignLeads(formData: FormData) {
       })),
     );
   if (activityError) throw new Error(activityError.message);
+
+  // Reassigning an Ambassador's own record also moves their referred leads: any lead shared with that
+  // Ambassador (lead_channel_partners) whose active product work still follows the Ambassador's previous
+  // relationship manager moves to the new one too. A lead already manually diverted to someone else keeps
+  // that owner — its assigned_to no longer matches the old manager, so it's left alone by design.
+  const ambassadorAssignments = assignments.filter((assignment) => assignment.is_ambassador && assignment.ambassador_user_id);
+  for (const assignment of ambassadorAssignments) {
+    const ambassadorId = assignment.ambassador_user_id!;
+    const previousOwnerId = assignment.assigned_to;
+    const { data: sharedLeads, error: sharedLeadsError } = await supabase
+      .from("lead_channel_partners")
+      .select("lead_id")
+      .eq("ambassador_id", ambassadorId);
+    if (sharedLeadsError) throw new Error("The Ambassador was reassigned, but their referred leads could not be looked up.");
+    const sharedLeadIds = (sharedLeads ?? []).map((row) => row.lead_id);
+    if (sharedLeadIds.length && previousOwnerId) {
+      const { error: cascadeError } = await supabase
+        .from("lead_product_assignments")
+        .update({ assigned_to: assigneeId, assigned_at: assignedAt, focused_on: focusedOn, assignment_origin: "manual" })
+        .in("lead_id", sharedLeadIds)
+        .eq("assigned_to", previousOwnerId)
+        .eq("is_active", true);
+      if (cascadeError) throw new Error("The Ambassador was reassigned, but their referred leads could not be moved to the new owner.");
+    }
+    const { error: managerError } = await supabase
+      .from("ambassador_relationship_managers")
+      .upsert(
+        { ambassador_id: ambassadorId, crm_user_id: assigneeId, assigned_by: userId, updated_at: assignedAt },
+        { onConflict: "ambassador_id" },
+      );
+    if (managerError) throw new Error("The Ambassador was reassigned, but their saved relationship manager could not be updated.");
+  }
+
   await notifyLeadAssignment({
     userId: assigneeId,
     count: assignments.length,
