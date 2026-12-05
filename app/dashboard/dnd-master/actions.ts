@@ -5,7 +5,7 @@ import { requireAdmin } from "@/app/lib/auth";
 import { createAdminClient } from "@/app/lib/supabase/admin";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DND_RESOLUTIONS = ["DND", "Not Interested", "Lost", "I will get Back", "I Will Get Back", "Wrong Number", "Junk Lead", "Abandoned"];
+const DND_RESOLUTIONS = ["DND", "Not Interested", "Lost", "I wil get back", "I will get back", "I will get Back", "I will get Back/Don't folllow up", "I will get back/Don't follow up", "Wrong Number", "Junk Lead", "Escalated", "Already Done", "Abandoned"];
 
 export async function setDndArchiveStatus(formData: FormData): Promise<{ ok: boolean; message: string }> {
   const { userId } = await requireAdmin();

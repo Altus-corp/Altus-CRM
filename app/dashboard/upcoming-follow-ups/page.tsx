@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { requireUser } from "@/app/lib/auth";
 import { createClient } from "@/app/lib/supabase/server";
+import { getSalesManagerTeamMemberIds } from "@/app/lib/sales-manager-team";
 import type { FollowUpItem } from "@/app/lib/sales-dashboard";
 import { UpcomingFollowUps } from "./upcoming-follow-ups";
 
@@ -18,16 +19,26 @@ export default async function UpcomingFollowUpsPage() {
   await connection();
   const { userId, roles } = await requireUser();
 
-  if (!roles.includes("sales_executive")) {
+  const canUseFollowUps = roles.some((role) => ["admin", "sales_manager", "sales_executive", "consultant"].includes(role));
+  if (!canUseFollowUps) {
     redirect("/dashboard");
   }
+  const isAdmin = roles.includes("admin");
+  const isManager = roles.includes("sales_manager");
 
   const supabase = await createClient();
+  const ownerIds = isAdmin
+    ? null
+    : isManager
+      ? [userId, ...(await getSalesManagerTeamMemberIds(userId))]
+      : [userId];
+  let followUpsQuery = supabase.from("lead_product_assignments")
+    .select("id, lead_id, next_follow_up_at, product:lead_products(code), stage:lead_stages(name), resolution:lead_resolutions(name), lead:leads(first_name, last_name, phone, email, custom_data)")
+    .eq("is_active", true).eq("is_closed", false).not("next_follow_up_at", "is", null)
+    .order("next_follow_up_at", { ascending: true }).limit(2000);
+  if (ownerIds) followUpsQuery = followUpsQuery.in("assigned_to", ownerIds);
   const [{ data, error }, { data: columns }] = await Promise.all([
-    supabase.from("lead_product_assignments")
-      .select("id, lead_id, next_follow_up_at, product:lead_products(code), stage:lead_stages(name), resolution:lead_resolutions(name), lead:leads(first_name, last_name, phone, email, custom_data)")
-      .eq("assigned_to", userId).eq("is_active", true).eq("is_closed", false).not("next_follow_up_at", "is", null)
-      .order("next_follow_up_at", { ascending: true }).limit(2000),
+    followUpsQuery,
     supabase.from("lead_table_columns").select("field_key, label").eq("source", "custom"),
   ]);
 
@@ -54,5 +65,10 @@ export default async function UpcomingFollowUpsPage() {
     }];
   });
 
-  return <UpcomingFollowUps items={items} />;
+  const subtitle = isAdmin
+    ? "Every pending follow-up across the CRM, soonest first."
+    : isManager
+      ? "Every pending follow-up on your team's assigned leads, soonest first."
+      : "Every pending follow-up on your assigned leads, soonest first.";
+  return <UpcomingFollowUps items={items} subtitle={subtitle} />;
 }

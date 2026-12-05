@@ -276,6 +276,7 @@ function ResolutionCell({ lead, resolutions, onTransferred }: { lead: BoardLead;
   const router = useRouter();
   const [value, setValue] = useState(lead.resolutionId);
   const [followUpFor, setFollowUpFor] = useState<string | null>(null);
+  const [noteOnlyFor, setNoteOnlyFor] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
 
@@ -291,14 +292,17 @@ function ResolutionCell({ lead, resolutions, onTransferred }: { lead: BoardLead;
       const result = await updateLeadResolutionInline(formData);
       if (result?.transferredToPsOnboarding) onTransferred?.();
       setFollowUpFor(null);
+      setNoteOnlyFor(null);
       router.refresh();
     }
-    catch (saveError) { setError(saveError instanceof Error ? saveError.message : "Unable to save this lead."); setValue(lead.resolutionId); setFollowUpFor(null); }
+    catch (saveError) { setError(saveError instanceof Error ? saveError.message : "Unable to save this lead."); setValue(lead.resolutionId); setFollowUpFor(null); setNoteOnlyFor(null); }
   });
   const choose = (resolutionId: string) => {
     setValue(resolutionId);
-    if (/follow[\s-]?up|verbal\s*yes/i.test(resolutions.find((item) => item.id === resolutionId)?.name ?? "")) setFollowUpFor(resolutionId);
-    else save(resolutionId);
+    const name = (resolutions.find((item) => item.id === resolutionId)?.name ?? "").trim();
+    if (/^(meeting\s*)?cancelled$/i.test(name)) { setNoteOnlyFor(resolutionId); setFollowUpFor(null); return; }
+    if (/follow[\s-]?up|verbal\s*yes|^(meeting\s*)?scheduled$|^invite\s*again$|^tentative$|^next\s*month$/i.test(name)) { setFollowUpFor(resolutionId); setNoteOnlyFor(null); return; }
+    save(resolutionId);
   };
 
   return <div>
@@ -308,6 +312,7 @@ function ResolutionCell({ lead, resolutions, onTransferred }: { lead: BoardLead;
     </select>
     {error && <p className="mt-1 max-w-[180px] whitespace-normal text-[10px] font-bold text-red-600">{error}</p>}
     {followUpFor && <FollowUpDateModal loading={isPending} onCancel={() => { setFollowUpFor(null); setValue(lead.resolutionId); }} onConfirm={(dateTime, note) => save(followUpFor, dateTime, note)} />}
+    {noteOnlyFor && <FollowUpDateModal loading={isPending} noteOnly onCancel={() => { setNoteOnlyFor(null); setValue(lead.resolutionId); }} onConfirm={(dateTime, note) => save(noteOnlyFor, dateTime, note)} />}
   </div>;
 }
 

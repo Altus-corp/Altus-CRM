@@ -26,8 +26,11 @@ const PRODUCT_PHASES: Record<string, string[]> = {
 const one = <T,>(value: T | T[] | null): T | null => (Array.isArray(value) ? value[0] ?? null : value);
 
 const isDoNotCallResolution = (resolution: Named) => {
-  const name = one(resolution)?.name?.trim().toLowerCase().replace(/[,_-]+/g, " ").replace(/\s+/g, " ") ?? "";
-  return ["dnd", "not interested", "lost", "i will get back", "wrong number", "old graduate", "abandoned"].includes(name);
+  const name = one(resolution)?.name?.trim().toLowerCase().replace(/['’]/g, "").replace(/[,_/-]+/g, " ").replace(/\s+/g, " ").trim() ?? "";
+  // "i will get back" also covers its renamed/merged variants ("i will get back/don't follow up")
+  // and the "i wil get back" typo some products were configured with — same prefix match
+  // app/dashboard/leads/actions.ts's updateLeadResolutionInline uses.
+  return ["dnd", "not interested", "lost", "wrong number", "old graduate", "abandoned", "escalated", "already done"].includes(name) || /^i\s*wi?ll?\s*get\s*back\b/.test(name);
 };
 
 export default async function ProductPage({ params }: ProductPageProps) {

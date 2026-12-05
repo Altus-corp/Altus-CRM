@@ -260,12 +260,13 @@ function OptionModal({ title, options, onClose, onPick }: { title: string; optio
 }
 
 // Same rule app/dashboard/leads/actions.ts's updateLeadResolutionInline enforces server-side:
-// "Verbal Yes" and any resolution named "Follow up" (any spacing/case) require both a follow-up
-// date/time and a note — without this, the server rejects the save with nowhere for the user to
-// actually enter the date, which is the bug this screen is fixing.
+// "Verbal Yes", "Scheduled", "Meeting Scheduled", "Invite Again", "Tentative", "Next Month" and
+// any resolution named "Follow up" (any spacing/case) require both a follow-up date/time and a
+// note — without this, the server rejects the save with nowhere for the user to actually enter
+// the date, which is the bug this screen is fixing.
 function resolutionRequiresFollowUp(name: string) {
   const normalized = name.trim().toLowerCase();
-  return /follow\s*up/.test(normalized) || normalized === 'verbal yes';
+  return /follow\s*up/.test(normalized) || normalized === 'verbal yes' || normalized === 'scheduled' || normalized === 'meeting scheduled' || normalized === 'invite again' || normalized === 'tentative' || normalized === 'next month';
 }
 
 // Same idea as resolutionRequiresFollowUp above, for the "Fully Paid" resolution (renamed from "Converted")
@@ -273,6 +274,14 @@ function resolutionRequiresFollowUp(name: string) {
 // app/lib/crm2/config.ts on the web side).
 function resolutionRequiresConversionAmount(name: string) {
   return ['fully paid', 'partial paid'].includes(name.trim().toLowerCase());
+}
+
+// "Cancelled" / "Meeting Cancelled" clears the pending follow-up date and needs a note explaining
+// why — same validation app/dashboard/leads/actions.ts's updateLeadResolutionInline enforces
+// server-side, but unlike resolutionRequiresFollowUp above, no date is asked for here.
+function resolutionRequiresCancellationNote(name: string) {
+  const normalized = name.trim().toLowerCase();
+  return normalized === 'cancelled' || normalized === 'meeting cancelled';
 }
 
 function LogCallModal({ resolutions, busy, onClose, onSubmit }: { resolutions: { id: string; name: string }[]; busy: boolean; onClose: () => void; onSubmit: (resolutionId: string, note: string, followUpAt: string | null, conversionAmount: string | null) => void }) {
@@ -287,6 +296,7 @@ function LogCallModal({ resolutions, busy, onClose, onSubmit }: { resolutions: {
   const selectedResolution = resolutions.find((r) => r.id === resolutionId);
   const needsFollowUp = Boolean(selectedResolution && resolutionRequiresFollowUp(selectedResolution.name));
   const needsConversionAmount = Boolean(selectedResolution && resolutionRequiresConversionAmount(selectedResolution.name));
+  const needsCancellationNote = Boolean(selectedResolution && resolutionRequiresCancellationNote(selectedResolution.name));
   // Computed once per modal open rather than inline in render/JSX props, which the React Compiler
   // flags as an impure render (new Date()/Date.now() would otherwise re-evaluate every re-render).
   const now = useMemo(() => new Date(), []);
@@ -319,6 +329,7 @@ function LogCallModal({ resolutions, busy, onClose, onSubmit }: { resolutions: {
     if (!resolutionId) return;
     if (needsFollowUp && !followUpAt) return setValidationError('Choose a follow-up date and time.');
     if (needsFollowUp && !note.trim()) return setValidationError('Add a follow-up note.');
+    if (needsCancellationNote && !note.trim()) return setValidationError('Add a note explaining why this was cancelled.');
     const amountValue = Number(conversionAmount);
     if (needsConversionAmount && (!conversionAmount || Number.isNaN(amountValue) || amountValue <= 0)) return setValidationError('Enter the conversion amount.');
     setValidationError(null);
@@ -360,7 +371,7 @@ function LogCallModal({ resolutions, busy, onClose, onSubmit }: { resolutions: {
       <TextInput
         value={note}
         onChangeText={setNote}
-        placeholder={needsFollowUp ? 'Follow-up note *' : 'Note (optional)'}
+        placeholder={needsFollowUp ? 'Follow-up note *' : needsCancellationNote ? 'Why was this cancelled? *' : 'Note (optional)'}
         placeholderTextColor={theme.faint}
         style={[styles.modalInput, { color: theme.text, borderColor: theme.border }]}
       />

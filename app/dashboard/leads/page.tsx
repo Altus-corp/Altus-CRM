@@ -15,8 +15,11 @@ export const instant = false;
 
 const isDoNotCallResolution = (resolution: unknown) => {
   const value = Array.isArray(resolution) ? resolution[0] : resolution;
-  const name = value && typeof value === "object" && "name" in value && typeof value.name === "string" ? value.name.trim().toLowerCase().replace(/[,_-]+/g, " ").replace(/\s+/g, " ") : "";
-  return ["dnd", "not interested", "lost", "i will get back", "wrong number", "junk lead", "old graduate", "abandoned"].includes(name);
+  const name = value && typeof value === "object" && "name" in value && typeof value.name === "string" ? value.name.trim().toLowerCase().replace(/['’]/g, "").replace(/[,_/-]+/g, " ").replace(/\s+/g, " ").trim() : "";
+  // "i will get back" also covers its renamed/merged variants ("i will get back/don't follow up")
+  // and the "i wil get back" typo some products were configured with — same prefix match
+  // app/dashboard/leads/actions.ts's updateLeadResolutionInline uses.
+  return ["dnd", "not interested", "lost", "wrong number", "junk lead", "old graduate", "abandoned", "escalated", "already done"].includes(name) || /^i\s*wi?ll?\s*get\s*back\b/.test(name);
 };
 
 const isUncategorizedProduct = (product: unknown) => {

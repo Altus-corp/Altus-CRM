@@ -22,7 +22,13 @@ const filters = [
   { key: "lost", label: "Lost" },
   { key: "i will get back", label: "I Will Get Back" },
   { key: "wrong number", label: "Wrong Number" },
+  { key: "escalated", label: "Escalated" },
+  { key: "already done", label: "Already Done" },
 ];
+// Same prefix match app/dashboard/leads/actions.ts's updateLeadResolutionInline uses, so renamed/merged
+// "I will get Back/Don't follow up" and the "I wil get back" typo still land in the right filter tile.
+const isIWillGetBackStatus = (status: string) => /^i\s*wi?ll?\s*get\s*back\b/.test(status.toLowerCase());
+const matchesFilter = (status: string, key: string) => (key === "i will get back" ? isIWillGetBackStatus(status) : status.toLowerCase() === key);
 const dateFormat = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export default async function TeamDndMasterPage({ searchParams }: { searchParams: Promise<{ member?: string; type?: string }> }) {
@@ -46,7 +52,7 @@ export default async function TeamDndMasterPage({ searchParams }: { searchParams
 
   const [resolutionsResult, activitiesResult] = permittedMemberId
     ? await Promise.all([
-        admin.from("lead_resolutions").select("id, name").in("name", ["DND", "Not Interested", "Lost", "I will get Back", "I Will Get Back", "Wrong Number"]),
+        admin.from("lead_resolutions").select("id, name").in("name", ["DND", "Not Interested", "Lost", "I wil get back", "I will get back", "I will get Back", "I will get Back/Don't folllow up", "I will get back/Don't follow up", "Wrong Number", "Escalated", "Already Done"]),
         admin.from("lead_activities").select("id, created_by, created_at, metadata, assignment:lead_product_assignments!inner(id, assigned_to, assigned_at, focused_on, next_follow_up_at, product:lead_products(id, code, name), stage:lead_stages(name), resolution:lead_resolutions(name), lead:leads(id, lead_number, first_name, last_name, email, phone, created_at, custom_data))").eq("activity_type", "resolution_updated").is("metadata->>dnd_archived_at", null).eq("assignment.assigned_to", permittedMemberId).order("created_at", { ascending: false }).limit(2000),
       ])
     : [{ data: [] as { id: string; name: string }[], error: null }, { data: [] as ActivityRow[], error: null }];
@@ -86,8 +92,8 @@ export default async function TeamDndMasterPage({ searchParams }: { searchParams
       },
     }];
   });
-  const rows = activeFilter === "all" ? allRows : allRows.filter((row) => row.status.toLowerCase() === activeFilter);
-  const filterCounts = Object.fromEntries(filters.map((filter) => [filter.key, filter.key === "all" ? allRows.length : allRows.filter((row) => row.status.toLowerCase() === filter.key).length]));
+  const rows = activeFilter === "all" ? allRows : allRows.filter((row) => matchesFilter(row.status, activeFilter));
+  const filterCounts = Object.fromEntries(filters.map((filter) => [filter.key, filter.key === "all" ? allRows.length : allRows.filter((row) => matchesFilter(row.status, filter.key)).length]));
   const preferencesData = preferencesResult.data;
   const preferences = {
     order: Array.isArray(preferencesData?.column_order) ? preferencesData.column_order.filter((value): value is string => typeof value === "string") : [],

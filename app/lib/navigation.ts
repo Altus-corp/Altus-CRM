@@ -61,7 +61,7 @@ const roleNavigation: DashboardNavItem[] = [
   { label: "Deals", href: "/dashboard/deals", roles: ["sales_manager"] },
   { label: "My Team", href: "/dashboard/sales-team", roles: ["sales_manager"] },
   { label: "Sales reports", href: "/dashboard/sales-reports", roles: ["sales_manager"] },
-  { label: "Upcoming follow-ups", href: "/dashboard/upcoming-follow-ups", roles: ["sales_executive"] },
+  { label: "Upcoming follow-ups", href: "/dashboard/upcoming-follow-ups", roles: ["admin", "sales_manager", "sales_executive", "consultant"] },
 
   { label: "My clients", href: "/dashboard/consultant", roles: ["consultant"] },
   { label: "Appointments", href: "/dashboard/appointments", roles: ["consultant"] },

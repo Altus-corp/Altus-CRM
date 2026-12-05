@@ -19,6 +19,12 @@ const isAssignmentPopupNotification = (notification: Notification) =>
   ["lead_assigned", "fresh_form_lead", "pre_paid_lead", "qualified_inbound_lead"].includes(notification.notification_type ?? "");
 const isAlertPopupNotification = (notification: Notification) =>
   ["meeting_recording_uploaded"].includes(notification.notification_type ?? "");
+// "Invite Again" follow-up dates due today are surfaced the same way a recording upload is, but with
+// a "Remind Me Later" choice that must NOT mark the notification read — it only hides it for the rest
+// of this page session (remindLaterIds, client-only) so it comes back and shows again next time the
+// user loads the app, same as if they'd never dismissed it, instead of disabling the reminder outright.
+const isFollowUpDuePopupNotification = (notification: Notification) =>
+  notification.notification_type === "invite_again_follow_up_due";
 type SearchResult = {
   assignmentId: string;
   leadId: string;
@@ -42,6 +48,8 @@ export function LeadNavTools({ isAdmin = false }: { isAdmin?: boolean }) {
   const [assignmentPopupsEnabled, setAssignmentPopupsEnabled] = useState(true);
   const [assignmentPopup, setAssignmentPopup] = useState<AssignmentPopup | null>(null);
   const [alertPopup, setAlertPopup] = useState<Notification | null>(null);
+  const [followUpPopup, setFollowUpPopup] = useState<Notification | null>(null);
+  const [remindLaterIds, setRemindLaterIds] = useState<Set<string>>(new Set());
   const inputRef = useRef<HTMLInputElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
 
@@ -75,6 +83,11 @@ export function LeadNavTools({ isAdmin = false }: { isAdmin?: boolean }) {
     const next = notifications.find(isAlertPopupNotification);
     if (next) setAlertPopup(next);
   }, [notifications, alertPopup]);
+  useEffect(() => {
+    if (followUpPopup) return;
+    const next = notifications.find((item) => isFollowUpDuePopupNotification(item) && !remindLaterIds.has(item.id));
+    if (next) setFollowUpPopup(next);
+  }, [notifications, followUpPopup, remindLaterIds]);
   useEffect(() => {
     if (searchOpen) window.setTimeout(() => inputRef.current?.focus(), 0);
   }, [searchOpen]);
@@ -152,6 +165,25 @@ export function LeadNavTools({ isAdmin = false }: { isAdmin?: boolean }) {
       body: JSON.stringify({ notificationIds: [popup.id] }),
     });
     if (openHref && popup.href) router.push(popup.href);
+  };
+  const acknowledgeFollowUpPopup = async (openHref: boolean) => {
+    const popup = followUpPopup;
+    if (!popup) return;
+    setFollowUpPopup(null);
+    setNotifications((current) => current.filter((item) => item.id !== popup.id));
+    await fetch("/api/notifications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ notificationIds: [popup.id] }),
+    });
+    if (openHref && popup.href) router.push(popup.href);
+  };
+  const remindFollowUpPopupLater = () => {
+    const popup = followUpPopup;
+    if (!popup) return;
+    setFollowUpPopup(null);
+    // Left unread on the server on purpose — it reappears next time the app loads.
+    setRemindLaterIds((current) => new Set(current).add(popup.id));
   };
 
   return (
@@ -377,6 +409,44 @@ export function LeadNavTools({ isAdmin = false }: { isAdmin?: boolean }) {
                 className="rounded-lg bg-[#df0000] px-4 py-2 text-sm font-bold text-white"
               >
                 View lead
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+      {followUpPopup && (
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/40 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label={followUpPopup.title}
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-red-600">
+              Follow-up due
+            </p>
+            <h2 className="mt-2 text-xl font-extrabold text-slate-900">
+              {followUpPopup.title}
+            </h2>
+            {followUpPopup.body && (
+              <p className="mt-2 text-sm leading-6 text-slate-600">
+                {followUpPopup.body}
+              </p>
+            )}
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={remindFollowUpPopupLater}
+                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600"
+              >
+                Remind me later
+              </button>
+              <button
+                type="button"
+                onClick={() => void acknowledgeFollowUpPopup(true)}
+                className="rounded-lg bg-[#df0000] px-4 py-2 text-sm font-bold text-white"
+              >
+                Acknowledge
               </button>
             </div>
           </section>

@@ -637,6 +637,8 @@ function DetailResolutionDropdown({ lead, configuration, onSaved }: { lead: Lead
   const [followUpResolutionId, setFollowUpResolutionId] = useState<string | null>(null);
   const [followUpAt, setFollowUpAt] = useState("");
   const [followUpNote, setFollowUpNote] = useState("");
+  const [noteOnlyResolutionId, setNoteOnlyResolutionId] = useState<string | null>(null);
+  const [cancelNote, setCancelNote] = useState("");
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
 
@@ -655,28 +657,39 @@ function DetailResolutionDropdown({ lead, configuration, onSaved }: { lead: Lead
       setFollowUpResolutionId(null);
       setFollowUpAt("");
       setFollowUpNote("");
+      setNoteOnlyResolutionId(null);
+      setCancelNote("");
       onSaved();
     } catch (saveError) {
-      if (!followUpResolutionId) setValue(savedResolutionId);
+      if (!followUpResolutionId && !noteOnlyResolutionId) setValue(savedResolutionId);
       setError(saveError instanceof Error ? saveError.message : "Unable to update the activity resolution.");
     }
   });
 
   const chooseResolution = (resolutionId: string) => {
     setValue(resolutionId);
-    const resolution = resolutions.find((item) => item.resolution_id === resolutionId);
-    if (/follow[\s-]?up|verbal\s*yes/i.test(resolution?.resolution_name ?? "")) {
+    const name = (resolutions.find((item) => item.resolution_id === resolutionId)?.resolution_name ?? "").trim();
+    if (/^(meeting\s*)?cancelled$/i.test(name)) {
+      setNoteOnlyResolutionId(resolutionId);
+      setFollowUpResolutionId(null);
+      setError("");
+      return;
+    }
+    if (/follow[\s-]?up|verbal\s*yes|^(meeting\s*)?scheduled$|^invite\s*again$|^tentative$|^next\s*month$/i.test(name)) {
       setFollowUpResolutionId(resolutionId);
+      setNoteOnlyResolutionId(null);
       setError("");
       return;
     }
     setFollowUpResolutionId(null);
+    setNoteOnlyResolutionId(null);
     save(resolutionId);
   };
 
   return <div>
     <ResolutionPicker value={value} options={resolutions.map((resolution) => ({ value: resolution.resolution_id, label: resolution.resolution_name }))} disabled={isPending} placeholder={productId ? "Select activity resolution" : "Select product first"} onChoose={chooseResolution} wide />
     {followUpResolutionId && <div className="mt-2 space-y-2 rounded-lg border border-red-100 bg-red-50/50 p-2"><label className="block text-[11px] font-bold text-slate-700">Follow-up date and time<input type="datetime-local" value={followUpAt} onChange={(event) => setFollowUpAt(event.target.value)} className="mt-1 h-8 w-full rounded border border-slate-200 bg-white px-2 text-xs" /></label><label className="block text-[11px] font-bold text-slate-700">Follow-up note<textarea value={followUpNote} onChange={(event) => setFollowUpNote(event.target.value)} className="mt-1 min-h-16 w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs" /></label><div className="flex justify-end gap-2"><button type="button" disabled={isPending} onClick={() => { setFollowUpResolutionId(null); setValue(savedResolutionId); }} className="h-8 rounded border border-slate-200 px-2 text-[11px] font-bold text-slate-600">Cancel</button><button type="button" disabled={isPending || !followUpAt || !followUpNote.trim()} onClick={() => save(followUpResolutionId, followUpAt, followUpNote)} className="h-8 rounded bg-[#d90000] px-2 text-[11px] font-extrabold text-white disabled:opacity-50">{isPending ? "Saving..." : "Save resolution"}</button></div></div>}
+    {noteOnlyResolutionId && <div className="mt-2 space-y-2 rounded-lg border border-red-100 bg-red-50/50 p-2"><label className="block text-[11px] font-bold text-slate-700">Note<textarea value={cancelNote} onChange={(event) => setCancelNote(event.target.value)} placeholder="Why was this cancelled?" className="mt-1 min-h-16 w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs" /></label><div className="flex justify-end gap-2"><button type="button" disabled={isPending} onClick={() => { setNoteOnlyResolutionId(null); setValue(savedResolutionId); }} className="h-8 rounded border border-slate-200 px-2 text-[11px] font-bold text-slate-600">Cancel</button><button type="button" disabled={isPending || !cancelNote.trim()} onClick={() => save(noteOnlyResolutionId, undefined, cancelNote)} className="h-8 rounded bg-[#d90000] px-2 text-[11px] font-extrabold text-white disabled:opacity-50">{isPending ? "Saving..." : "Save resolution"}</button></div></div>}
     {error && <p className="mt-1 text-[11px] font-bold text-red-600">{error}</p>}
   </div>;
 }

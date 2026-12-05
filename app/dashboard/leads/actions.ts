@@ -4931,15 +4931,21 @@ export async function updateLeadResolutionInline(formData: FormData, presetUser?
   const normalizedResolution = resolutionName
     .trim()
     .toLowerCase()
-    .replace(/[,_-]+/g, " ")
-    .replace(/\s+/g, " ");
+    .replace(/['’]/g, "")
+    .replace(/[,_/-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   // Five Ringing resolutions in a row (no other resolution in between) sends
   // the lead back to Admin's unassigned pool, the same release used for
   // Abandoned. Any other resolution breaks the streak back to zero. Ten
   // consecutive resolutions from the "No Busy" / "Call Back" / "Call for
   // Next" group do the same, counted together as one streak since they're
   // all stall outcomes with no real progress.
-  const isRinging = normalizedResolution === "ringing";
+  // Matches "Ringing" and renamed/merged variants like "Ringing/Did Not Pick" or
+  // "Ringing Did Not Pick" — the slash is normalized to a space above, so this
+  // catches the resolution whether or not an admin has renamed it to include
+  // "Did Not Pick".
+  const isRinging = /^ringing\b/.test(normalizedResolution);
   const isStallFamily = ["no busy", "call back", "call for next"].includes(normalizedResolution);
   const { data: currentAssignment, error: currentAssignmentError } = await supabase
     .from("lead_product_assignments")
@@ -4955,11 +4961,23 @@ export async function updateLeadResolutionInline(formData: FormData, presetUser?
   update.stall_streak = releasesForStallStreak ? 0 : nextStallStreak;
   const requiresFollowUp =
     /follow\s*up/i.test(normalizedResolution) ||
-    normalizedResolution === "verbal yes";
+    normalizedResolution === "verbal yes" ||
+    normalizedResolution === "scheduled" ||
+    normalizedResolution === "meeting scheduled" ||
+    normalizedResolution === "invite again" ||
+    normalizedResolution === "tentative" ||
+    normalizedResolution === "next month";
   if (requiresFollowUp && !followUpDate)
     throw new Error("Choose a follow-up date and time.");
   if (requiresFollowUp && !followUpNote)
     throw new Error("Add a follow-up note.");
+  const isInviteAgain = normalizedResolution === "invite again" && Boolean(followUpDate);
+  // "Cancelled" / "Meeting Cancelled" clears the pending follow-up date (nothing is scheduled
+  // anymore) and requires a note explaining why, same spot where that note is captured for other
+  // resolutions — no date is asked for here.
+  const isCancelled = normalizedResolution === "cancelled" || normalizedResolution === "meeting cancelled";
+  if (isCancelled && !followUpNote)
+    throw new Error("Add a note explaining why this was cancelled.");
 
   const requiresConversionAmount = ["fully paid", "partial paid"].includes(normalizedResolution);
   if (requiresConversionAmount) {
@@ -5015,16 +5033,20 @@ export async function updateLeadResolutionInline(formData: FormData, presetUser?
       update.stage_id = stage.id;
     }
   }
-  const isDoNotCall = [
-    "dnd",
-    "not interested",
-    "lost",
-    "i will get back",
-    "wrong number",
-    "junk lead",
-  ].includes(
-    normalizedResolution,
-  );
+  // "I will get back" also covers its renamed/merged variants ("I will get Back/Don't follow up",
+  // and the "I wil get back" typo some products were configured with) — apostrophes are stripped
+  // above, so this matches on the "i will get back"/"i wil get back" prefix regardless of what
+  // (if anything) follows it.
+  const isDoNotCall =
+    [
+      "dnd",
+      "not interested",
+      "lost",
+      "wrong number",
+      "junk lead",
+      "escalated",
+      "already done",
+    ].includes(normalizedResolution) || /^i\s*wi?ll?\s*get\s*back\b/.test(normalizedResolution);
   const isJunkLead = normalizedResolution === "junk lead";
   const isOldGraduate = normalizedResolution === "old graduate";
   const isAbandoned = normalizedResolution === "abandoned";
@@ -5034,7 +5056,7 @@ export async function updateLeadResolutionInline(formData: FormData, presetUser?
   // below preserves the CRM user who released it and the exact time. Five
   // consecutive Ringing resolutions releases it the same way.
   const releasesAssignment = isAbandoned || releasesForRingingStreak || releasesForStallStreak;
-  if (releasesAssignment) update.next_follow_up_at = null;
+  if (releasesAssignment || isCancelled) update.next_follow_up_at = null;
   // Status-work leads remain owned by the CRM user, but must immediately leave
   // the daily calling list. Lead Master visibility is handled by resolution
   // filtering in the workspace.
@@ -5116,13 +5138,14 @@ export async function updateLeadResolutionInline(formData: FormData, presetUser?
       lead_id: leadId,
       lead_product_assignment_id: assignmentId,
       activity_type: "resolution_updated",
-      note: `Activity resolution set to ${resolutionName}.${requiresConversionAmount ? ` Conversion amount: ${update.conversion_amount}.` : ""}${registeredStageName ? ` Moved to ${registeredStageName}.` : ""}${isAbandoned ? " Released to Admin's unassigned pool and available in the Abandoned workspace." : releasesForRingingStreak ? " Released to Admin's unassigned pool after 5 consecutive Ringing resolutions." : releasesForStallStreak ? " Released to Admin's unassigned pool after 10 consecutive No Busy/Call Back/Call for Next resolutions." : isDoNotCall || isOldGraduate ? " It remains assigned and is available only in its status workspace." : ""}`,
+      note: `Activity resolution set to ${resolutionName}.${requiresConversionAmount ? ` Conversion amount: ${update.conversion_amount}.` : ""}${registeredStageName ? ` Moved to ${registeredStageName}.` : ""}${isAbandoned ? " Released to Admin's unassigned pool and available in the Abandoned workspace." : releasesForRingingStreak ? " Released to Admin's unassigned pool after 5 consecutive Ringing resolutions." : releasesForStallStreak ? " Released to Admin's unassigned pool after 10 consecutive No Busy/Call Back/Call for Next resolutions." : isDoNotCall || isOldGraduate ? " It remains assigned and is available only in its status workspace." : isCancelled ? " Follow-up date cleared." : ""}${isCancelled && followUpNote ? ` Note: ${followUpNote}` : ""}`,
       metadata: {
         resolution_id: resolutionId,
         released_to_admin_pool: releasesAssignment,
         ringing_streak: update.ringing_streak,
         stall_streak: update.stall_streak,
         ...(requiresConversionAmount ? { conversion_amount: update.conversion_amount } : {}),
+        ...(isCancelled && followUpNote ? { cancellation_note: followUpNote } : {}),
       },
       created_by: userId,
       source: presetUser ? "mobile" : null,
@@ -5174,6 +5197,14 @@ export async function updateLeadResolutionInline(formData: FormData, presetUser?
       });
     if (followUpActivityError) throw new Error(followUpActivityError.message);
   }
+  if (isInviteAgain) {
+    // Best-effort and kept out of the main update above: this column only exists once the Invite
+    // Again reminder migration has run, and a resolution save must still succeed before then.
+    await supabase
+      .from("lead_product_assignments")
+      .update({ invite_again_reminder_notified_at: null })
+      .eq("id", assignmentId);
+  }
   revalidatePath("/dashboard/leads");
   revalidatePath("/dashboard/team-leads");
   if (isDoNotCall) revalidatePath("/dashboard/dnd-master");
@@ -5219,6 +5250,57 @@ export async function updateLeadFollowUp(formData: FormData) {
 function parseIstDateTimeLocal(raw: string): Date {
   const withSeconds = raw.length === 16 ? `${raw}:00` : raw;
   return new Date(`${withSeconds}+05:30`);
+}
+
+function normalizeResolutionName(name: string) {
+  return name.trim().toLowerCase().replace(/[,_/-]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** Scheduling a Zoom meeting, Google Meet, or physical meeting invite is itself the outcome of that
+ * call — it should set the lead's Activity Resolution to "Meeting Scheduled" (or "Scheduled" where
+ * that product hasn't configured "Meeting Scheduled"), the same way picking it manually would, instead
+ * of leaving the resolution on whatever it was before the meeting was booked. Best-effort: a failure
+ * here must never undo an already-created meeting, so errors are swallowed. `meetingAt` is omitted for
+ * the physical-meeting invite, which has no date field of its own — the resolution still changes, just
+ * without moving the follow-up date. */
+async function applyMeetingScheduledResolution(
+  supabase: ReturnType<typeof createAdminClient>,
+  params: { leadId: string; assignmentId: string; productId: string; userId: string; meetingAt?: Date; via: string },
+) {
+  try {
+    const { data: mappings } = await supabase
+      .from("lead_product_resolutions")
+      .select("resolution_id, resolution:lead_resolutions(id, name, is_active)")
+      .eq("product_id", params.productId)
+      .eq("is_active", true);
+    const candidates = (mappings ?? [])
+      .map((mapping) => (Array.isArray(mapping.resolution) ? mapping.resolution[0] : mapping.resolution))
+      .filter((resolution): resolution is { id: string; name: string; is_active: boolean } => Boolean(resolution?.is_active));
+    const target =
+      candidates.find((resolution) => normalizeResolutionName(resolution.name) === "meeting scheduled") ??
+      candidates.find((resolution) => normalizeResolutionName(resolution.name) === "scheduled");
+    if (!target) return;
+    const { error: updateError } = await supabase
+      .from("lead_product_assignments")
+      .update({
+        latest_resolution_id: target.id,
+        ringing_streak: 0,
+        stall_streak: 0,
+        ...(params.meetingAt ? { next_follow_up_at: params.meetingAt.toISOString() } : {}),
+      })
+      .eq("id", params.assignmentId);
+    if (updateError) return;
+    await supabase.from("lead_activities").insert({
+      lead_id: params.leadId,
+      lead_product_assignment_id: params.assignmentId,
+      activity_type: "resolution_updated",
+      note: `Activity resolution set to ${target.name} (${params.via} scheduled).`,
+      metadata: { resolution_id: target.id, auto_set_via: params.via },
+      created_by: params.userId,
+    });
+  } catch {
+    // Meeting already created — never fail the caller over this.
+  }
 }
 
 export async function scheduleLeadZoomMeeting(
@@ -5342,6 +5424,14 @@ export async function scheduleLeadZoomMeeting(
         created_by: userId,
       });
     if (activityError) throw new Error(activityError.message);
+    await applyMeetingScheduledResolution(supabase, {
+      leadId: lead.lead_id,
+      assignmentId,
+      productId: lead.product_id,
+      userId,
+      meetingAt: startDate,
+      via: "Zoom meeting",
+    });
     revalidatePath("/dashboard/leads");
     return { ok: true, message: inviteMessage, joinUrl: meeting.join_url };
   } catch (error) {
@@ -5477,6 +5567,14 @@ export async function scheduleLeadGoogleMeet(
         created_by: userId,
       });
     if (activityError) throw new Error(activityError.message);
+    await applyMeetingScheduledResolution(supabase, {
+      leadId: lead.lead_id,
+      assignmentId,
+      productId: lead.product_id,
+      userId,
+      meetingAt: startDate,
+      via: "Google Meet",
+    });
     revalidatePath("/dashboard/leads");
     return {
       ok: true,
@@ -5583,6 +5681,14 @@ export async function sendPhysicalMeetingInvite(
     created_by: userId,
   });
   if (activityError) return { ok: false, message: activityError.message };
+
+  await applyMeetingScheduledResolution(supabase, {
+    leadId: lead.lead_id,
+    assignmentId,
+    productId: lead.product_id,
+    userId,
+    via: "Physical meeting",
+  });
 
   revalidatePath("/dashboard/leads");
   return { ok: true, message: inviteMessage };

@@ -274,11 +274,19 @@ const releasedResolutionNames = new Set([
   "dnd",
   "not interested",
   "lost",
-  "i will get back",
   "wrong number",
   "old graduate",
   "abandoned",
+  "escalated",
+  "already done",
 ]);
+// "i will get back" also covers its renamed/merged variants ("i will get back/don't follow up")
+// and the "i wil get back" typo some products were configured with — same prefix match
+// app/dashboard/leads/actions.ts's updateLeadResolutionInline uses.
+function isReleasedResolutionName(name: string) {
+  const normalized = name.trim().toLowerCase().replace(/['’]/g, "").replace(/[,_/-]+/g, " ").replace(/\s+/g, " ").trim();
+  return releasedResolutionNames.has(normalized) || /^i\s*wi?ll?\s*get\s*back\b/.test(normalized);
+}
 
 function relatedName(value: unknown) {
   const related = Array.isArray(value) ? value[0] : value;
@@ -440,10 +448,7 @@ async function executeRoundRobin(userId: string): Promise<{
         .limit(100000);
       if (ownedError) throw new Error(ownedError.message);
       const selectableOwned = (owned ?? []).filter(
-        (assignment) =>
-          !releasedResolutionNames.has(
-            relatedName(assignment.resolution).toLowerCase(),
-          ),
+        (assignment) => !isReleasedResolutionName(relatedName(assignment.resolution)),
       );
       const focusedAlready = selectableOwned.filter(
         (assignment) => assignment.focused_on === today,
@@ -494,11 +499,7 @@ async function executeRoundRobin(userId: string): Promise<{
       if (poolError) throw new Error(poolError.message);
       const fromPool = (unassigned ?? [])
         .filter((assignment) => {
-          if (
-            releasedResolutionNames.has(
-              relatedName(assignment.resolution).toLowerCase(),
-            )
-          )
+          if (isReleasedResolutionName(relatedName(assignment.resolution)))
             return false;
           const lead = (
             Array.isArray(assignment.lead)

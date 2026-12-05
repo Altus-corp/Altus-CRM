@@ -1,7 +1,7 @@
 "use client";
 // Lead columns, filters, KPI chips and bulk actions — shared by every lead table and dashboard list.
 import { useState, type ReactNode } from "react";
-import { BUCKET, BUCKETS, resolutionRequiresConversionAmount, resolutionRequiresFollowUp, TONES, type Tone } from "@/app/lib/crm2/config";
+import { BUCKET, BUCKETS, resolutionRequiresCancellationNote, resolutionRequiresConversionAmount, resolutionRequiresFollowUp, TONES, type Tone } from "@/app/lib/crm2/config";
 import { BANT_FIELD_LABELS, BANT_OPTIONS, bantCustomKey, bantToneStyle, type BantField } from "@/app/lib/bant";
 import { computedFieldValue, customRange, daysSince, inRange, missingFields, nextAction, periodRange, personName, photoFor, priorityScore, winProb } from "@/app/lib/crm2/metrics";
 import type { LeadRow, ResolutionDef, Workspace } from "@/app/lib/crm2/types";
@@ -161,11 +161,14 @@ export function useLeadEditor(ctx: Ctx, toast: (m: string) => void) {
   const editor = leadEditor(ctx, toast);
   const [fuPrompt, setFuPrompt] = useState<{ rows: LeadRow[]; res: ResolutionDef; when: string; note: string } | null>(null);
   const [convPrompt, setConvPrompt] = useState<{ rows: LeadRow[]; res: ResolutionDef; amount: string } | null>(null);
+  const [cancelPrompt, setCancelPrompt] = useState<{ rows: LeadRow[]; res: ResolutionDef; note: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [convBusy, setConvBusy] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
   const onEdit = async (rows: LeadRow[], col: Col<LeadRow>, value: string) => {
     if (col.k === "resolution" && value) {
       const picked = ctx.ws.resolutions.find((r) => r.id === value);
+      if (picked && resolutionRequiresCancellationNote(picked.name)) { setCancelPrompt({ rows, res: picked, note: "" }); return; }
       if (picked && resolutionRequiresFollowUp(picked.name)) { setFuPrompt({ rows, res: picked, when: "", note: "" }); return; }
       if (picked && resolutionRequiresConversionAmount(picked.name)) { setConvPrompt({ rows, res: picked, amount: "" }); return; }
     }
@@ -186,6 +189,13 @@ export function useLeadEditor(ctx: Ctx, toast: (m: string) => void) {
     setConvBusy(false);
     setConvPrompt(null);
   };
+  const submitCancel = async () => {
+    if (!cancelPrompt || !cancelPrompt.note.trim()) return;
+    setCancelBusy(true);
+    await editor(cancelPrompt.rows, { k: "resolution", label: "Activity Resolutions" }, cancelPrompt.res.id, { followUpNote: cancelPrompt.note.trim() });
+    setCancelBusy(false);
+    setCancelPrompt(null);
+  };
   const modal = <>
     {fuPrompt && <Win small title={fuPrompt.res.name} onClose={() => setFuPrompt(null)}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ color: "var(--muted)", fontSize: 12.5 }}>&quot;{fuPrompt.res.name}&quot; needs a follow-up date and a note before it can be saved.</div>
@@ -197,6 +207,11 @@ export function useLeadEditor(ctx: Ctx, toast: (m: string) => void) {
       <div style={{ color: "var(--muted)", fontSize: 12.5 }}>&quot;{convPrompt.res.name}&quot; needs the conversion amount before it can be saved.</div>
       <div className="fld"><label>Conversion amount</label><input type="number" min={0} step="0.01" value={convPrompt.amount} onChange={(e) => setConvPrompt((p) => (p ? { ...p, amount: e.target.value } : p))} placeholder="0.00" autoFocus /></div>
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="btn" onClick={() => setConvPrompt(null)}>Cancel</button><button type="button" className="btn red" disabled={convBusy || !convPrompt.amount || Number(convPrompt.amount) <= 0} onClick={submitConv}>{convBusy ? "Saving…" : "Save"}</button></div>
+    </div></Win>}
+    {cancelPrompt && <Win small title={cancelPrompt.res.name} onClose={() => setCancelPrompt(null)}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ color: "var(--muted)", fontSize: 12.5 }}>&quot;{cancelPrompt.res.name}&quot; clears the pending follow-up date and needs a note explaining why before it can be saved.</div>
+      <div className="fld"><label>Note</label><input value={cancelPrompt.note} onChange={(e) => setCancelPrompt((p) => (p ? { ...p, note: e.target.value } : p))} placeholder="Why was this cancelled?" autoFocus /></div>
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="btn" onClick={() => setCancelPrompt(null)}>Cancel</button><button type="button" className="btn red" disabled={cancelBusy || !cancelPrompt.note.trim()} onClick={submitCancel}>{cancelBusy ? "Saving…" : "Save"}</button></div>
     </div></Win>}
   </>;
   return { onEdit, modal };

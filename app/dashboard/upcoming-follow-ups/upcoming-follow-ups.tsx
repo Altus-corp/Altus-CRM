@@ -26,7 +26,7 @@ function bucketOf(time: number, now: number): Exclude<Filter, "all"> {
   return diff <= 7 ? "week" : "later";
 }
 
-export function UpcomingFollowUps({ items }: { items: FollowUpItem[] }) {
+export function UpcomingFollowUps({ items, subtitle = "Every pending follow-up on your assigned leads, soonest first." }: { items: FollowUpItem[]; subtitle?: string }) {
   const [now, setNow] = useState(() => Date.now());
   const [filter, setFilter] = useState<Filter>("all");
   const [product, setProduct] = useState("");
@@ -78,7 +78,7 @@ export function UpcomingFollowUps({ items }: { items: FollowUpItem[] }) {
   return <div className="mx-auto max-w-5xl space-y-4">
     <header className="rounded-2xl bg-white p-4 shadow-sm">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div><p className="text-[10px] font-extrabold tracking-[0.12em] text-red-600">FOLLOW-UPS</p><h1 className="mt-0.5 text-xl font-extrabold tracking-[-0.03em] text-slate-900">Upcoming Follow-ups</h1><p className="mt-1 text-xs text-slate-500">Every pending follow-up on your assigned leads, soonest first.</p></div>
+        <div><p className="text-[10px] font-extrabold tracking-[0.12em] text-red-600">FOLLOW-UPS</p><h1 className="mt-0.5 text-xl font-extrabold tracking-[-0.03em] text-slate-900">Upcoming Follow-ups</h1><p className="mt-1 text-xs text-slate-500">{subtitle}</p></div>
         <div className="flex flex-col gap-2 sm:flex-row">
           <label className="relative"><Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, company, phone" aria-label="Search follow-ups" className="h-9 w-full rounded-lg border border-slate-200 pl-8 pr-3 text-sm outline-none focus:border-red-400 sm:w-60" /></label>
           <select value={product} onChange={(event) => setProduct(event.target.value)} aria-label="Filter by product" className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm font-semibold text-slate-700 outline-none focus:border-red-400"><option value="">All products</option>{products.map((code) => <option key={code} value={code}>{code}</option>)}</select>

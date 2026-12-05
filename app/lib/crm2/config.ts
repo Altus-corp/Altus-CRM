@@ -37,12 +37,20 @@ export const DEFAULT_RESOLUTION_BUCKETS: Record<string, BucketKey> = {
 };
 
 /** Same rule app/dashboard/leads/actions.ts's updateLeadResolutionInline enforces server-side: "Verbal
- * Yes" and any resolution named "Follow up" (any spacing/case) require both a follow-up date/time and a
- * note. Shared by every place that lets someone set a lead's resolution (lead window, table inline edit,
- * mobile app) so each one can prompt for them instead of silently failing against that validation. */
+ * Yes", "Scheduled", "Meeting Scheduled", "Invite Again", "Tentative", "Next Month" and any resolution
+ * named "Follow up" (any spacing/case) require both a follow-up date/time and a note. Shared by every
+ * place that lets someone set a lead's resolution (lead window, table inline edit, mobile app) so each
+ * one can prompt for them instead of silently failing against that validation. */
 export function resolutionRequiresFollowUp(name: string) {
   const normalized = name.trim().toLowerCase();
-  return /follow\s*up/.test(normalized) || normalized === "verbal yes";
+  return /follow\s*up/.test(normalized) || normalized === "verbal yes" || normalized === "scheduled" || normalized === "meeting scheduled" || normalized === "invite again" || normalized === "tentative" || normalized === "next month";
+}
+/** "Cancelled" / "Meeting Cancelled" clears the pending follow-up date and needs a note explaining why
+ * — same validation app/dashboard/leads/actions.ts's updateLeadResolutionInline enforces server-side,
+ * but unlike resolutionRequiresFollowUp above, no date is asked for here. */
+export function resolutionRequiresCancellationNote(name: string) {
+  const normalized = name.trim().toLowerCase();
+  return normalized === "cancelled" || normalized === "meeting cancelled";
 }
 /** Same idea as resolutionRequiresFollowUp above, for the "Fully Paid" resolution (renamed from "Converted")
  * and "Partial Paid": picking either prompts for the conversion amount (stored in
