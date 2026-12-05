@@ -35,7 +35,12 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
   const [addMode, setAddMode] = useState<null | "choose" | "scan" | "manual">(null);
   const [addPrefill, setAddPrefill] = useState<ScannedFields | null>(null);
   const closeAdd = () => { setAddMode(null); setAddPrefill(null); };
-  const canEdit = ws.roles.some((r) => r === "admin" || r === "sales_manager" || r === "sales_executive" || r === "consultant");
+  // An Ambassador may edit the leads they created or are tagged as Channel Partner on — the server actions
+  // behind every edit here (getEditableLead in app/dashboard/leads/actions.ts) already allow that; ws.rows
+  // for a pure Ambassador viewer is already scoped to just those leads, so this can't expose anyone else's.
+  // "Assigned to" stays read-only for them regardless — canAssignOwner (components/crm2/leads.tsx) is still
+  // admin/sales-manager only.
+  const canEdit = ws.roles.some((r) => r === "admin" || r === "sales_manager" || r === "sales_executive" || r === "consultant" || r === "ambassador");
   const mods = modulesFor(ws.roles);
 
   const go = useCallback((r: Partial<Route> & { module: string }) => {
@@ -59,8 +64,8 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
   const isDash = mod.id === "dashboards" || (mod.id === "sales" && route.page === "activity") || (mod.id === "ambassadors" && route.page === "targets");
   const dashId = mod.id === "dashboards" ? (role === "ambassador" && route.page === "hot" ? DEFAULT_DASH.ambassador! : route.page || DEFAULT_DASH[role] || "ai") : route.page === "activity" ? "resolution" : "targets";
   const title = mod.id === "dashboards" ? DASHES.find((d) => d.id === dashId)?.label ?? "Dashboard" : items.find((i) => i.id === route.page)?.label ?? mod.label;
-  // Ambassadors can't edit leads generally, but can add a new one from Sales Lead Master / Focused Leads (same
-  // v2CreateLead flow as everyone else — it round-robins, it doesn't hand the lead to them).
+  // Ambassadors can add a new lead from Sales Lead Master / Focused Leads (same v2CreateLead flow as
+  // everyone else — it round-robins, it doesn't hand the lead to them), even outside their own edit scope.
   const canAddLead = canEdit || (role === "ambassador" && mod.id === "sales" && (route.page === "leads" || route.page === "focus-leads"));
 
   return <CrmCtx.Provider value={ctx}><div className={`app ${focus ? "focus" : ""}`}>
