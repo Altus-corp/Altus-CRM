@@ -1,6 +1,6 @@
 // Altus CRM v2 — pure metric functions. Run on the client over the Workspace payload, so every
 // dashboard, KPI chip and AI rule uses exactly the same numbers.
-import { BUCKET, BUCKETS, DEFAULT_TARGETS, PRODUCT_TARGET_RESOLUTIONS, REPORT_GROUPS, type BucketKey, type PeriodKey, type Tone } from "./config";
+import { ACTIVITY_TARGET_GROUPS, BUCKET, BUCKETS, DEFAULT_TARGETS, REPORT_GROUPS, type BucketKey, type PeriodKey, type Tone } from "./config";
 import type { LeadRow, Workspace } from "./types";
 
 export const DAY = 86_400_000;
@@ -155,22 +155,25 @@ export function targets(ws: Workspace, users: string[], range: DateRange) {
       focusedCallsRaw: t.focusedCalls, focusedCallsT, focusedCalls, focusedCallsGap: focusedCalls - focusedCallsT };
   });
 }
-/** Per-(person, product) activity target — a lead counts the period its resolution last changed to one of that
- * product's PRODUCT_TARGET_RESOLUTIONS. Only products with a resolution list configured get a column. */
-export function productActivityTargets(ws: Workspace, users: string[], range: DateRange) {
+/** Per-(person, activity-stage bucket) target — same idea and shape as the old per-product targets, but
+ * keyed by ACTIVITY_TARGET_GROUPS (3 coarse stages: Pitched/Meeting/Demo Given, Proposal Sent/Agreement
+ * Sent, Delivered/Signed/Registered), applied to BOTH sales people and Ambassadors. `kind` picks which
+ * lead field counts as "theirs": "sales" = l.owner (a lead they own), "ambassador" = l.ambassador (a lead
+ * they referred). A lead counts the period its resolution was last set (lastCalledAt). */
+export function activityTargets(ws: Workspace, users: string[], range: DateRange, kind: "sales" | "ambassador" = "sales") {
   const wk = rangeDays(range) / 7; const T = (x: number) => Math.max(1, Math.round(x * wk));
-  const codes = Object.keys(PRODUCT_TARGET_RESOLUTIONS).filter((c) => ws.products.some((p) => p.code === c));
-  const namesByCode = new Map(codes.map((c) => [c, new Set(PRODUCT_TARGET_RESOLUTIONS[c].map(normResolution))]));
-  return { codes, rows: users.map((id) => {
-    const t = ws.targets[id]?.products ?? {};
-    const byCode: Record<string, { raw: number; actual: number; target: number; gap: number }> = {};
-    for (const code of codes) {
-      const names = namesByCode.get(code)!;
-      const actual = ws.rows.filter((l) => l.owner === id && l.product === code && l.resolution && names.has(normResolution(l.resolution)) && inRange(l.lastCalledAt, range)).length;
-      const raw = t[code] ?? 0; const target = T(raw);
-      byCode[code] = { raw, actual, target, gap: actual - target };
+  const namesByGroup = new Map(ACTIVITY_TARGET_GROUPS.map((g) => [g.key, new Set(g.resolutions.map(normResolution))]));
+  const ownerOf = (l: LeadRow) => (kind === "ambassador" ? l.ambassador : l.owner);
+  return { groups: ACTIVITY_TARGET_GROUPS, rows: users.map((id) => {
+    const t = ws.targets[id]?.activity ?? {};
+    const byGroup: Record<string, { raw: number; actual: number; target: number; gap: number }> = {};
+    for (const g of ACTIVITY_TARGET_GROUPS) {
+      const names = namesByGroup.get(g.key)!;
+      const actual = ws.rows.filter((l) => ownerOf(l) === id && l.resolution && names.has(normResolution(l.resolution)) && inRange(l.lastCalledAt, range)).length;
+      const raw = t[g.key] ?? 0; const target = T(raw);
+      byGroup[g.key] = { raw, actual, target, gap: actual - target };
     }
-    return { id, person: personName(ws, id), byCode };
+    return { id, person: personName(ws, id), byGroup };
   }) };
 }
 export function ambassadorIds(ws: Workspace) { return ws.people.filter((p) => p.roles.includes("ambassador")).map((p) => p.id); }

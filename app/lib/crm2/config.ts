@@ -72,19 +72,29 @@ export const REPORT_GROUPS: { key: ReportGroupKey; label: string; tone: Tone; re
   { key: "ringing", label: "No Busy / Ringing / Did Not Pick", tone: "white", resolutions: ["no busy", "number busy", "ringing", "ringing/ did not pick", "ringing/did not pick", "ringing did not pick"] },
   { key: "callback", label: "Call Back", tone: "slate", resolutions: ["call back"] },
   { key: "followup", label: "Follow Up / Call for Next", tone: "butter", resolutions: ["follow up", "call for next"] },
-  { key: "cancelled", label: "Cancelled", tone: "sky", resolutions: ["cancelled"] },
-  { key: "pitched", label: "Pitched / Demo Given / Invite Again / Call for Next / Proposal Drafted / Agreement Sent / Scheduled / Meeting Scheduled", tone: "peach", resolutions: ["pitched", "demo given", "demo done", "demo scheduled", "redemo done", "invite again", "call for next", "proposal drafted", "agreement sent", "scheduled", "meeting scheduled"] },
+  { key: "cancelled", label: "Cancelled", tone: "sky", resolutions: ["cancelled", "meeting cancelled"] },
+  { key: "pitched", label: "Pitched / Demo Given / Invite Again / Proposal Drafted / Proposal Sent / Agreement Sent / Scheduled / Meeting Scheduled", tone: "peach", resolutions: ["pitched", "demo given", "demo done", "demo scheduled", "redemo done", "meeting done", "invite again", "proposal drafted", "proposal sent", "agreement sent", "scheduled", "meeting scheduled"] },
   { key: "negotiation", label: "Negotiation / Queries / Tentative", tone: "peach", resolutions: ["negotiation", "negotiation queries", "negotiation / queries", "negotiation/ queries", "negotiation/queries", "tentative"] },
   { key: "verbalyes", label: "Verbal Yes", tone: "mint", resolutions: ["verbal yes", "verbal"] },
-  { key: "delivered", label: "Delivered / Proposal Signed / Agreement Signed Waived / Registered", tone: "sage", resolutions: ["delivered", "proposal signed", "agreement signed/ waived", "agreement signed / waived", "agreement signed", "registered", "won"] },
+  { key: "delivered", label: "Delivered / Proposal Signed / Agreement Signed Waived / Registered / Converted", tone: "sage", resolutions: ["delivered", "proposal signed", "proposal signed/paid", "agreement signed/ waived", "agreement signed / waived", "agreement signed", "registered", "won", "converted"] },
   { key: "nextmonth", label: "Next Month / Did Not Attend", tone: "sky", resolutions: ["next month", "did not attend"] },
   { key: "escalated", label: "Escalated", tone: "slate", resolutions: ["escalated"] },
-  { key: "notinterested", label: "Not Interested / DND / Lost", tone: "rose", resolutions: ["not interested", "dnd", "lost"] },
-  { key: "willgetback", label: "I Will Get Back", tone: "rose", resolutions: ["i will get back", "i wil get back"] },
+  { key: "notinterested", label: "Not Interested / DND / Lost / Junk Lead", tone: "rose", resolutions: ["not interested", "dnd", "lost", "junk lead"] },
+  { key: "willgetback", label: "I Will Get Back", tone: "rose", resolutions: ["i will get back", "i wil get back", "i will get back don't follow up", "i will get back don't folllow up"] },
   { key: "wrongnumber", label: "Wrong Number", tone: "slate", resolutions: ["wrong number"] },
-  { key: "alreadydone", label: "Already Done / Old Graduate", tone: "lav", resolutions: ["already done", "old graduate", "already client"] },
+  { key: "alreadydone", label: "Already Done / Old Graduate", tone: "lav", resolutions: ["already done", "old graduate", "already client", "already attended old graduate"] },
   // Placed last so it renders as the row directly above the Total row in the Reports dashboard matrix.
-  { key: "fullypartiallypaid", label: "Fully/Partially Paid", tone: "sage", resolutions: ["fully paid", "partial paid"] },
+  { key: "fullypartiallypaid", label: "Fully/Partially Paid", tone: "sage", resolutions: ["fully paid", "partial paid", "partial"] },
+];
+
+/** Target-setting-only grouping (/crm/admin/targets · Targets dashboard) — 3 activity-stage buckets, coarser
+ * than REPORT_GROUPS above and applied to BOTH sales people (actual = leads they own) and Ambassadors (actual
+ * = leads they referred). Matched the same punctuation/case/space-insensitive way as REPORT_GROUPS. */
+export type ActivityTargetGroupKey = "pitched" | "proposal" | "delivered";
+export const ACTIVITY_TARGET_GROUPS: { key: ActivityTargetGroupKey; label: string; tone: Tone; resolutions: string[] }[] = [
+  { key: "pitched", label: "Pitched / Meeting / Demo Given", tone: "peach", resolutions: ["pitched", "meeting scheduled", "meeting done", "demo given", "demo done", "demo scheduled", "redemo done"] },
+  { key: "proposal", label: "Proposal Sent / Agreement Sent", tone: "butter", resolutions: ["proposal sent", "agreement sent"] },
+  { key: "delivered", label: "Delivered / Proposal Signed / Agreement Signed/Waived / Registered", tone: "sage", resolutions: ["delivered", "proposal signed", "proposal signed/paid", "agreement signed/waived", "agreement signed / waived", "agreement signed", "registered", "converted"] },
 ];
 
 // Calendar-aware date filter — actual boundaries (IST) are computed by M.periodRange(key), not a fixed day count,
@@ -152,14 +162,3 @@ export const dashesFor = (roles: AppRole[]) => DASHES.filter((d) => d.id !== "ai
 export const modulesFor = (roles: AppRole[]) => MODULES.filter((m) => !m.roles || m.roles.some((r) => roles.includes(r))).filter((m) => !(roles.length === 1 && roles[0] === "ambassador" && !["dashboards", "sales"].includes(m.id)));
 
 export const DEFAULT_TARGETS = { sales: { demos: 3, references: 15, ambassadors: 3, callsPerDay: 60, meetings: 3, focusedCalls: 20 }, ambassador: { demos: 3, leads: 10 } };
-
-/** Per-product "success" resolutions for the product-wise target on /crm/dashboards/targets — a lead counts
- * toward that product's target the period its resolution last changed to one of these (matched case/punctuation-
- * insensitively, same normaliser as REPORT_GROUPS). Products with no entry here don't get a target column. */
-export const PRODUCT_TARGET_RESOLUTIONS: Record<string, string[]> = {
-  ALTUS_OS: ["proposal signed", "proposal send", "demo given"],
-  AMBASSADOR: ["agreement sent", "agreement signed/waived"],
-  BSSO: ["registered"],
-  KEYNOTE: ["pitched", "proposal drafted", "proposal sent", "delivered"],
-  RETAINER: ["proposal drafted", "proposal sent", "proposal signed"],
-};

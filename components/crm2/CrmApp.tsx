@@ -32,9 +32,10 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
   const [route, setRoute] = useState<Route>(initialRoute); const [product, setProduct] = useState("ALL"); const [period, setPeriod] = useState("today");
   const [lead, setLead] = useState<{ row: LeadRow; list: LeadRow[] } | null>(null); const [listWin, setListWin] = useState<{ title: string; rows: LeadRow[] } | null>(null);
   const [focus, setFocus] = useState(false); const [sideMini, setSideMini] = useState(false); const [sheet, setSheet] = useState<null | "modules" | "sections">(null);
-  const [addMode, setAddMode] = useState<null | "choose" | "scan" | "manual">(null);
+  const [addMode, setAddMode] = useState<null | "choose" | "scan" | "manual" | "details">(null);
   const [addPrefill, setAddPrefill] = useState<ScannedFields | null>(null);
-  const closeAdd = () => { setAddMode(null); setAddPrefill(null); };
+  const [addDraft, setAddDraft] = useState<AddLeadDraft | null>(null);
+  const closeAdd = () => { setAddMode(null); setAddPrefill(null); setAddDraft(null); };
   // An Ambassador may edit the leads they created or are tagged as Channel Partner on — the server actions
   // behind every edit here (getEditableLead in app/dashboard/leads/actions.ts) already allow that; ws.rows
   // for a pure Ambassador viewer is already scoped to just those leads, so this can't expose anyone else's.
@@ -89,7 +90,8 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
     {listWin && <ListWin title={listWin.title} rows={listWin.rows} onClose={() => setListWin(null)} />}
     {addMode === "choose" && <AddLeadChoose onClose={closeAdd} onManual={() => setAddMode("manual")} onUpload={() => setAddMode("scan")} />}
     {addMode === "scan" && <AddLeadScan onClose={closeAdd} onBack={() => setAddMode("choose")} onApply={(f) => { setAddPrefill(f); setAddMode("manual"); }} />}
-    {addMode === "manual" && <AddLead onClose={closeAdd} prefill={addPrefill} />}
+    {addMode === "manual" && <AddLead onClose={closeAdd} prefill={addPrefill} initial={addDraft ?? undefined} onMoreDetails={(d) => { setAddDraft(d); setAddMode("details"); }} />}
+    {addMode === "details" && addDraft && <AddLeadDetails draft={addDraft} onClose={closeAdd} onBack={() => setAddMode("manual")} />}
   </div></CrmCtx.Provider>;
 }
 
@@ -277,10 +279,13 @@ function ProductPick({ ws, value, onChange }: { ws: Workspace; value: string; on
   return <><button className={`fchip ${value !== "ALL" ? "on" : ""}`} onClick={(e) => pop.open(e.currentTarget, "prod")}><Icon n="layers" s="s" />{value === "ALL" ? "Product" : displayProductCode(value)}<Icon n="chevd" s="s" /></button>
     {pop.anchor && <Popover anchor={pop.anchor} onClose={pop.close} width={240}><div className="ph">Product</div>{opts.map((c) => <button key={c} className={`pi ${value === c ? "on" : ""}`} onClick={() => { onChange(c); pop.close(); }}>{c === "ALL" ? "ALL" : displayProductCode(c)}<span className="r">{ws.rows.filter((r) => M.isLive(r) && (c === "ALL" || r.product === c)).length}</span></button>)}</Popover>}</>;
 }
-function AddLead({ onClose, prefill }: { onClose: () => void; prefill?: ScannedFields | null }) {
+export type AddLeadDraft = { v: { firstName: string; lastName: string; phone: string; email: string; companyName: string }; prods: string[]; isAmbassador: boolean };
+function AddLead({ onClose, prefill, initial, onMoreDetails }: { onClose: () => void; prefill?: ScannedFields | null; initial?: AddLeadDraft; onMoreDetails: (draft: AddLeadDraft) => void }) {
   const ctx = useCtx(); const toast = useToast();
-  const [v, setV] = useState({ firstName: prefill?.firstName ?? "", lastName: prefill?.lastName ?? "", phone: prefill?.phone ?? "", email: prefill?.email ?? "", companyName: prefill?.company ?? "" });
-  const [prods, setProds] = useState<string[]>([]); const [busy, setBusy] = useState(false);
+  // Coming back from "Add more details" re-seeds from whatever was typed there (and re-selects its
+  // products) instead of starting the form over — the scanned-card prefill only matters the first time.
+  const [v, setV] = useState(initial?.v ?? { firstName: prefill?.firstName ?? "", lastName: prefill?.lastName ?? "", phone: prefill?.phone ?? "", email: prefill?.email ?? "", companyName: prefill?.company ?? "" });
+  const [prods, setProds] = useState<string[]>(initial?.prods ?? []); const [busy, setBusy] = useState(false);
   const ambassadorProduct = ctx.ws.products.find((p) => p.code === "AMBASSADOR");
   // An Ambassador record isn't combined with other product work (it gets its own stage/resolution
   // routing and moves any existing work off the lead) — so picking it, or picking something else
@@ -291,10 +296,46 @@ function AddLead({ onClose, prefill }: { onClose: () => void; prefill?: ScannedF
     return [...s, id];
   });
   const isAmbassador = Boolean(ambassadorProduct) && prods[0] === ambassadorProduct!.id;
+  const canMoreDetails = Boolean(v.firstName && v.phone) && !isAmbassador;
   return <Win small title="Add lead" onClose={onClose}><div className="win-b"><div className="fgrid">{([["firstName", "First name *"], ["lastName", "Last name"], ["phone", "Cell number *"], ["email", "Email"], ["companyName", "Company"]] as const).map(([k, l]) => <div key={k} className="fld"><label>{l}</label><input value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} /></div>)}</div>
     <div style={{ padding: "0 14px" }}><div className="lbl" style={{ marginBottom: 6 }}>Products</div><div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{ctx.ws.products.map((p) => <button key={p.id} className={`ptab ${prods.includes(p.id) ? "on" : ""}`} onClick={() => pickProduct(p.id)}>{displayProductCode(p.code)}</button>)}</div></div>
+    {/* Skips straight to creating the lead — opens the full lead-details slider instead (same fields as an
+        existing lead's Overview tab) so the rest can be filled in before the lead is actually saved. Not
+        offered for an Ambassador record, which has its own dedicated onboarding flow. */}
+    <div style={{ padding: "0 14px" }}><button type="button" className="btn" style={{ width: "100%", justifyContent: "flex-start" }} disabled={!canMoreDetails} title={isAmbassador ? "Not available for an Ambassador record" : undefined} onClick={() => onMoreDetails({ v, prods, isAmbassador })}><Icon n="edit" s="s" /> Add more details</button></div>
     <div style={{ padding: 14, display: "flex", gap: 8, alignItems: "center" }}><span style={{ color: "var(--muted)", fontSize: 11.5, flex: 1 }}>{isAmbassador ? "Creates an Ambassador record — starts in Pre Sales until signed." : "Uses the existing lead rules: duplicate check, round robin, notifications."}</span><button className="btn" onClick={onClose}>Cancel</button>
       <button className="btn red" disabled={busy || !v.firstName || !v.phone} onClick={async () => { setBusy(true); const r = isAmbassador ? await v2CreateAmbassadorLead(v) : await v2CreateLead({ ...v, productIds: prods }); setBusy(false); toast(r.message); if (r.ok) { onClose(); ctx.refresh(); } }}><Icon n="check" s="s" /> Save</button></div></div></Win>;
+}
+
+/** Opened from "Add more details" on the manual Add Lead form — this is the exact same lead-details
+ * screen (LeadWindow) a saved lead opens to, just fed a synthetic, not-yet-created row and its `draft`
+ * prop, which redirects every field save into local state and swaps the usual per-field autosave for one
+ * Save button that actually creates the lead (see LeadWindow's `draft` handling for what that disables). */
+function AddLeadDetails({ draft, onClose, onBack }: { draft: AddLeadDraft; onClose: () => void; onBack: () => void }) {
+  const ctx = useCtx(); const toast = useToast();
+  const [saving, setSaving] = useState(false);
+  const product = ctx.ws.products.find((p) => draft.prods.includes(p.id));
+  const stage = product?.stages[0];
+  const row: LeadRow = useMemo(() => ({
+    id: "draft", leadId: "draft", no: "", name: [draft.v.firstName, draft.v.lastName].filter(Boolean).join(" ") || draft.v.firstName,
+    first: draft.v.firstName, last: draft.v.lastName, company: draft.v.companyName, phone: draft.v.phone, email: draft.v.email,
+    product: product?.code ?? "", productId: product?.id ?? null, stage: stage?.name ?? "", stageId: stage?.id ?? null,
+    resolution: null, resolutionId: null, bucket: "new", owner: ctx.ws.me, assignedAt: null, nextFollowUp: null, lastCalledAt: null, lastActivityAt: null,
+    calls: 0, connected: 0, conversionAmount: null, createdAt: new Date().toISOString(), source: "leads", ambassador: null, isNew: true, focusedOn: null,
+    ambassadorHasAccount: false, photo: null, agreementLink: null, extraContacts: 0, extraRows: [], extraProducts: [], custom: {},
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), []);
+  return <LeadWindow row={row} list={[row]} onClose={onClose} onNav={() => {}} draft={{
+    productIds: draft.prods, saving,
+    onBack,
+    onSave: async (l) => {
+      setSaving(true);
+      const r = await v2CreateLead({ firstName: l.first, lastName: l.last, phone: l.phone, email: l.email, companyName: l.company, productIds: draft.prods, stageId: l.stageId ?? undefined, customData: l.custom });
+      setSaving(false);
+      toast(r.message);
+      if (r.ok) { onClose(); ctx.refresh(); }
+    },
+  }} />;
 }
 
 /** First step after "+ Add lead": manual entry or upload a visiting card to pre-fill the form instead of

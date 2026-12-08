@@ -248,7 +248,7 @@ export async function v2SaveHygieneRule(rule: { field_key: string; label: string
   const { error } = await supabase.from("crm_hygiene_rules").upsert({ ...rule, updated_at: new Date().toISOString() });
   return error ? { ok: false, message: error.message } : { ok: true, message: "Hygiene rule saved" };
 }
-export async function v2SaveTarget(userId: string, patch: Partial<{ demos: number; references_per_week: number; ambassadors: number; calls_per_day: number; leads: number; meetings: number; focused_calls: number; product_targets: Record<string, number> }>): Promise<ActionResult> {
+export async function v2SaveTarget(userId: string, patch: Partial<{ demos: number; references_per_week: number; ambassadors: number; calls_per_day: number; leads: number; meetings: number; focused_calls: number; activity_targets: Record<string, number> }>): Promise<ActionResult> {
   await requireAdmin(); const supabase = await createClient();
   const { error } = await supabase.from("crm_targets").upsert({ user_id: userId, ...patch, updated_at: new Date().toISOString() });
   return error ? { ok: false, message: error.message } : { ok: true, message: "Target saved" };
@@ -564,8 +564,8 @@ export async function v2SetLeadPhoto(leadId: string, assignmentId: string, url: 
 }
 
 /* ---------- Add lead (uses the existing createManualLead: duplicate checks, round robin, notifications) ---------- */
-export async function v2CreateLead(input: { firstName: string; lastName: string; phone: string; email: string; companyName?: string; productIds: string[] }): Promise<ActionResult> {
-  const f = new FormData(); f.set("firstName", input.firstName); f.set("lastName", input.lastName); f.set("phone", input.phone); f.set("email", input.email); if (input.companyName) f.set("companyName", input.companyName); input.productIds.forEach((p) => f.append("productId", p));
+export async function v2CreateLead(input: { firstName: string; lastName: string; phone: string; email: string; companyName?: string; productIds: string[]; stageId?: string; customData?: Record<string, string> }): Promise<ActionResult> {
+  const f = new FormData(); f.set("firstName", input.firstName); f.set("lastName", input.lastName); f.set("phone", input.phone); f.set("email", input.email); if (input.companyName) f.set("companyName", input.companyName); input.productIds.forEach((p) => f.append("productId", p)); if (input.stageId) f.set("stageId", input.stageId); if (input.customData && Object.keys(input.customData).length) f.set("customData", JSON.stringify(input.customData));
   try { const r = await createManualLead(f); return r && typeof r === "object" && "ok" in r ? { ok: Boolean(r.ok), message: String((r as { message?: string }).message ?? "Saved") } : { ok: true, message: "Lead added" }; }
   catch (e) { return { ok: false, message: e instanceof Error ? e.message : "Could not add the lead." }; }
 }

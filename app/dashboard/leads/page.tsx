@@ -108,9 +108,14 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     adminDataClient!.from("profiles").select("id, first_name, last_name, full_name").eq("is_suspended", false).order("first_name"),
     adminDataClient!.from("user_roles").select("user_id, role").in("role", ["sales_executive", "sales_manager", "consultant"]),
   ]) : Promise.resolve(null);
+  // Non-admins may only attribute a lead to an Ambassador assigned to their own
+  // account (their relationship manager), not every Ambassador in the system.
+  // A sales manager also sees Ambassadors assigned to their team.
+  const ambassadorScopeIds = isAdmin ? null : [...new Set([user.userId, ...managerMemberIds])];
   const ambassadorOptionsPromise = ambassadorDataClient ? Promise.all([
     ambassadorDataClient.from("user_roles").select("user_id").eq("role", "ambassador"),
     ambassadorDataClient.from("profiles").select("id, first_name, last_name, full_name").eq("is_suspended", false).order("first_name"),
+    ambassadorScopeIds ? ambassadorDataClient.from("ambassador_relationship_managers").select("ambassador_id").in("crm_user_id", ambassadorScopeIds) : Promise.resolve({ data: null }),
   ]) : Promise.resolve(null);
   const scopedLeadsPromise = ambassadorWorkspace && !partnerLeadIds.length ? leadsPromise.eq("ambassador_imported_by", user.userId) : leadsPromise;
   const [sharedConfig, leadsResult, preferencesResult, adminData, ambassadorOptions] = await Promise.all([sharedConfigPromise, scopedLeadsPromise, preferencesPromise, adminDataPromise, ambassadorOptionsPromise]);
@@ -201,7 +206,10 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const managerTeamMembers = (managerProfilesResult?.data ?? []).map((profile) => ({ id: profile.id, name: [profile.first_name, profile.last_name].filter(Boolean).join(" ") || profile.full_name || "Unnamed user" }));
   const importUsers = assignmentProfiles.map((profile) => ({ id: profile.id, name: [profile.first_name, profile.last_name].filter(Boolean).join(" ") || profile.full_name || "Unnamed user" }));
   const ambassadorIds = new Set((ambassadorOptions?.[0].data ?? []).map((role) => role.user_id));
-  const ambassadors = (ambassadorOptions?.[1].data ?? []).filter((profile) => ambassadorIds.has(profile.id)).map((profile) => ({ id: profile.id, name: [profile.first_name, profile.last_name].filter(Boolean).join(" ") || profile.full_name || "Unnamed Ambassador" }));
+  const scopedAmbassadorIds = ambassadorOptions?.[2]?.data ? new Set(ambassadorOptions[2].data.map((row) => row.ambassador_id)) : null;
+  const ambassadors = (ambassadorOptions?.[1].data ?? [])
+    .filter((profile) => ambassadorIds.has(profile.id) && (!scopedAmbassadorIds || scopedAmbassadorIds.has(profile.id)))
+    .map((profile) => ({ id: profile.id, name: [profile.first_name, profile.last_name].filter(Boolean).join(" ") || profile.full_name || "Unnamed Ambassador" }));
   const resolutionNames = new Map((resolutions ?? []).map((resolution) => [resolution.id, resolution.name]));
   const productResolutions = (resolutionMappings ?? []).map((mapping) => ({ product_id: mapping.product_id, resolution_id: mapping.resolution_id, resolution_name: resolutionNames.get(mapping.resolution_id) ?? "Unknown resolution" }));
 

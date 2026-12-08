@@ -1,7 +1,7 @@
 "use client";
 // Altus CRM v2 — every dashboard. Same Workspace rows, same metrics, one panel at a time (no scrolling).
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { BUCKET, PERIODS, PRODUCT_TARGET_RESOLUTIONS, TONES, dashesFor, type Tone } from "@/app/lib/crm2/config";
+import { ACTIVITY_TARGET_GROUPS, BUCKET, PERIODS, REPORT_GROUPS, TONES, dashesFor, type Tone } from "@/app/lib/crm2/config";
 import * as M from "@/app/lib/crm2/metrics";
 import type { LeadRow, Workspace } from "@/app/lib/crm2/types";
 import { useCrm, type Ctx } from "./context";
@@ -94,12 +94,11 @@ type DetailItem = { label: string; sub?: string; date: string };
  * compute that count, just returning the underlying rows instead of a total. */
 function targetDetail(ws: Workspace, range: M.DateRange, personId: string, kind: string): DetailItem[] {
   const leadFor = (leadId?: string) => (leadId ? ws.rows.find((r) => r.leadId === leadId)?.name : undefined);
-  if (kind === "demos") return ws.meetings.filter((e) => e.u === personId && !e.upcoming && M.inRange(e.t, range)).map((e) => ({ label: leadFor(e.leadId) ?? "Lead", sub: e.kind, date: e.t }));
   if (kind === "meet") return ws.meetings.filter((e) => e.u === personId && M.inRange(e.sentAt, range)).map((e) => ({ label: leadFor(e.leadId) ?? "Lead", sub: e.kind, date: e.sentAt }));
   if (kind === "refs") return ws.references.filter((e) => e.u === personId && M.inRange(e.t, range)).map((e) => ({ label: e.name ?? "Lead", date: e.t }));
-  if (kind === "amb") return ws.ambAppointed.filter((e) => e.u === personId && M.inRange(e.t, range)).map((e) => ({ label: e.name ?? "Lead", date: e.t }));
   if (kind === "fcalls") { const focusedIds = new Set(ws.rows.filter((r) => r.focusedOn).map((r) => r.id)); return ws.calls.filter((c) => c.u === personId && c.a && focusedIds.has(c.a) && M.inRange(c.t, range)).map((c) => ({ label: ws.rows.find((r) => r.id === c.a)?.name ?? "Lead", sub: c.c ? "Connected" : "Not connected", date: c.t })); }
-  if (kind.startsWith("prod:")) { const code = kind.slice(5); const names = new Set((PRODUCT_TARGET_RESOLUTIONS[code] ?? []).map(M.normResolution)); return ws.rows.filter((l) => l.owner === personId && l.product === code && l.resolution && names.has(M.normResolution(l.resolution)) && M.inRange(l.lastCalledAt, range)).map((l) => ({ label: l.name, sub: l.resolution ?? undefined, date: l.lastCalledAt ?? "" })); }
+  if (kind.startsWith("rg:")) { const key = kind.slice(3); const group = REPORT_GROUPS.find((g) => g.key === key); const names = new Set((group?.resolutions ?? []).map(M.normResolution)); return ws.rows.filter((l) => l.owner === personId && l.resolution && names.has(M.normResolution(l.resolution)) && M.inRange(l.lastCalledAt, range)).map((l) => ({ label: l.name, sub: l.resolution ?? undefined, date: l.lastCalledAt ?? "" })); }
+  if (kind.startsWith("ag:")) { const [, akind, key] = kind.split(":"); const group = ACTIVITY_TARGET_GROUPS.find((g) => g.key === key); const names = new Set((group?.resolutions ?? []).map(M.normResolution)); return ws.rows.filter((l) => (akind === "amb" ? l.ambassador : l.owner) === personId && l.resolution && names.has(M.normResolution(l.resolution)) && M.inRange(l.lastCalledAt, range)).map((l) => ({ label: l.name, sub: l.resolution ?? undefined, date: l.lastCalledAt ?? "" })); }
   return [];
 }
 function TargetDetailModal({ title, items, onClose }: { title: string; items: DetailItem[]; onClose: () => void }) {
@@ -112,20 +111,23 @@ function Targets(x: DX) {
   const ctx = useCrm(); const isAmb = ctx.role === "ambassador"; const isAdmin = ctx.ws.roles.includes("admin"); const [tab, setTab] = useState(isAmb ? "amb" : "sales"); const [editPerson, setEditPerson] = useState<{ id: string; name: string } | null>(null);
   const [detail, setDetail] = useState<{ title: string; items: DetailItem[] } | null>(null);
   const sales = M.targets(ctx.ws, x.users, x.range), amb = M.ambTargets(ctx.ws, x.range, isAmb ? ctx.ws.me : undefined, isAmb); const sum = (rs: R[], k: string) => rs.reduce((s, r) => s + Number(r[k]), 0);
-  const prod = M.productActivityTargets(ctx.ws, x.users, x.range); const prodByUser = new Map(prod.rows.map((r) => [r.id, r.byCode]));
-  const tiles = tab === "sales" ? [["Demos / meetings / pitches", sum(sales, "demos"), sum(sales, "demosT")], ["References", sum(sales, "refs"), sum(sales, "refsT")], ["Ambassadors appointed", sum(sales, "ambs"), sum(sales, "ambT")], ["People on all targets", sales.filter((r) => r.demosGap >= 0 && r.refsGap >= 0 && r.ambGap >= 0).length, sales.length]] as const : [["Ambassador demos", sum(amb, "demos"), sum(amb, "demosT")], ["Ambassador leads", sum(amb, "leads"), sum(amb, "leadsT")], ["On demo target", amb.filter((r) => r.demosGap >= 0).length, amb.length]] as const;
+  const act = M.activityTargets(ctx.ws, x.users, x.range, "sales"); const actByUser = new Map(act.rows.map((r) => [r.id, r.byGroup]));
+  const ambAct = M.activityTargets(ctx.ws, M.ambassadorIds(ctx.ws), x.range, "ambassador"); const ambActByUser = new Map(ambAct.rows.map((r) => [r.id, r.byGroup]));
+  const tiles = tab === "sales" ? [["References", sum(sales, "refs"), sum(sales, "refsT")], ["People on all targets", sales.filter((r) => r.refsGap >= 0 && r.meetingsGap >= 0 && r.focusedCallsGap >= 0).length, sales.length]] as const : [["Ambassador demos", sum(amb, "demos"), sum(amb, "demosT")], ["Ambassador leads", sum(amb, "leads"), sum(amb, "leadsT")], ["On demo target", amb.filter((r) => r.demosGap >= 0).length, amb.length]] as const;
   const targetRows: TRow2[] = sales.flatMap((r): TRow2[] => {
     const row = (suffix: string, metric: string, kind: string, target: number, actual: number, gap: number): TRow2 => ({ id: `${r.id}-${suffix}`, personId: r.id, person: r.person, metric, kind, target, actual, daily: +(actual / x.days).toFixed(1), gap });
     const base = [
-      row("demos", "Demos / meetings / pitches · wk", "demos", r.demosT, r.demos, r.demosGap),
       row("refs", "References · wk", "refs", r.refsT, r.refs, r.refsGap),
-      row("amb", "Ambassadors appointed · wk", "amb", r.ambT, r.ambs, r.ambGap),
       row("meet", "Meetings scheduled (link sent) · wk", "meet", r.meetingsT, r.meetingsSent, r.meetingsGap),
       row("fcalls", "Calls on Focused Leads · per day", "fcalls", r.focusedCallsT, r.focusedCalls, r.focusedCallsGap),
     ];
-    const products = prod.codes.map((c) => { const v = prodByUser.get(r.id)?.[c] ?? { raw: 0, actual: 0, target: 0, gap: 0 }; return row(`p-${c}`, `${displayProductCode(c)} activity · wk`, `prod:${c}`, v.target, v.actual, v.gap); });
-    return [...base, ...products];
+    // Only show an activity-bucket row once an admin has actually set a target for it in Targets Setup —
+    // unlike References/Meetings/Calls, these default to 0, so showing them unconditionally would just
+    // clutter every person's row list with untouched targets.
+    const activity = ACTIVITY_TARGET_GROUPS.filter((g) => (actByUser.get(r.id)?.[g.key]?.raw ?? 0) > 0).map((g) => { const v = actByUser.get(r.id)![g.key]; return row(`ag-${g.key}`, `${g.label} · wk`, `ag:sales:${g.key}`, v.target, v.actual, v.gap); });
+    return [...base, ...activity];
   });
+  const ambRows = (amb as unknown as R[]).map((r) => ({ ...r, ...Object.fromEntries(ACTIVITY_TARGET_GROUPS.flatMap((g) => { const v = ambActByUser.get(String(r.id))?.[g.key] ?? { raw: 0, actual: 0, target: 0, gap: 0 }; return [[`act_${g.key}`, v.actual], [`actT_${g.key}`, v.target], [`actGap_${g.key}`, v.gap]]; })) }));
   const openDetail = (r: TRow2) => setDetail({ title: `${r.metric} · ${r.person}`, items: targetDetail(ctx.ws, x.range, r.personId, r.kind) });
   const clickableNum = (n: number, r: TRow2) => <button type="button" className="btn ghost sm" style={{ padding: "0 6px" }} onClick={() => openDetail(r)}>{n}</button>;
   return <><div className="bar" style={{ flex: "none" }}>{!isAmb && <button className={`stab ${tab === "sales" ? "on" : ""}`} onClick={() => setTab("sales")}><Icon n="trend" s="s" /> Sales team</button>}<button className={`stab ${tab === "amb" ? "on" : ""}`} onClick={() => setTab("amb")}><Icon n="users" s="s" /> Ambassadors</button><span className="sample" style={{ marginLeft: "auto" }}>Weekly targets scaled to {x.periodLabel}{isAdmin && tab === "sales" ? " · admin: click a person to set their targets" : ""}</span></div>
@@ -139,9 +141,13 @@ function Targets(x: DX) {
         { k: "daily", label: "Daily avg", num: true, group: false, val: (r) => r.daily, render: (r) => clickableNum(r.daily, r) },
         { k: "actual", label: "Actual (this period)", num: true, group: false, val: (r) => r.actual, render: (r) => <button type="button" onClick={() => openDetail(r)} style={{ padding: 0, border: 0, background: "none", cursor: "pointer", width: "100%" }} title="See the leads/calls behind this number"><PctBar a={r.actual} t={r.target} /></button> },
         { k: "gap", label: "Gap", num: true, group: false, val: (r) => r.gap, render: (r) => <Gap g={r.gap} /> }]} />
-      : <DataTable<R> id="d-tg-a" title="Ambassadors · Demos 3/wk · Leads 10/wk" exportName="Ambassador targets" rows={amb as unknown as R[]} frozen={1} rowTone={(r) => (Number(r.demosGap) + Number(r.leadsGap) >= 0 ? "sage" : "rose")}
-        cols={[person(x.ctx.ws), num("demos", "Demos / meetings / pitches", (r) => <PctBar a={Number(r.demos)} t={Number(r.demosT)} />), num("demosGap", "Demo gap", (r) => <Gap g={Number(r.demosGap)} />), num("leads", "Leads added", (r) => <PctBar a={Number(r.leads)} t={Number(r.leadsT)} />), num("leadsGap", "Lead gap", (r) => <Gap g={Number(r.leadsGap)} />)]} />}
-    {editPerson && <PersonTargetsModal personId={editPerson.id} personName={editPerson.name} prodCodes={prod.codes} onClose={() => setEditPerson(null)} onSaved={() => ctx.refresh()} />}
+      : <DataTable<R> id="d-tg-a" title="Ambassadors · Demos 3/wk · Leads 10/wk" exportName="Ambassador targets" rows={ambRows} frozen={1} rowTone={(r) => (Number(r.demosGap) + Number(r.leadsGap) >= 0 ? "sage" : "rose")}
+        cols={[person(x.ctx.ws), num("demos", "Demos / meetings / pitches", (r) => <PctBar a={Number(r.demos)} t={Number(r.demosT)} />), num("demosGap", "Demo gap", (r) => <Gap g={Number(r.demosGap)} />), num("leads", "References (leads added)", (r) => <PctBar a={Number(r.leads)} t={Number(r.leadsT)} />), num("leadsGap", "References gap", (r) => <Gap g={Number(r.leadsGap)} />),
+          ...ACTIVITY_TARGET_GROUPS.flatMap((g) => [
+            num(`act_${g.key}`, `${g.label} · wk`, (r) => <button type="button" onClick={() => setDetail({ title: `${g.label} · ${r.person}`, items: targetDetail(ctx.ws, x.range, String(r.id), `ag:amb:${g.key}`) })} style={{ padding: 0, border: 0, background: "none", cursor: "pointer", width: "100%" }}><PctBar a={Number(r[`act_${g.key}`])} t={Number(r[`actT_${g.key}`])} /></button>),
+            num(`actGap_${g.key}`, `${g.label} gap`, (r) => <Gap g={Number(r[`actGap_${g.key}`])} />),
+          ])]} />}
+    {editPerson && <PersonTargetsModal personId={editPerson.id} personName={editPerson.name} onClose={() => setEditPerson(null)} onSaved={() => ctx.refresh()} />}
     {detail && <TargetDetailModal title={detail.title} items={detail.items} onClose={() => setDetail(null)} />}</>;
 }
 D.targets = (x) => <Targets {...x} />;
@@ -159,14 +165,14 @@ const TargetRow = ({ label, entry, onChange }: { label: string; entry: Entry; on
   <input type="number" min={0} value={entry.value} onChange={(e) => onChange({ ...entry, value: Math.max(0, Math.round(Number(e.target.value) || 0)) })} style={{ height: 30, border: "1px solid var(--line)", borderRadius: 6, padding: "0 8px", fontSize: 13, textAlign: "right" }} />
   <select value={entry.unit} onChange={(e) => onChange({ ...entry, unit: e.target.value as Cadence })} style={{ height: 30, border: "1px solid var(--line)", borderRadius: 6, fontSize: 12.5 }}>{CADENCES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
 </div>;
-function PersonTargetsModal({ personId, personName, prodCodes, onClose, onSaved }: { personId: string; personName: string; prodCodes: string[]; onClose: () => void; onSaved: () => void }) {
+export function PersonTargetsModal({ personId, personName, onClose, onSaved }: { personId: string; personName: string; onClose: () => void; onSaved: () => void }) {
   const { ws } = useCrm(); const toast = useToast(); const t = ws.targets[personId] ?? {};
   const [demos, setDemos] = useState<Entry>({ value: t.demos ?? 3, unit: "weekly" });
   const [refs, setRefs] = useState<Entry>({ value: t.references ?? 15, unit: "weekly" });
   const [amb, setAmb] = useState<Entry>({ value: t.ambassadors ?? 3, unit: "weekly" });
   const [meet, setMeet] = useState<Entry>({ value: t.meetings ?? 3, unit: "weekly" });
   const [fcalls, setFcalls] = useState<Entry>({ value: t.focusedCalls ?? 20, unit: "daily" });
-  const [products, setProducts] = useState<Record<string, Entry>>(() => Object.fromEntries(prodCodes.map((c) => [c, { value: t.products?.[c] ?? 0, unit: "weekly" as Cadence }])));
+  const [activity, setActivity] = useState<Record<string, Entry>>(() => Object.fromEntries(ACTIVITY_TARGET_GROUPS.map((g) => [g.key, { value: t.activity?.[g.key] ?? 0, unit: "weekly" as Cadence }])));
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
@@ -176,21 +182,22 @@ function PersonTargetsModal({ personId, personName, prodCodes, onClose, onSaved 
       ambassadors: toBaseCadence(amb.value, amb.unit, "weekly"),
       meetings: toBaseCadence(meet.value, meet.unit, "weekly"),
       focused_calls: toBaseCadence(fcalls.value, fcalls.unit, "daily"),
-      product_targets: Object.fromEntries(prodCodes.map((c) => [c, toBaseCadence(products[c].value, products[c].unit, "weekly")])),
+      activity_targets: Object.fromEntries(ACTIVITY_TARGET_GROUPS.map((g) => [g.key, toBaseCadence(activity[g.key].value, activity[g.key].unit, "weekly")])),
     });
     setBusy(false); toast(res.message);
     if (res.ok) { onSaved(); onClose(); }
   };
-  return <Win small title={`Targets · ${personName}`} onClose={onClose}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+  return <Win small title={`Targets · ${personName}`} onClose={onClose}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10, maxHeight: "80vh", overflow: "auto" }}>
     <p style={{ margin: 0, fontSize: 11.5, color: "var(--muted)" }}>Enter each target in whichever cadence is easiest — daily, weekly or monthly — it&apos;s converted automatically.</p>
     <TargetRow label="Demos / meetings / pitches" entry={demos} onChange={setDemos} />
     <TargetRow label="References" entry={refs} onChange={setRefs} />
     <TargetRow label="Ambassadors appointed" entry={amb} onChange={setAmb} />
     <TargetRow label="Meetings scheduled (link sent)" entry={meet} onChange={setMeet} />
     <TargetRow label="Calls on Focused Leads" entry={fcalls} onChange={setFcalls} />
-    {prodCodes.length > 0 && <div style={{ borderTop: "1px solid var(--line-2)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 10 }}>
-      {prodCodes.map((c) => <TargetRow key={c} label={`${displayProductCode(c)} activity`} entry={products[c]} onChange={(e) => setProducts((p) => ({ ...p, [c]: e }))} />)}
-    </div>}
+    <div style={{ borderTop: "1px solid var(--line-2)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 10 }}>
+      <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--muted)" }}>Activity targets (stage-wise, shown on Targets · Surplus/Deficit)</span>
+      {ACTIVITY_TARGET_GROUPS.map((g) => <TargetRow key={g.key} label={g.label} entry={activity[g.key]} onChange={(e) => setActivity((p) => ({ ...p, [g.key]: e }))} />)}
+    </div>
     <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, borderTop: "1px solid var(--line-2)", paddingTop: 10 }}>
       <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
       <button className="btn red" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save targets"}</button>

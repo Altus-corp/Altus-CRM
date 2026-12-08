@@ -2304,6 +2304,13 @@ export async function createManualLead(
   const productId = productIds[0] ?? "";
   const stageId = String(formData.get("stageId") ?? "");
   const ambassadorId = String(formData.get("ambassadorId") ?? "").trim();
+  // Set when the lead came through "Add more details" (the manual-add flow's optional detail slider) —
+  // extra custom fields entered there are seeded straight into custom_data at creation, same as company name.
+  let extraCustomData: Record<string, string> = {};
+  const customDataRaw = String(formData.get("customData") ?? "");
+  if (customDataRaw) {
+    try { const parsed = JSON.parse(customDataRaw); if (parsed && typeof parsed === "object") extraCustomData = Object.fromEntries(Object.entries(parsed).filter(([, v]) => typeof v === "string" && v.trim()).map(([k, v]) => [k, String(v).trim()])); } catch { /* ignore malformed input */ }
+  }
   if (
     !firstName ||
     firstName.length > 120 ||
@@ -2382,7 +2389,7 @@ export async function createManualLead(
       created_by: user.userId,
       lead_database: "leads",
       channel_partner_ids: ambassadorId ? [ambassadorId] : [],
-      ...(companyName ? { custom_data: { company_name: companyName } } : {}),
+      ...((companyName || Object.keys(extraCustomData).length) ? { custom_data: { ...extraCustomData, ...(companyName ? { company_name: companyName } : {}) } } : {}),
     })
     .select("id, assigned_to")
     .single();
@@ -4902,13 +4909,15 @@ export async function updateLeadResolutionInline(formData: FormData, presetUser?
     assignmentId,
     presetUser,
   );
-  const { data: mapping, error: mappingError } = await supabase
+  // Fails open the same way the pickers do (components/crm2/LeadWindow.tsx's availableResolutions,
+  // ResolutionPicker's options): a product with no resolution mappings configured yet shows every
+  // resolution as a choice, so this check only enforces the mapping once the product actually has one.
+  const { data: productMappings, error: productMappingsError } = await supabase
     .from("lead_product_resolutions")
-    .select("id")
-    .eq("product_id", lead.product_id)
-    .eq("resolution_id", resolutionId)
-    .maybeSingle();
-  if (mappingError || !mapping)
+    .select("id, resolution_id")
+    .eq("product_id", lead.product_id);
+  if (productMappingsError) throw new Error(productMappingsError.message);
+  if (productMappings.length && !productMappings.some((m) => m.resolution_id === resolutionId))
     throw new Error("Choose a call resolution for this lead's product.");
   const update: {
     latest_resolution_id: string;

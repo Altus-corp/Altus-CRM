@@ -1,7 +1,8 @@
 "use client";
 // Sidebars per module + every page. Table pages = filter bar → KPI chips → table (≈80% of the screen).
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { BUCKETS, BUCKET, TONES, dashesFor, primaryRole, type BucketKey, type Tone } from "@/app/lib/crm2/config";
+import dynamic from "next/dynamic";
+import { ACTIVITY_TARGET_GROUPS, BUCKETS, BUCKET, TONES, dashesFor, primaryRole, type BucketKey, type Tone } from "@/app/lib/crm2/config";
 import { indiaToday } from "@/app/lib/lead-event-schedule";
 import * as M from "@/app/lib/crm2/metrics";
 import type { LeadRow, Workspace } from "@/app/lib/crm2/types";
@@ -10,6 +11,7 @@ import { LeadsManagementApi } from "@/components/marketplace/leads-management-ap
 import { AdminTeamsPage } from "./teams-board";
 import { ReportingSetupPage } from "./reporting-setup-board";
 import { AdminColumnsPage, AdminDropdownsPage, AdminLeadConfigPage, AdminProductsPage } from "./lead-config-board";
+import { PersonTargetsModal } from "./dashboards";
 import { CreateAmbassadorAccountModal } from "@/components/ambassadors/create-ambassador-account-modal";
 import { AmbassadorAddModal } from "@/components/ambassadors/ambassador-add-modal";
 import { displayProductCode } from "@/app/lib/product-display";
@@ -27,6 +29,10 @@ import { FilterBar, KpiBar } from "./bars";
 import { applyFilters, groupLeadsByProduct, hiddenWithCustom, leadBulk, leadBulkAddValue, leadCard, leadCols, leadEditor, leadFilters, leadKpis, leadTone, useLeadEditor, type FilterDef, type FilterState, type Kpi } from "./leads";
 import { Avatar, Icon, Pill, Popover, Win, cap, fdt, toneStyle, usePop, useToast } from "./ui";
 
+// Self-contained BNI-style referral module (own Supabase tables, own CSS) — loaded only when its page is
+// actually opened, same lazy-loading pattern the module itself already uses for its own sub-views.
+const GiveAskApp = dynamic(() => import("@/components/give-ask/GiveAskApp").then((m) => m.GiveAskApp), { ssr: false });
+
 export type NavItem = { id: string; label: string; icon?: string; cnt?: number; group?: string };
 export function sidebar(ctx: Ctx, mod: string): NavItem[] {
   const { ws } = ctx; const isAdmin = ws.roles.includes("admin"); const isMgr = isAdmin || ws.roles.includes("sales_manager");
@@ -34,6 +40,7 @@ export function sidebar(ctx: Ctx, mod: string): NavItem[] {
   const canCustomize = isAdmin || ws.roles.includes("sales_manager") || ws.roles.includes("sales_executive");
   const live = ws.rows.filter(M.isLive);
   if (mod === "dashboards") return dashesFor(ws.roles).map((d) => ({ id: d.id, label: d.label, icon: d.icon }));
+  if (mod === "marketing") return [{ id: "give-and-ask", label: "Give and Ask", icon: "users" }];
   if (mod === "sales") return [
     { id: "leads", label: isMgr ? "Leads Master" : "My Leads", icon: "list", cnt: live.length },
     { id: "focus-leads", label: "Focused Leads", icon: "fire", cnt: live.filter((r) => r.focusedOn === indiaToday()).length },
@@ -244,6 +251,7 @@ export function PageBody({ mod, page }: { mod: string; page: string }) {
     if (page === "all" && ws.roles.includes("admin")) return <AmbassadorTable />;
     if (page === "leads") return <LeadPage pid="amb-leads" rows={[...ws.rows.filter((r) => r.ambassador), ...ws.ambassadorManagedRows]} group="ambassador" />;
   }
+  if (mod === "marketing" && page === "give-and-ask") return <GiveAskApp embedded />;
   if (mod === "admin" && page === "targets") return <TargetsSetup />;
   if (mod === "admin" && page === "users") return <AdminUsersPage />;
   if (mod === "admin" && page === "marketplace") return <AdminMarketplacePage />;
@@ -332,13 +340,33 @@ function AmbassadorTable() {
   const kpis = (rs: AmbRow[]): Kpi<AmbRow>[] => [{ k: "all", n: rs.length, label: "Ambassadors", tone: "slate" }, { k: "z", n: rs.filter((r) => !r.leads30).length, label: "No leads in 30 d", tone: "rose", test: (r) => !r.leads30 }, { k: "h", n: rs.filter((r) => r.hot).length, label: "With hot leads", tone: "mint", test: (r) => r.hot > 0 }];
   return <TablePage pid="amb" rows={rows} filters={[]} kpis={kpis} table={(shown, q) => <DataTable<AmbRow> id="amb-all" rows={shown} q={q} cols={cols} views={["table", "cards"]} exportName="Ambassadors" frozen={1} />} />;
 }
-type TRow = { id: string; person: string; kind: string; demos: number; references_per_week: number; ambassadors: number; calls_per_day: number; leads: number };
+type TRow = { id: string; person: string; kind: string; demos: number; references_per_week: number; ambassadors: number; calls_per_day: number; leads: number; pitched: number; proposal: number; delivered: number };
 function TargetsSetup() {
-  const { ws } = useCrm(); const toast = useToast(); const [rows, setRows] = useState<TRow[]>(() => ws.people.filter((p) => p.roles.some((r) => r === "sales_executive" || r === "sales_manager" || r === "consultant" || r === "ambassador")).map((p) => { const t = ws.targets[p.id] ?? {}; return { id: p.id, person: p.name, kind: p.roles.includes("ambassador") ? "Ambassador" : "Sales", demos: t.demos ?? 3, references_per_week: t.references ?? 15, ambassadors: t.ambassadors ?? 3, calls_per_day: t.callsPerDay ?? 60, leads: t.leads ?? 10 }; }));
+  const { ws, refresh } = useCrm(); const toast = useToast(); const [editPerson, setEditPerson] = useState<{ id: string; name: string } | null>(null);
+  const activityKeys = new Set(ACTIVITY_TARGET_GROUPS.map((g) => g.key as string));
+  const [rows, setRows] = useState<TRow[]>(() => ws.people.filter((p) => p.roles.some((r) => r === "sales_executive" || r === "sales_manager" || r === "consultant" || r === "ambassador")).map((p) => { const t = ws.targets[p.id] ?? {}; return { id: p.id, person: p.name, kind: p.roles.includes("ambassador") ? "Ambassador" : "Sales", demos: t.demos ?? 3, references_per_week: t.references ?? 15, ambassadors: t.ambassadors ?? 3, calls_per_day: t.callsPerDay ?? 60, leads: t.leads ?? 10, pitched: t.activity?.pitched ?? 0, proposal: t.activity?.proposal ?? 0, delivered: t.activity?.delivered ?? 0 }; }));
   const n = (k: keyof TRow, label: string): Col<TRow> => ({ k, label, num: true, group: false, edit: { type: "text" } });
-  return <DataTable<TRow> id="admin-targets" title="Weekly targets — click a number to edit, or select rows → Change field" rows={rows} group="kind" exportName="Targets" frozen={1}
-    cols={[{ k: "person", label: "Person", group: false, render: (r) => <b>{r.person}</b> }, { k: "kind", label: "Type" }, n("demos", "Demos / meetings / pitches per week"), n("references_per_week", "References per week"), n("ambassadors", "Ambassadors appointed per week"), n("calls_per_day", "Calls per day"), n("leads", "Leads added per week")]}
-    onEdit={async (rs, col, v) => { const val = Math.max(0, Math.round(Number(v) || 0)); for (const r of rs) { const res = await v2SaveTarget(r.id, { [col.k]: val }); if (!res.ok) return toast(res.message); } setRows((all) => all.map((x) => (rs.some((r) => r.id === x.id) ? { ...x, [col.k]: val } : x))); toast(`Saved for ${rs.length}`); }} />;
+  // References (Sales) and Leads added (Ambassador) are the same real-world thing — a lead attributed to that
+  // person — just stored in two different columns depending on role. One column, reading/writing whichever
+  // field actually applies to that row's Type, instead of showing both (one of which is always a dead 0/unused).
+  const refOrLeads: Col<TRow> = { k: "refOrLeads", label: "References / Leads added per week", num: true, group: false, edit: { type: "text" }, val: (r) => (r.kind === "Ambassador" ? r.leads : r.references_per_week) };
+  return <>
+    <DataTable<TRow> id="admin-targets" title="Weekly targets — click a number to edit, select rows → Change field, or open a person to set targets in daily, weekly or monthly terms" rows={rows} group="kind" exportName="Targets" frozen={1}
+      cols={[{ k: "person", label: "Person", group: false, render: (r) => <button type="button" className="pi" style={{ padding: 0, border: 0, background: "none", textAlign: "left" }} onClick={() => setEditPerson({ id: r.id, name: r.person })} title="Set all targets, in daily/weekly/monthly"><b>{r.person}</b></button> }, { k: "kind", label: "Type" }, refOrLeads, n("calls_per_day", "Calls per day"),
+        ...ACTIVITY_TARGET_GROUPS.map((g) => n(g.key as keyof TRow, `${g.label} per week`))]}
+      onEdit={async (rs, col, v) => {
+        const val = Math.max(0, Math.round(Number(v) || 0));
+        const isActivity = activityKeys.has(col.k as string);
+        for (const r of rs) {
+          const field = col.k === "refOrLeads" ? (r.kind === "Ambassador" ? "leads" : "references_per_week") : col.k;
+          const patch = isActivity ? { activity_targets: { ...(ws.targets[r.id]?.activity ?? {}), [col.k]: val } } : { [field]: val };
+          const res = await v2SaveTarget(r.id, patch);
+          if (!res.ok) return toast(res.message);
+        }
+        setRows((all) => all.map((x) => { if (!rs.some((r) => r.id === x.id)) return x; const field = col.k === "refOrLeads" ? (x.kind === "Ambassador" ? "leads" : "references_per_week") : col.k; return { ...x, [field]: val }; })); toast(`Saved for ${rs.length}`);
+      }} />
+    {editPerson && <PersonTargetsModal personId={editPerson.id} personName={editPerson.name} onClose={() => setEditPerson(null)} onSaved={() => refresh()} />}
+  </>;
 }
 const roleTone = (role?: AppRole): Tone => (role === "admin" ? "rose" : role === "sales_manager" ? "sky" : role === "sales_executive" ? "mint" : role === "consultant" ? "aqua" : role === "ambassador" ? "peach" : "lav");
 /** First ambassador's name + a "+N" badge — click it to expand the rest of the list below, in place. */

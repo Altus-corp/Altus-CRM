@@ -87,7 +87,7 @@ export async function loadWorkspace(user: User): Promise<Workspace> {
     db.from("lead_table_columns").select("field_key, label, source, position, field_type, options, computed_from").order("position"),
     db.from("crm_resolution_buckets").select("resolution_id, bucket"),
     db.from("crm_hygiene_rules").select("field_key, label, from_bucket, weight, is_active").eq("is_active", true),
-    db.from("crm_targets").select("user_id, demos, references_per_week, ambassadors, calls_per_day, leads, meetings, focused_calls, product_targets"),
+    db.from("crm_targets").select("user_id, demos, references_per_week, ambassadors, calls_per_day, leads, meetings, focused_calls, activity_targets"),
     db.from("lead_product_resolutions").select("product_id, resolution_id").eq("is_active", true),
   ]);
   if (bucketRes.error || hygRes.error || tgtRes.error) warnings.push("Run supabase/migrations/20261117_crm_v2_ui.sql and 20261123_add_target_product_meeting_calls.sql to enable editable buckets, hygiene rules and targets (defaults in use).");
@@ -110,7 +110,7 @@ export async function loadWorkspace(user: User): Promise<Workspace> {
     ? hygRes.data.map((h: Raw) => ({ key: s(h.field_key), label: s(h.label), fromBucket: (h.from_bucket as BucketKey) || "followup", weight: Number(h.weight) || 1 }))
     : [{ key: "email", label: "Email", fromBucket: "followup", weight: 2 }, ...columns.filter((c) => c.source === "custom").slice(0, 12).map((c) => ({ key: c.key, label: c.label, fromBucket: "followup" as BucketKey, weight: 1 }))];
   const targets: Record<string, TargetSet> = {};
-  (tgtRes.data ?? []).forEach((t: Raw) => { targets[s(t.user_id)] = { demos: Number(t.demos) || undefined, references: Number(t.references_per_week) || undefined, ambassadors: Number(t.ambassadors) || undefined, callsPerDay: Number(t.calls_per_day) || undefined, leads: Number(t.leads) || undefined, meetings: Number(t.meetings) || undefined, focusedCalls: Number(t.focused_calls) || undefined, products: t.product_targets && typeof t.product_targets === "object" ? t.product_targets as Record<string, number> : undefined }; });
+  (tgtRes.data ?? []).forEach((t: Raw) => { targets[s(t.user_id)] = { demos: Number(t.demos) || undefined, references: Number(t.references_per_week) || undefined, ambassadors: Number(t.ambassadors) || undefined, callsPerDay: Number(t.calls_per_day) || undefined, leads: Number(t.leads) || undefined, meetings: Number(t.meetings) || undefined, focusedCalls: Number(t.focused_calls) || undefined, activity: t.activity_targets && typeof t.activity_targets === "object" ? t.activity_targets as Record<string, number> : undefined }; });
 
   /* assignments (lead × product) */
   const sel = "id, lead_id, product_id, stage_id, latest_resolution_id, assigned_to, assigned_at, next_follow_up_at, focused_on, is_new_inbound, is_active, updated_at, ambassador_user_id, ambassador_signed_agreement_link, conversion_amount, lead:leads!inner(id, lead_number, first_name, last_name, email, phone, phone_key, created_at, custom_data, lead_database, ambassador_imported_by, created_by)";
@@ -257,17 +257,26 @@ export async function loadWorkspace(user: User): Promise<Workspace> {
   const unassignedRows: LeadRow[] = isAmbassadorOnly ? [] : (await pageAll<Raw>((from, to) => db.from("lead_product_assignments").select(sel).eq("is_active", true).is("assigned_to", null).order("created_at", { ascending: false }).range(from, to) as unknown as PromiseLike<{ data: Raw[] | null; error: { message: string } | null }>, 5000)).data.map(buildRow);
 
   /* meetings, references, ambassador appointments, ambassador lead inflow */
-  const [zoom, meet, refs, ambL] = await Promise.all([
+  const [zoom, meet, refs, ambL, ambCp] = await Promise.all([
     db.from("lead_zoom_meetings").select("host_user_id, start_time, created_at, lead_id").gte("start_time", since60).limit(5000),
     db.from("lead_google_meetings").select("host_user_id, start_time, created_at, lead_id").gte("start_time", since60).limit(5000),
     db.from("leads").select("created_by, created_at, id, first_name, last_name").eq("lead_database", "reference_leads").gte("created_at", since60).limit(10000),
     db.from("leads").select("ambassador_imported_by, created_at, id, first_name, last_name").not("ambassador_imported_by", "is", null).gte("created_at", since60).limit(10000),
+    // A lead a sales person tags to an Ambassador (Channel Partner picker / bulk-upload Ambassador dropdown)
+    // is just as much "their reference" as one the Ambassador submits themselves, but it never touches
+    // ambassador_imported_by — it only writes lead_channel_partners. Merge both sources below so an
+    // Ambassador's "Leads added" target actually counts leads assigned to them, not just self-submitted ones.
+    db.from("lead_channel_partners").select("ambassador_id, assigned_at, lead_id, lead:leads(first_name, last_name)").gte("assigned_at", since60).limit(10000),
   ]);
   const t0 = Date.now();
   const meetings: MeetEv[] = [...(zoom.data ?? []).map((m: Raw) => ({ ...m, kind: "Zoom" })), ...(meet.data ?? []).map((m: Raw) => ({ ...m, kind: "Google Meet" }))].map((m: Raw) => ({ u: s(m.host_user_id), t: s(m.start_time), sentAt: s(m.created_at) || s(m.start_time), kind: s(m.kind), leadId: s(m.lead_id), upcoming: new Date(s(m.start_time)).getTime() > t0 }));
   const leadName = (r: Raw) => [r.first_name, r.last_name].filter(Boolean).join(" ") || "Lead";
   const references: SimpleEv[] = (refs.data ?? []).map((r: Raw) => ({ u: s(r.created_by), t: s(r.created_at), leadId: s(r.id), name: leadName(r) }));
-  const ambLeads: SimpleEv[] = (ambL.data ?? []).map((r: Raw) => ({ u: s(r.ambassador_imported_by), t: s(r.created_at), leadId: s(r.id), name: leadName(r) }));
+  const ambLeadKeys = new Set<string>();
+  const ambLeads: SimpleEv[] = [
+    ...(ambL.data ?? []).map((r: Raw) => { ambLeadKeys.add(`${s(r.ambassador_imported_by)}:${s(r.id)}`); return { u: s(r.ambassador_imported_by), t: s(r.created_at), leadId: s(r.id), name: leadName(r) }; }),
+    ...(ambCp.data ?? []).filter((r: Raw) => !ambLeadKeys.has(`${s(r.ambassador_id)}:${s(r.lead_id)}`)).map((r: Raw) => ({ u: s(r.ambassador_id), t: s(r.assigned_at), leadId: s(r.lead_id), name: leadName((r.lead as Raw) ?? {}) })),
+  ];
   let ambassadorTargetLeads: SimpleEv[] | undefined;
   if (isAmbassadorOnly) {
     const targetLeads = new Map<string, SimpleEv>();

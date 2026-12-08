@@ -1,6 +1,6 @@
 "use client";
 // Lead detail opens as a WINDOW (not a side panel): ‹ › moves through the list it came from; maximise; tabs.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BUCKET, resolutionRequiresCancellationNote, resolutionRequiresConversionAmount, resolutionRequiresFollowUp, TONES, type Tone } from "@/app/lib/crm2/config";
 import { displayProductCode } from "@/app/lib/product-display";
 import { isChannelPartnerColumn } from "@/app/lib/channel-partner";
@@ -57,9 +57,16 @@ function ClampedText({ text, words = 50 }: { text: string; words?: number }) {
   if (parts.length <= words) return <>{text}</>;
   return <>{open ? text : parts.slice(0, words).join(" ") + "…"} <button type="button" className="tli-more" onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}>{open ? "Show less" : "Read more"}</button></>;
 }
-export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: LeadRow[]; onClose: () => void; onNav: (r: LeadRow) => void }) {
+/** Set only for the "Add more details" flow off the manual Add Lead form: `row` is then a synthetic,
+ * not-yet-created LeadRow — every field here edits local state (`draftPatch` below) instead of calling a
+ * server action, every tab/action that needs a real lead_id or assignment_id is hidden, and the header
+ * shows a Save button (the only place this screen ever does) that hands the fully-filled-in row back to
+ * `onSave`, which actually creates the lead. */
+export type LeadDraft = { productIds: string[]; saving: boolean; onBack: () => void; onSave: (lead: LeadRow) => void };
+export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow; list: LeadRow[]; onClose: () => void; onNav: (r: LeadRow) => void; draft?: LeadDraft }) {
   const ctx = useCrm(); const { ws } = ctx; const toast = useToast();
-  const l = ws.rows.find((x) => x.id === row.id) ?? row; const b = BUCKET[l.bucket]; const miss = missingFields(ws, l);
+  const [draftPatch, setDraftPatch] = useState<Partial<LeadRow>>({});
+  const l = draft ? { ...row, ...draftPatch } : (ws.rows.find((x) => x.id === row.id) ?? row); const b = BUCKET[l.bucket]; const miss = missingFields(ws, l);
   // New lead screen toggle — a pure visual skin (adds the "v2" class below), never changes what loads or
   // saves: same tabs, same server actions, same data for both looks. Remembered per browser via localStorage.
   const [v2, setV2] = useState(() => { try { return typeof window !== "undefined" && localStorage.getItem("crm2-lead-v2") === "1"; } catch { return false; } });
@@ -80,11 +87,11 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
   const [productNonce, setProductNonce] = useState(0); const [removing, setRemoving] = useState<string | null>(null);
   const [typeBusy, setTypeBusy] = useState(false);
   const [transcriptsFor, setTranscriptsFor] = useState<{ leadId: string; data: TranscriptRow[] } | null>(null); const transcripts = transcriptsFor?.leadId === l.leadId ? transcriptsFor.data : null; const [openTranscript, setOpenTranscript] = useState<string | null>(null); const [openSummaryFor, setOpenSummaryFor] = useState<string | null>(null);
-  useEffect(() => { let live = true; v2LeadProductAssignments(l.leadId).then((items) => { if (live) setProductsFor({ leadId: l.leadId, items }); }).catch(() => { if (live) { setProductsFor(null); toast("Unable to load products."); } }); return () => { live = false; }; }, [l.leadId, productNonce, toast]);
+  useEffect(() => { if (draft) return; let live = true; v2LeadProductAssignments(l.leadId).then((items) => { if (live) setProductsFor({ leadId: l.leadId, items }); }).catch(() => { if (live) { setProductsFor(null); toast("Unable to load products."); } }); return () => { live = false; }; }, [draft, l.leadId, productNonce, toast]);
   // Altus Contacts' call-detail endpoint returns an AI summary (plus key points, sentiment, etc.) alongside
   // the transcript — fetched once per lead (used by both the Activity tab's per-call "View AI summary" and
   // the Calls tab's "Call summaries" section, matched to the right call via metadata.call_id).
-  useEffect(() => { let live = true; fetch(`/api/leads/${l.leadId}/transcripts`).then((r) => r.json()).then((j) => { if (!live) return; setOpenTranscript(null); setOpenSummaryFor(null); setTranscriptsFor({ leadId: l.leadId, data: j.ok ? j.transcripts : [] }); }).catch(() => live && setTranscriptsFor({ leadId: l.leadId, data: [] })); return () => { live = false; }; }, [l.leadId]);
+  useEffect(() => { if (draft) return; let live = true; fetch(`/api/leads/${l.leadId}/transcripts`).then((r) => r.json()).then((j) => { if (!live) return; setOpenTranscript(null); setOpenSummaryFor(null); setTranscriptsFor({ leadId: l.leadId, data: j.ok ? j.transcripts : [] }); }).catch(() => live && setTranscriptsFor({ leadId: l.leadId, data: [] })); return () => { live = false; }; }, [draft, l.leadId]);
   const bantRefs = useRef<Record<string, HTMLSelectElement | null>>({});
   const [dmPrompt, setDmPrompt] = useState<{ field: BantField; prevValue: string } | null>(null);
   const [bantPrompt, setBantPrompt] = useState<{ field: Exclude<BantField, "a">; prevValue: string } | null>(null);
@@ -96,18 +103,23 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
   const [convBusy, setConvBusy] = useState(false);
   const [cancelPrompt, setCancelPrompt] = useState<{ res: ResolutionDef; note: string } | null>(null);
   const [cancelBusy, setCancelBusy] = useState(false);
-  useEffect(() => { if (tab !== "activity" && tab !== "notes" && tab !== "attachments" && tab !== "calls") return; let live = true; fetch(`/api/leads/${l.leadId}/activities?assignmentId=${l.id}`).then((r) => r.json()).then((j) => live && setActsFor({ key: actKey, data: j.ok ? j.activities : [], restriction: j.ok ? (j.restriction ?? null) : null })).catch(() => live && setActsFor({ key: actKey, data: [], restriction: null })); return () => { live = false; }; }, [tab, l.leadId, l.id, actKey, activitiesNonce]);
+  useEffect(() => { if (draft || (tab !== "activity" && tab !== "notes" && tab !== "attachments" && tab !== "calls")) return; let live = true; fetch(`/api/leads/${l.leadId}/activities?assignmentId=${l.id}`).then((r) => r.json()).then((j) => live && setActsFor({ key: actKey, data: j.ok ? j.activities : [], restriction: j.ok ? (j.restriction ?? null) : null })).catch(() => live && setActsFor({ key: actKey, data: [], restriction: null })); return () => { live = false; }; }, [draft, tab, l.leadId, l.id, actKey, activitiesNonce]);
   // Altus Contacts calls aren't pushed into the CRM by a webhook — they're pulled on demand, matched by this
   // lead's phone number so a call placed by ANY user (not just whoever opens this lead) still shows up here.
-  useEffect(() => { if (!ctx.canEdit) return; let live = true; v2SyncLeadCalls({ leadId: l.leadId, assignmentId: l.id }).then((r) => { if (live && r.ok) setActivitiesNonce((n) => n + 1); }).catch(() => undefined); return () => { live = false; }; }, [l.leadId, l.id, ctx.canEdit]);
-  useEffect(() => { if (tab !== "meetings") return; let live = true; fetch(`/api/leads/${l.leadId}/meetings?assignmentId=${l.id}`).then((r) => r.json()).then((j) => live && setMeetingsFor({ key: actKey, data: j.ok ? j.meetings : [] })).catch(() => live && setMeetingsFor({ key: actKey, data: [] })); return () => { live = false; }; }, [tab, l.leadId, l.id, actKey, meetingsNonce]);
-  useEffect(() => { if (tab !== "proposals") return; let live = true; fetch(`/api/leads/${l.leadId}/proposals?assignmentId=${l.id}`).then((r) => r.json()).then((j) => live && setPropsFor({ key: actKey, data: j.ok ? j.proposals : [] })).catch(() => live && setPropsFor({ key: actKey, data: [] })); return () => { live = false; }; }, [tab, l.leadId, l.id, actKey, propsNonce]);
-  useEffect(() => { if (tab !== "proposals") return; let live = true; fetch(`/api/leads/${l.leadId}/contacts?assignmentId=${l.id}`).then((r) => r.json()).then((j) => { if (!live) return; const rows = j.ok ? j.contacts as { id: string; first_name: string; last_name: string | null; email: string | null; phone: string | null; contact_type: "primary" | "secondary" }[] : []; setContactsFor({ key: actKey, data: rows.map((c) => ({ id: c.id, name: [c.first_name, c.last_name].filter(Boolean).join(" ") || "Contact", email: c.email, phone: c.phone, contactType: c.contact_type })) }); }).catch(() => live && setContactsFor({ key: actKey, data: [] })); return () => { live = false; }; }, [tab, l.leadId, l.id, actKey]);
+  useEffect(() => { if (draft || !ctx.canEdit) return; let live = true; v2SyncLeadCalls({ leadId: l.leadId, assignmentId: l.id }).then((r) => { if (live && r.ok) setActivitiesNonce((n) => n + 1); }).catch(() => undefined); return () => { live = false; }; }, [draft, l.leadId, l.id, ctx.canEdit]);
+  useEffect(() => { if (draft || tab !== "meetings") return; let live = true; fetch(`/api/leads/${l.leadId}/meetings?assignmentId=${l.id}`).then((r) => r.json()).then((j) => live && setMeetingsFor({ key: actKey, data: j.ok ? j.meetings : [] })).catch(() => live && setMeetingsFor({ key: actKey, data: [] })); return () => { live = false; }; }, [draft, tab, l.leadId, l.id, actKey, meetingsNonce]);
+  useEffect(() => { if (draft || tab !== "proposals") return; let live = true; fetch(`/api/leads/${l.leadId}/proposals?assignmentId=${l.id}`).then((r) => r.json()).then((j) => live && setPropsFor({ key: actKey, data: j.ok ? j.proposals : [] })).catch(() => live && setPropsFor({ key: actKey, data: [] })); return () => { live = false; }; }, [draft, tab, l.leadId, l.id, actKey, propsNonce]);
+  useEffect(() => { if (draft || tab !== "proposals") return; let live = true; fetch(`/api/leads/${l.leadId}/contacts?assignmentId=${l.id}`).then((r) => r.json()).then((j) => { if (!live) return; const rows = j.ok ? j.contacts as { id: string; first_name: string; last_name: string | null; email: string | null; phone: string | null; contact_type: "primary" | "secondary" }[] : []; setContactsFor({ key: actKey, data: rows.map((c) => ({ id: c.id, name: [c.first_name, c.last_name].filter(Boolean).join(" ") || "Contact", email: c.email, phone: c.phone, contactType: c.contact_type })) }); }).catch(() => live && setContactsFor({ key: actKey, data: [] })); return () => { live = false; }; }, [draft, tab, l.leadId, l.id, actKey]);
   const idx = list.findIndex((x) => x.id === l.id); const nav = (d: number) => { if (!list.length) return; onNav(list[(idx + d + list.length) % list.length]); };
-  const save = async (field: string, value: string, patch: Partial<LeadRow>) => { const r = await v2UpdateField([{ leadId: l.leadId, assignmentId: l.id }], field, value); toast(r.message); if (r.ok) ctx.patchRows([l.id], patch); };
+  const save = async (field: string, value: string, patch: Partial<LeadRow>) => {
+    if (draft) { setDraftPatch((p) => ({ ...p, ...patch })); return; }
+    const r = await v2UpdateField([{ leadId: l.leadId, assignmentId: l.id }], field, value); toast(r.message); if (r.ok) ctx.patchRows([l.id], patch);
+  };
   // The photo is keyed by phone (lead_photos), so it shows for every lead/assignment sharing this
-  // contact's number — patch every row with that phone, not just this one.
+  // contact's number — patch every row with that phone, not just this one. (Not offered pre-creation —
+  // there's no lead/assignment id yet to attach the upload to.)
   const uploadPhoto = async (file: File) => {
+    if (draft) return;
     setPhotoBusy(true);
     try {
       const uploaded = await uploadLeadAttachment(l.leadId, l.id, file);
@@ -120,6 +132,9 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
   // opens the prompt; the select itself gets reverted to its previous value if the admin cancels.
   const handleBantChange = async (field: BantField, value: string) => {
     const prevValue = l.custom[bantCustomKey(field)] ?? "";
+    // Pre-creation there's no lead yet to attach a decision-maker contact to — just record the value and
+    // skip straight past the "Confirmed" detail prompts a saved lead would show.
+    if (draft) { setDraftPatch((p) => ({ ...p, custom: { ...l.custom, [bantCustomKey(field)]: value } })); return; }
     // Only ask for the decision maker when this lead doesn't already have one on file — re-confirming
     // Authority (e.g. after toggling it to Assumed and back) must not re-prompt for details it already has.
     if (field === "a" && value === "Confirmed" && !l.custom.bant_decision_maker_name) { setDmForm({ firstName: "", lastName: "", phone: "", email: "", markPrimary: false }); setDmPrompt({ field, prevValue }); return; }
@@ -190,8 +205,9 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
   // (same label, different field_key) — matched by label like classic CRM's own lead-no/acquisition-date checks.
   const DUP_CORE_LABELS = new Set(["lead no", "lead number", "last name", "company name"]);
   // "resolution"- and "bant"-sourced columns (e.g. "Activity resolution", "BANT") are configured fields too,
-  // just backed by something other than custom_data — same treatment as "custom" ones here.
-  const customCols = ws.columns.filter((c) => (c.source === "custom" || c.source === "resolution" || c.source === "bant") && c.key !== "company_name" && !DUP_CORE_LABELS.has(c.label.trim().toLowerCase()) && !isChannelPartnerColumn({ field_key: c.key, label: c.label }));
+  // just backed by something other than custom_data — same treatment as "custom" ones here. A resolution
+  // needs activity history to mean anything, so it's left off this screen before the lead exists.
+  const customCols = ws.columns.filter((c) => (c.source === "custom" || (c.source === "resolution" && !draft) || c.source === "bant") && c.key !== "company_name" && !DUP_CORE_LABELS.has(c.label.trim().toLowerCase()) && !isChannelPartnerColumn({ field_key: c.key, label: c.label }));
   const overviewSections = [
     { title: "Mandatory Details", fields: ["no", "createdon", "leadtype", "firstname", "lastname", "fullname", "cellnumber", "email", "product", "lifecycle"] },
     { title: "Decision Details", fields: ["bant", "leadtemperature", "spanco", "assignedto", "focusedon", "demogiven", "activityresolution", "followupon"] },
@@ -220,10 +236,11 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
   const sections = [...overviewSections, ...(otherColumns.length ? [{ title: "Other Details", fields: otherColumns.map(customKey) }] : [])];
   const isFieldMissing = (lab: string, key: string, val: string) => miss.includes(lab) || (ws.hygiene.some((h) => h.key === key) && !val && ["followup", "negotiation", "closing"].includes(l.bucket));
   const [cp, setCp] = useState<{ ids: string[]; names: string } | null>(null);
-  const channelPartnerColumn = ws.columns.find((c) => isChannelPartnerColumn({ field_key: c.key, label: c.label }));
+  // Channel Partner and the other-assignments switcher both need a real, saved lead — neither applies yet.
+  const channelPartnerColumn = draft ? undefined : ws.columns.find((c) => isChannelPartnerColumn({ field_key: c.key, label: c.label }));
   const hasChannelPartnerColumn = !!channelPartnerColumn;
-  useEffect(() => { if (!hasChannelPartnerColumn) return; let live = true; v2LeadChannelPartners(l.leadId).then((r) => live && setCp(r)).catch(() => live && setCp({ ids: [], names: "" })); return () => { live = false; }; }, [l.leadId, hasChannelPartnerColumn]);
-  const others = useMemo(() => ws.rows.filter((x) => x.leadId === l.leadId), [ws.rows, l.leadId]);
+  useEffect(() => { if (draft || !hasChannelPartnerColumn) return; let live = true; v2LeadChannelPartners(l.leadId).then((r) => live && setCp(r)).catch(() => live && setCp({ ids: [], names: "" })); return () => { live = false; }; }, [draft, l.leadId, hasChannelPartnerColumn]);
+  const others = draft ? [l] : ws.rows.filter((x) => x.leadId === l.leadId);
   const curProduct = ws.products.find((p) => p.code === l.product);
   // Resolutions scoped to this lead's product (lead_product_resolutions) — fails open to every
   // resolution when a product has no mapping configured yet, and always keeps the lead's current
@@ -234,14 +251,14 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
   const fieldsFor = (section: typeof overviewSections[number]) => <>
     {section.title === "Mandatory Details" && <>
       <div className="fld" style={{ order: section.fields.indexOf("createdon") }}><label>Created on</label><input value={fdate(l.createdAt)} readOnly /></div>
-      <div className="fld" style={{ order: section.fields.indexOf("leadtype") }}><label>Lead Type</label><select value={l.source.trim().toLowerCase().replace(/ /g, "_")} disabled={!ws.roles.includes("admin") || typeBusy} onChange={async (e) => { const value = e.target.value; setTypeBusy(true); try { const result = await v2ChangeLeadType(l.leadId, value); toast(result.message); if (result.ok) ctx.patchRows(ws.rows.filter((r) => r.leadId === l.leadId).map((r) => r.id), { source: value.replace(/_/g, " ") }); } catch { toast("Unable to update lead type."); } finally { setTypeBusy(false); } }}>{!["reference leads", "qualified leads", "database leads", "leads"].includes(l.source.trim().toLowerCase()) && <option value={l.source.trim().toLowerCase().replace(/ /g, "_")}>{l.source || "Not specified"}</option>}<option value="reference_leads">Reference Lead</option><option value="qualified_leads">Qualified Lead</option><option value="database_leads">Database Leads</option><option value="leads">Lead</option></select></div>
-      <div className="fld" style={{ order: section.fields.indexOf("product") }}><label>Product</label><select value={l.id} onChange={(e) => { const r = others.find((o) => o.id === e.target.value); if (r) onNav(r); }}>{others.map((o) => <option key={o.id} value={o.id}>{displayProductCode(o.product)}</option>)}</select></div>
+      <div className="fld" style={{ order: section.fields.indexOf("leadtype") }}><label>Lead Type</label><select value={l.source.trim().toLowerCase().replace(/ /g, "_")} disabled={!!draft || !ws.roles.includes("admin") || typeBusy} onChange={async (e) => { if (draft) return; const value = e.target.value; setTypeBusy(true); try { const result = await v2ChangeLeadType(l.leadId, value); toast(result.message); if (result.ok) ctx.patchRows(ws.rows.filter((r) => r.leadId === l.leadId).map((r) => r.id), { source: value.replace(/_/g, " ") }); } catch { toast("Unable to update lead type."); } finally { setTypeBusy(false); } }}>{!["reference leads", "qualified leads", "database leads", "leads"].includes(l.source.trim().toLowerCase()) && <option value={l.source.trim().toLowerCase().replace(/ /g, "_")}>{l.source || "Not specified"}</option>}<option value="reference_leads">Reference Lead</option><option value="qualified_leads">Qualified Lead</option><option value="database_leads">Database Leads</option><option value="leads">Lead</option></select></div>
+      {!draft && <div className="fld" style={{ order: section.fields.indexOf("product") }}><label>Product</label><select value={l.id} onChange={(e) => { const r = others.find((o) => o.id === e.target.value); if (r) onNav(r); }}>{others.map((o) => <option key={o.id} value={o.id}>{displayProductCode(o.product)}</option>)}</select></div>}
       <div className="fld" style={{ order: section.fields.indexOf("lifecycle") }}><label>Life Cycle</label><select disabled={!ctx.canEdit || !curProduct?.stages.length} value={l.stageId ?? ""} onChange={(e) => { const st = curProduct?.stages.find((s) => s.id === e.target.value); if (st) save("stageId", st.id, { stage: st.name, stageId: st.id }); }}><option value="" disabled>Choose…</option>{(curProduct?.stages ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
     </>}
     {section.title === "Decision Details" && <>
-      <div className="fld" style={{ order: section.fields.indexOf("assignedto") }}><label>Assigned to</label><select disabled={!ctx.canEdit || !canAssignOwner(ws)} value={l.owner ?? ""} onChange={(e) => save("owner", e.target.value, { owner: e.target.value })}><option value="">Unassigned</option>{assignableOpts(ws).map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}</select></div>
+      <div className="fld" style={{ order: section.fields.indexOf("assignedto") }}><label>Assigned to</label>{draft ? <input value="Set automatically by the lead rules" readOnly /> : <select disabled={!ctx.canEdit || !canAssignOwner(ws)} value={l.owner ?? ""} onChange={(e) => save("owner", e.target.value, { owner: e.target.value })}><option value="">Unassigned</option>{assignableOpts(ws).map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}</select>}</div>
       <div className="fld" style={{ order: section.fields.indexOf("focusedon") }}><label>Focused On</label><input value={l.focusedOn ? fdate(l.focusedOn) : "—"} readOnly /></div>
-      <div className="fld" style={{ order: section.fields.indexOf("followupon") }}><label>Follow Up On</label><input type="datetime-local" disabled={!ctx.canEdit} defaultValue={l.nextFollowUp ? new Date(l.nextFollowUp).toISOString().slice(0, 16) : ""} onBlur={(e) => e.target.value && save("nextFollowUp", new Date(e.target.value).toISOString(), { nextFollowUp: new Date(e.target.value).toISOString() })} /></div>
+      <div className="fld" style={{ order: section.fields.indexOf("followupon") }}><label>Follow Up On</label><input type="datetime-local" disabled={!!draft || !ctx.canEdit} defaultValue={l.nextFollowUp ? new Date(l.nextFollowUp).toISOString().slice(0, 16) : ""} onBlur={(e) => e.target.value && save("nextFollowUp", new Date(e.target.value).toISOString(), { nextFollowUp: new Date(e.target.value).toISOString() })} /></div>
     </>}
     {section.title === "Business Details" && <div className="fld" style={{ order: section.fields.indexOf("decisionmakername") }}><label>Decision maker name</label><input readOnly value={l.custom.bant_decision_maker_name || "—"} /><span style={{ fontSize: 11, color: "var(--muted)" }}>{l.custom.bant_decision_maker_name ? "Saved from confirmed Authority" : "Existing contacts do not identify a decision maker."}</span></div>}
     {coreFields.filter(([, key]) => section.fields.includes(coreKeys[key])).map(([lab, key, val]) => { const isMiss = isFieldMissing(lab, key, val); const canDictate = ctx.canEdit && key !== "no"; return (
@@ -322,25 +339,30 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
   // needs the multi-product switcher when it's actually useful (more than one product on this lead) — never
   // the plain repeat of info the sidebar already has.
   const productSwitcher = productList && productList.length > 1 ? <span className="lead-product-pills" aria-label="Lead products">{productList.map((p) => { const target = ws.rows.find((r) => r.id === p.id); const selected = p.id === l.id; return <button type="button" key={p.id} className={`lead-product-pill ${selected ? "selected" : ""}`} aria-pressed={selected} disabled={!p.canRemove || !target} title={!p.canRemove ? "Assigned to another user" : !target ? "Assignment is not loaded" : `View ${displayProductCode(p.code)}`} onClick={() => { if (target) onNav(target); }}>{displayProductCode(p.code)}</button>; })}</span> : null;
-  return <Win onClose={onClose} drawer title={v2 ? (productSwitcher ?? <></>) : <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><label className={`lead-avatar-upload ${photoBusy ? "busy" : ""}`} title="Upload a photo for this contact" onClick={(e) => e.stopPropagation()}><Avatar name={l.name} photo={l.photo} /><span className="lead-avatar-edit"><Icon n="upload" s="s" /></span><input type="file" accept="image/*" disabled={photoBusy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) uploadPhoto(file); }} /></label><span>{l.name}{l.isNew && <span className="newtag">NEW</span>}<div style={{ color: "var(--muted)", fontSize: 11, fontWeight: 400 }}>{l.company || "No company"} · {l.phone}</div><span className="lead-product-pills" aria-label="Lead products">{productList ? productList.map((p) => { const target = ws.rows.find((r) => r.id === p.id); const selected = p.id === l.id; return <button type="button" key={p.id} className={`lead-product-pill ${selected ? "selected" : ""}`} aria-pressed={selected} disabled={!p.canRemove || !target} title={!p.canRemove ? "Assigned to another user" : !target ? "Assignment is not loaded" : `View ${displayProductCode(p.code)}`} onClick={() => { if (target) onNav(target); }}>{displayProductCode(p.code)}</button>; }) : <Pill tone="slate">{displayProductCode(l.product)}</Pill>} <Pill tone={b.tone}>{b.label}</Pill></span></span></span>}
-    extra={<>{!v2 && <><button className="btn" disabled={dialling} onClick={() => { setDialling(true); dialLead(l.leadId, l.id, l.phone).then((r) => { toast(r.message); setDialling(false); }); }}><Icon n="phone" s="s" /> {dialling ? "Calling…" : "Call"}</button><a className="btn" href={`https://wa.me/91${l.phone.replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noopener noreferrer"><Icon n="wa" s="s" /> WhatsApp</a>{l.email && <a className="btn" href={`mailto:${l.email}`}><Icon n="mail" s="s" /> Email</a>}<button className="btn" onClick={() => setGmeetOpen(true)} title="Schedule a Google Meet"><Icon n="video" s="s" /> Google Meet</button><button className="btn" onClick={() => setZoomOpen(true)} title="Schedule a Zoom meeting"><Icon n="video" s="s" /> Zoom</button></>}
-      {!v2 && <a className="btn" href={`/dashboard/leads?lead=${l.leadId}`} title="Open in classic CRM (meetings, transcripts, attachments)"><Icon n="ext" s="s" /> Classic</a>}
+  return <Win onClose={onClose} drawer title={v2 ? (productSwitcher ?? <></>) : <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><label className={`lead-avatar-upload ${photoBusy ? "busy" : ""}`} title={draft ? "Not available until the lead is saved" : "Upload a photo for this contact"} onClick={(e) => e.stopPropagation()}><Avatar name={l.name} photo={l.photo} /><span className="lead-avatar-edit"><Icon n="upload" s="s" /></span><input type="file" accept="image/*" disabled={photoBusy || !!draft} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) uploadPhoto(file); }} /></label><span>{l.name}{l.isNew && <span className="newtag">NEW</span>}<div style={{ color: "var(--muted)", fontSize: 11, fontWeight: 400 }}>{l.company || "No company"} · {l.phone}</div><span className="lead-product-pills" aria-label="Lead products">{productList ? productList.map((p) => { const target = ws.rows.find((r) => r.id === p.id); const selected = p.id === l.id; return <button type="button" key={p.id} className={`lead-product-pill ${selected ? "selected" : ""}`} aria-pressed={selected} disabled={!p.canRemove || !target} title={!p.canRemove ? "Assigned to another user" : !target ? "Assignment is not loaded" : `View ${displayProductCode(p.code)}`} onClick={() => { if (target) onNav(target); }}>{displayProductCode(p.code)}</button>; }) : <Pill tone="slate">{displayProductCode(l.product)}</Pill>} <Pill tone={b.tone}>{b.label}</Pill></span></span></span>}
+    extra={<>
+      {/* The lead doesn't exist yet in draft mode, so Call/WhatsApp/Email/meetings, the Classic-CRM link and
+          Previous/Next (there's only this one row) are all pointless here — Back/Save replace them instead. */}
+      {draft && <><button type="button" className="btn" onClick={draft.onBack}><Icon n="chevl" s="s" /> Back</button>
+        <button type="button" className="btn red" disabled={draft.saving || !l.first.trim() || !l.phone.trim()} onClick={() => draft.onSave(l)}><Icon n="check" s="s" /> {draft.saving ? "Saving…" : "Save lead"}</button></>}
+      {!draft && !v2 && <><button className="btn" disabled={dialling} onClick={() => { setDialling(true); dialLead(l.leadId, l.id, l.phone).then((r) => { toast(r.message); setDialling(false); }); }}><Icon n="phone" s="s" /> {dialling ? "Calling…" : "Call"}</button><a className="btn" href={`https://wa.me/91${l.phone.replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noopener noreferrer"><Icon n="wa" s="s" /> WhatsApp</a>{l.email && <a className="btn" href={`mailto:${l.email}`}><Icon n="mail" s="s" /> Email</a>}<button className="btn" onClick={() => setGmeetOpen(true)} title="Schedule a Google Meet"><Icon n="video" s="s" /> Google Meet</button><button className="btn" onClick={() => setZoomOpen(true)} title="Schedule a Zoom meeting"><Icon n="video" s="s" /> Zoom</button></>}
+      {!draft && !v2 && <a className="btn" href={`/dashboard/leads?lead=${l.leadId}`} title="Open in classic CRM (meetings, transcripts, attachments)"><Icon n="ext" s="s" /> Classic</a>}
       <button type="button" className={`btn ${v2 ? "on" : ""}`} onClick={toggleV2} title="Switch between the classic lead screen and the new lead screen — same data either way"><Icon n="spark" s="s" /> {v2 ? "New lead screen" : "Classic lead screen"}</button>
       {/* In the new lead screen, Previous/Next move down to the top of the sidebar instead (see .lp-nav below) —
           this shared header keeps just Close/Maximise (from Win itself) and the screen toggle, top-right. */}
-      {!v2 && <><button className="ib" onClick={() => nav(-1)} title="Previous lead"><Icon n="chevl" /></button><button className="ib" onClick={() => nav(1)} title="Next lead"><Icon n="chevr" /></button></>}</>}
+      {!draft && !v2 && <><button className="ib" onClick={() => nav(-1)} title="Previous lead"><Icon n="chevl" /></button><button className="ib" onClick={() => nav(1)} title="Next lead"><Icon n="chevr" /></button></>}</>}
     headerless={v2}>
     {(chrome) => <>
     <div className={`lead-layout ${v2 ? "v2" : ""}`}>
     <aside className="lead-profile">
       {v2 && <div className="lp-nav">
-        <div className="lp-nav-g"><button className="ib" onClick={() => nav(-1)} title="Previous lead"><Icon n="chevl" /></button><button className="ib" onClick={() => nav(1)} title="Next lead"><Icon n="chevr" /></button></div>
+        <div className="lp-nav-g">{!draft && <><button className="ib" onClick={() => nav(-1)} title="Previous lead"><Icon n="chevl" /></button><button className="ib" onClick={() => nav(1)} title="Next lead"><Icon n="chevr" /></button></>}</div>
         <div className="lp-nav-g"><button type="button" className="ib on" onClick={toggleV2} title="Switch to classic lead screen"><Icon n="spark" s="s" /></button><button className="ib" onClick={chrome.toggleFull} title="Maximise"><Icon n="max" /></button><button className="ib" onClick={chrome.close} title="Close"><Icon n="x" /></button></div>
       </div>}
       {v2 && <div className="lp-card">
-        <label className={`lead-avatar-upload ${photoBusy ? "busy" : ""}`} title="Upload a photo for this contact">
+        <label className={`lead-avatar-upload ${photoBusy ? "busy" : ""}`} title={draft ? "Not available until the lead is saved" : "Upload a photo for this contact"}>
           <Avatar name={l.name} photo={l.photo} /><span className="lead-avatar-edit"><Icon n="upload" s="s" /></span>
-          <input type="file" accept="image/*" disabled={photoBusy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) uploadPhoto(file); }} />
+          <input type="file" accept="image/*" disabled={photoBusy || !!draft} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) uploadPhoto(file); }} />
         </label>
         <h2>{l.name}</h2>
         <div className="lp-sub">{l.company || "No company"}</div>
@@ -348,21 +370,21 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
         {/* The header used to hold this lead's other-product switcher when it has more than one — the new
             screen has no header bar, so it lives here instead, right under the current product/stage. */}
         {productSwitcher && <div className="lp-pills">{productSwitcher}</div>}
-        <div className="lp-actions">
+        {!draft && <div className="lp-actions">
           <button type="button" className="lp-action call" disabled={dialling} title={dialling ? "Calling…" : "Call"} onClick={() => { setDialling(true); dialLead(l.leadId, l.id, l.phone).then((r) => { toast(r.message); setDialling(false); }); }}><Icon n="phone" /></button>
           <a className="lp-action wa" title="WhatsApp" href={`https://wa.me/91${l.phone.replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noopener noreferrer"><Icon n="wa" /></a>
           <a className="lp-action mail" title="Email" href={l.email ? `mailto:${l.email}` : undefined} aria-disabled={!l.email}><Icon n="mail" /></a>
           <button type="button" className="lp-action gmeet" title="Schedule a Google Meet" onClick={() => setGmeetOpen(true)}><Icon n="video" /></button>
           <button type="button" className="lp-action zoom" title="Schedule a Zoom meeting" onClick={() => setZoomOpen(true)}><Icon n="video" /></button>
-        </div>
+        </div>}
         <div className="lp-section-title">Contact details</div>
         <div className="lp-row"><Icon n="phone" s="s" /><a href={`tel:${l.phone}`}>{l.phone || "—"}</a></div>
         <div className="lp-row"><Icon n="mail" s="s" /><a href={l.email ? `mailto:${l.email}` : undefined}>{l.email || "—"}</a></div>
-        <div className="lp-row"><Icon n="user" s="s" /><span>{personName(ws, l.owner) || "Unassigned"}</span></div>
+        <div className="lp-row"><Icon n="user" s="s" /><span>{draft ? "Set automatically by the lead rules" : (personName(ws, l.owner) || "Unassigned")}</span></div>
         <div className="lp-row"><Icon n="cal" s="s" /><span>Created {fdate(l.createdAt)}</span></div>
-        {l.product === "AMBASSADOR" && <div className="lp-agreement"><div className="lp-section-title">Agreement</div><AgreementDocUpload leadId={l.leadId} assignmentId={l.id} documentUrl={l.agreementLink} canUpload={ctx.canEdit} onUploaded={() => ctx.refresh()} /></div>}
+        {!draft && l.product === "AMBASSADOR" && <div className="lp-agreement"><div className="lp-section-title">Agreement</div><AgreementDocUpload leadId={l.leadId} assignmentId={l.id} documentUrl={l.agreementLink} canUpload={ctx.canEdit} onUploaded={() => ctx.refresh()} /></div>}
       </div>}
-      {v2 && ctx.canEdit && <div className="lead-profile-section" style={{ textAlign: "left" }}><PhysicalInviteButton leadId={l.leadId} assignmentId={l.id} /></div>}
+      {!draft && v2 && ctx.canEdit && <div className="lead-profile-section" style={{ textAlign: "left" }}><PhysicalInviteButton leadId={l.leadId} assignmentId={l.id} /></div>}
       {/* New lead screen shows Decision Details inline on the Overview tab instead — never in this sidebar,
           on any tab, so the same fields are never mounted twice at once (duplicate refs would break voice
           dictation / revert-on-cancel for whichever copy loses the race) and the sidebar stays a compact
@@ -370,7 +392,7 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
       {!v2 && <div className="lead-profile-section lead-decision-section"><h3>Decision Details</h3><div className="fgrid overview-fields">{fieldsFor(decisionSection)}</div></div>}
     </aside>
     <div className="lead-content">
-    <div className="tabs">{TABS.map(([k, t]) => <button key={k} className={`tab ${tab === k ? "on" : ""}`} onClick={() => setTab(k)}>{t}</button>)}</div>
+    {!draft && <div className="tabs">{TABS.map(([k, t]) => <button key={k} className={`tab ${tab === k ? "on" : ""}`} onClick={() => setTab(k)}>{t}</button>)}</div>}
     <div className="win-b">
       {tab === "overview" && <div className="lw-grid"><div className="overview-sections" key={l.id}>
         {v2 ? (() => { const visible = sections.filter((section) => section.title !== "Decision Details"); const [first, ...rest] = visible; return <>
@@ -388,11 +410,11 @@ export function LeadWindow({ row, list, onClose, onNav }: { row: LeadRow; list: 
         </>; })() : sections.filter((section) => section.title !== "Decision Details").map((section) => <details className="overview-section" key={section.title} open={section.title === "Mandatory Details" ? true : undefined}><summary>{section.title}</summary><div className="fgrid overview-fields">{fieldsFor(section)}</div></details>)}
       </div>
         {!v2 && <div className="lw-rail"><div className="tile" style={toneStyle(miss.length ? "butter" : "mint")}><span className="tl1"><Icon n="db" s="s" /> Data hygiene</span><span className="tv">{miss.length ? `${miss.length} empty` : "Complete"}</span><span className="ts">{miss.join(", ") || "All key fields filled"}</span></div>
-          <div className="fld"><label>Product</label><select value={l.id} onChange={(e) => { const r = others.find((o) => o.id === e.target.value); if (r) onNav(r); }}>{others.map((o) => <option key={o.id} value={o.id}>{displayProductCode(o.product)}</option>)}</select>
-            {ctx.canEdit && <div style={{ marginTop: 6 }}><AddMoreProducts leadId={l.leadId} assignmentId={l.id} already={others.map((o) => o.product)} onAdded={() => ctx.refresh()} /></div>}</div>
-          {channelPartnerColumn && <div className="fld"><label>{channelPartnerColumn.label}</label>{cp ? <ChannelPartnerSelect leadId={l.leadId} assignmentId={l.id} names={cp.names} options={[]} selectedIds={cp.ids} onSaved={(ids) => setCp({ ids, names: ids.map((id) => personName(ws, id)).join(", ") })} /> : <span style={{ color: "var(--faint)" }}>Loading…</span>}</div>}
-          {l.product === "AMBASSADOR" && <div className="fld"><label>Agreement</label><AgreementDocUpload leadId={l.leadId} assignmentId={l.id} documentUrl={l.agreementLink} canUpload={ctx.canEdit} onUploaded={() => ctx.refresh()} /></div>}
-          {ctx.canEdit && <div className="fld"><label>Physical Invite</label><PhysicalInviteButton leadId={l.leadId} assignmentId={l.id} /></div>}
+          {!draft && <div className="fld"><label>Product</label><select value={l.id} onChange={(e) => { const r = others.find((o) => o.id === e.target.value); if (r) onNav(r); }}>{others.map((o) => <option key={o.id} value={o.id}>{displayProductCode(o.product)}</option>)}</select>
+            {ctx.canEdit && <div style={{ marginTop: 6 }}><AddMoreProducts leadId={l.leadId} assignmentId={l.id} already={others.map((o) => o.product)} onAdded={() => ctx.refresh()} /></div>}</div>}
+          {!draft && channelPartnerColumn && <div className="fld"><label>{channelPartnerColumn.label}</label>{cp ? <ChannelPartnerSelect leadId={l.leadId} assignmentId={l.id} names={cp.names} options={[]} selectedIds={cp.ids} onSaved={(ids) => setCp({ ids, names: ids.map((id) => personName(ws, id)).join(", ") })} /> : <span style={{ color: "var(--faint)" }}>Loading…</span>}</div>}
+          {!draft && l.product === "AMBASSADOR" && <div className="fld"><label>Agreement</label><AgreementDocUpload leadId={l.leadId} assignmentId={l.id} documentUrl={l.agreementLink} canUpload={ctx.canEdit} onUploaded={() => ctx.refresh()} /></div>}
+          {!draft && ctx.canEdit && <div className="fld"><label>Physical Invite</label><PhysicalInviteButton leadId={l.leadId} assignmentId={l.id} /></div>}
           </div>}
       </div>}
       {tab === "products" && <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>{productList === null ? <div className="empty">Loading products…</div> : productList.map((o) => { const pd = ws.products.find((p) => p.id === o.productId); return <div key={o.id} className="panel"><div className="panel-h"><Pill tone="slate">{displayProductCode(o.code)}</Pill><span style={{ color: "var(--muted)", fontWeight: 400 }}>{o.name}</span><span style={{ flex: 1 }} />{o.resolution && <Pill tone="slate">{o.resolution}</Pill>}<span style={{ color: "var(--muted)", fontWeight: 400 }}>{personName(ws, o.owner)}</span>{o.canRemove && <button className="btn sm" disabled={!!removing} onClick={async () => { if (!window.confirm(`Remove ${displayProductCode(o.code)}? Its history will be preserved.`)) return; setRemoving(o.id); const result = await v2RemoveProduct(l.leadId, o.id); setRemoving(null); toast(result.message); if (result.ok) { if (o.id === l.id) onClose(); else setProductNonce((n) => n + 1); await ctx.refresh(); } }}>Remove</button>}</div>
