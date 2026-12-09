@@ -234,7 +234,9 @@ export const normResolution = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+
  * way classic CRM's API query does, so this is a close but not byte-for-byte match if a resolution has been
  * sitting unchanged for a while. A lead whose resolution isn't in any group's list is left out entirely. */
 export function reportMatrix(leads: LeadRow[], range: DateRange, days: number) {
-  const dayList: string[] = []; for (let i = days - 1; i >= 0; i--) dayList.push(dayKey(range.to - i * DAY));
+  // Newest day first (the end of the selected range on the left, the oldest day last), so the days that
+  // matter most are visible without scrolling the sheet right on a long range.
+  const dayList: string[] = []; for (let i = 0; i < days; i++) dayList.push(dayKey(range.to - i * DAY));
   const groups = REPORT_GROUPS.map((g) => {
     const names = new Set(g.resolutions.map(normResolution));
     const rows = leads.filter((l) => l.resolution && names.has(normResolution(l.resolution)));

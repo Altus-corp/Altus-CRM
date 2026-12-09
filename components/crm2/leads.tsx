@@ -3,9 +3,10 @@
 import { useState, type ReactNode } from "react";
 import { BUCKET, BUCKETS, resolutionRequiresCancellationNote, resolutionRequiresConversionAmount, resolutionRequiresFollowUp, TONES, type Tone } from "@/app/lib/crm2/config";
 import { BANT_FIELD_LABELS, BANT_OPTIONS, bantCustomKey, bantToneStyle, type BantField } from "@/app/lib/bant";
+import { isChannelPartnerColumn } from "@/app/lib/channel-partner";
 import { computedFieldValue, customRange, daysSince, inRange, missingFields, nextAction, periodRange, personName, photoFor, priorityScore, winProb } from "@/app/lib/crm2/metrics";
 import type { LeadRow, ResolutionDef, Workspace } from "@/app/lib/crm2/types";
-import { v2AddDecisionMakerContact, v2AddProduct, v2ChangeLeadType, v2LeadProductAssignments, v2SelectLeadProducts, v2UpdateBant, v2UpdateField } from "@/app/crm/actions";
+import { v2AddChannelPartners, v2AddDecisionMakerContact, v2AddProduct, v2ChangeLeadType, v2LeadProductAssignments, v2SelectLeadProducts, v2UpdateBant, v2UpdateField } from "@/app/crm/actions";
 import { displayProductCode } from "@/app/lib/product-display";
 import { Avatar, Icon, Pill, Popover, Win, ago, cap, fdate, usePop, useToast } from "./ui";
 import { useCrm } from "./context";
@@ -226,28 +227,63 @@ function BulkAddValueModal({ rows, ctx, toast, onClose, onDone }: { rows: LeadRo
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const products = ws.products.filter((p) => p.code !== "AMBASSADOR");
-  const customDropdowns = ws.columns.filter((c) => c.source === "custom" && c.fieldType === "dropdown" && c.options.length);
+  // The Ambassador (Channel Partner) column is NOT an ordinary custom dropdown: its real values are the CRM's
+  // Ambassador users (lead_channel_partners), not the handful of static options stored on the column, and
+  // every other screen (LeadWindow, classic Lead Details) already routes it to a dedicated picker. Left in the
+  // generic list it showed only those stale options and wrote the picked text into custom_data instead of
+  // linking the Ambassador, so it gets its own picker below and is kept out of customDropdowns here.
+  const channelPartnerColumn = ws.columns.find((c) => isChannelPartnerColumn({ field_key: c.key, label: c.label }));
+  const customDropdowns = ws.columns.filter((c) => c.source === "custom" && c.fieldType === "dropdown" && c.options.length && !isChannelPartnerColumn({ field_key: c.key, label: c.label }));
+  // Every active Ambassador in the CRM (ws.people already carries each person's roles) — an Ambassador
+  // viewer can't change the selection at all, which is the same rule saveLeadChannelPartners enforces.
+  const canLinkAmbassadors = !!channelPartnerColumn && ctx.canEdit && ctx.role !== "ambassador";
+  const ambassadors = ws.people.filter((p) => p.roles.includes("ambassador")).map((p) => ({ v: p.id, l: p.name })).sort((a, b) => a.l.localeCompare(b.l));
+  const [ambSel, setAmbSel] = useState<Set<string>>(new Set());
+  const [ambQ, setAmbQ] = useState("");
+  const ambPop = usePop();
+  const toggleAmb = (id: string) => setAmbSel((sel) => { const n = new Set(sel); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const ambShown = ambassadors.filter((a) => a.l.toLowerCase().includes(ambQ.trim().toLowerCase()));
   const fieldRows: { key: string; label: string; opts: Opt[] }[] = [
     { key: "resolution", label: "Call resolution", opts: ws.resolutions.map((x) => ({ v: x.id, l: x.name })) },
     ...(canAssignOwner(ws) ? [{ key: "owner", label: "Sales person", opts: assignableOpts(ws) }] : []),
     ...customDropdowns.map((c) => ({ key: "c:" + c.key, label: c.label, opts: c.options.map((o) => ({ v: o, l: o })) })),
   ];
   const toggleProduct = (id: string) => setProdSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const hasAny = prodSel.size > 0 || Object.values(picks).some(Boolean);
+  const hasAny = prodSel.size > 0 || ambSel.size > 0 || Object.values(picks).some(Boolean);
   const apply = async () => {
     setBusy(true);
     const msgs: string[] = [];
     for (const pid of prodSel) msgs.push((await v2AddProduct(rows.map((r) => ({ leadId: r.leadId, assignmentId: r.id })), pid)).message);
+    if (ambSel.size) msgs.push((await v2AddChannelPartners(rows.map((r) => ({ leadId: r.leadId, assignmentId: r.id })), [...ambSel])).message);
     const editor = leadEditor(ctx, toast);
     for (const [key, value] of Object.entries(picks)) { if (value) await editor(rows, { k: key } as Col<LeadRow>, value); }
     setBusy(false);
-    if (prodSel.size) ctx.refresh();
+    if (prodSel.size || ambSel.size) await ctx.refresh();
     if (msgs.length) toast(msgs.join(" · "));
     onDone(); onClose();
   };
   return <Win small title={`Add / change fields for ${rows.length} leads`} onClose={onClose}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 14 }}>
     {products.length > 0 && <div className="fld"><label>Add product(s) — keeps their existing products</label>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>{products.map((p) => <button key={p.id} type="button" className={`ptab ${prodSel.has(p.id) ? "on" : ""}`} onClick={() => toggleProduct(p.id)}>{displayProductCode(p.code)}</button>)}</div></div>}
+    {/* Looks and opens like the dropdown rows below it (same .fld box, same chevron), but it is a multi-select
+        of real Ambassador USERS in a popover — the same Popover + checkbox list the filter chips use — rather
+        than a native <select> over the column's stored text options. */}
+    {canLinkAmbassadors && <div className="fld"><label>{channelPartnerColumn?.label ?? "Ambassador"}</label>
+      <button type="button" onClick={(e) => ambPop.open(e.currentTarget, "amb")} style={{ width: "100%", display: "flex", alignItems: "center", gap: 6, border: 0, background: "none", padding: 0, fontWeight: 700, fontFamily: "inherit", fontSize: "inherit", textAlign: "left", cursor: "pointer" }}>
+        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: ambSel.size ? undefined : "var(--muted)" }}>{ambSel.size ? ambassadors.filter((a) => ambSel.has(a.v)).map((a) => a.l).join(", ") : "— no change —"}</span>
+        <Icon n="chevd" s="s" />
+      </button>
+      {ambPop.anchor && ambPop.key === "amb" && <Popover anchor={ambPop.anchor} onClose={ambPop.close} width={262}>
+        <div className="ph">Add {channelPartnerColumn?.label ?? "Ambassador"} — keeps the ones already linked</div>
+        {ambassadors.length === 0 ? <div style={{ padding: "4px 9px 8px", fontSize: 12, color: "var(--muted)" }}>No active Ambassador users yet.</div> : <>
+          <input type="text" placeholder={`Search ${ambassadors.length} Ambassadors…`} value={ambQ} onChange={(e) => setAmbQ(e.target.value)} />
+          {ambSel.size > 0 && <div style={{ display: "flex", gap: 8, padding: "2px 8px 4px", fontSize: 11.5 }}><button type="button" style={{ color: "var(--muted)", fontWeight: 700 }} onClick={() => setAmbSel(new Set())}>Clear {ambSel.size}</button></div>}
+          {ambShown.map((a) => <label key={a.v} className="pi" style={{ cursor: "pointer" }}><input type="checkbox" className="cb" checked={ambSel.has(a.v)} onChange={() => toggleAmb(a.v)} /> {a.l}</label>)}
+          {ambShown.length === 0 && <div style={{ padding: "4px 9px", fontSize: 12, color: "var(--muted)" }}>No Ambassador matches “{ambQ}”.</div>}
+        </>}
+        <button type="button" className="btn red sm" style={{ width: "100%" }} onClick={ambPop.close}>Done</button>
+      </Popover>}
+    </div>}
     {fieldRows.map((f) => <div key={f.key} className="fld"><label>{f.label}</label>
       <select value={picks[f.key] ?? ""} onChange={(e) => setPicks((p) => ({ ...p, [f.key]: e.target.value }))}><option value="">— no change —</option>{f.opts.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}</select></div>)}
     <div style={{ display: "flex", gap: 8, alignItems: "center" }}><span style={{ color: "var(--muted)", fontSize: 11.5, flex: 1 }}>Only the fields you pick a value for are changed. Products are added, not replaced.</span>

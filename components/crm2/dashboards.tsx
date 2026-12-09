@@ -231,11 +231,37 @@ D.resolution = (x) => {
 // per report card, one column per day in the selected range, plus Average/Total — just built from crm2's own
 // report-group cards (REPORT_GROUPS) instead of raw Activity Resolutions, and reusing the dashboard's own
 // date-range picker instead of a separate one.
-D.reports = (x) => {
+/** Row order here is a personal display preference (which report cards this user wants on top), so it's kept
+ * per-browser in localStorage like DataTable's column layout and the custom dashboard's section order — no
+ * backend table, nothing shared with the team. "Reorder rows" turns on drag + up/down arrows; a report group
+ * missing from the saved order (a card added later in REPORT_GROUPS) falls back to its config position at the
+ * end, so changing config.ts never breaks someone's saved order. */
+const REPORTS_ORDER_KEY = "crm2:reports-row-order";
+function ReportsDash(x: DX) {
   const m = M.reportMatrix(x.leads, x.range, x.days);
+  const [order, setOrder] = useState<string[]>(() => {
+    try { const s = JSON.parse(localStorage.getItem(REPORTS_ORDER_KEY) || "null"); return Array.isArray(s) && s.every((k) => typeof k === "string") ? s : []; } catch { return []; }
+  });
+  const [editing, setEditing] = useState(false);
+  const dragKey = useRef<string | null>(null);
+  const save = (next: string[]) => { setOrder(next); try { localStorage.setItem(REPORTS_ORDER_KEY, JSON.stringify(next)); } catch { /* ignore */ } };
+  const rank = new Map(order.map((k, i) => [k, i] as const));
+  const groups = m.groups.map((g, i) => ({ g, i })).sort((a, b) => (rank.get(a.g.key) ?? order.length + a.i) - (rank.get(b.g.key) ?? order.length + b.i)).map((o) => o.g);
+  const keys: string[] = groups.map((g) => g.key);
+  const move = (key: string, dir: -1 | 1) => { const at = keys.indexOf(key), to = at + dir; if (at < 0 || to < 0 || to >= keys.length) return; const next = [...keys]; [next[at], next[to]] = [next[to], next[at]]; save(next); };
+  const dropOn = (to: string) => { const from = dragKey.current; dragKey.current = null; if (!from || from === to) return; const rest = keys.filter((k) => k !== from); const at = rest.indexOf(to); save(at === -1 ? [...rest, from] : [...rest.slice(0, at), from, ...rest.slice(at)]); };
   const freeze = m.days.length >= 5;
   const sticky: CSSProperties = freeze ? { position: "sticky", left: 0, zIndex: 2, background: "#fff" } : {};
-  return <div style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: "auto" }} className="hide-scrollbar">
+  const arrowBtn = (key: string, dir: -1 | 1, disabled: boolean) => <button type="button" className="btn sm ghost" title={dir === -1 ? "Move up" : "Move down"} aria-label={dir === -1 ? "Move up" : "Move down"} disabled={disabled}
+    style={{ height: 17, padding: "0 4px", opacity: disabled ? 0.3 : 1, cursor: disabled ? "default" : "pointer" }} onClick={() => move(key, dir)}><Icon n={dir === -1 ? "chevu" : "chevd"} s="s" /></button>;
+  return <>
+    <div className="bar" style={{ flex: "none" }}>
+      <span className="lbl">Report cards</span>
+      <span className="sample" style={{ marginLeft: "auto" }}>{editing ? "Drag a row — or use the arrows — to put the cards you watch most on top. Saved on this browser." : order.length ? "Custom row order · saved on this browser." : ""}</span>
+      {order.length > 0 && <button type="button" className="btn sm" onClick={() => save([])}><Icon n="refresh" s="s" /> Reset order</button>}
+      <button type="button" className={`btn sm ${editing ? "on" : ""}`} onClick={() => setEditing((v) => !v)}><Icon n={editing ? "check" : "sort"} s="s" /> {editing ? "Done" : "Reorder rows"}</button>
+    </div>
+    <div style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: "auto" }} className="hide-scrollbar">
     <table className="t" style={{ width: "max-content", minWidth: "100%" }}>
       <thead><tr>
         <th style={{ ...sticky, zIndex: freeze ? 4 : 3, minWidth: 340, maxWidth: 340, whiteSpace: "normal" }}>Report card</th>
@@ -244,8 +270,13 @@ D.reports = (x) => {
         <th className="num">Total</th>
       </tr></thead>
       <tbody>
-        {m.groups.map((g) => <tr key={g.key} style={{ height: "auto" }}>
-          <td style={{ ...sticky, maxWidth: 340, whiteSpace: "normal", height: "auto", padding: "8px 10px" }}><Pill tone={g.tone}>{g.label}</Pill></td>
+        {groups.map((g, gi) => <tr key={g.key} style={{ height: "auto" }} draggable={editing} onDragStart={() => { dragKey.current = g.key; }} onDragOver={(e) => editing && e.preventDefault()} onDrop={() => editing && dropOn(g.key)}>
+          <td style={{ ...sticky, maxWidth: 340, whiteSpace: "normal", height: "auto", padding: "8px 10px", cursor: editing ? "grab" : undefined }}>
+            <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              {editing && <span style={{ display: "flex", flexDirection: "column", gap: 1, flex: "none" }}>{arrowBtn(g.key, -1, gi === 0)}{arrowBtn(g.key, 1, gi === groups.length - 1)}</span>}
+              <Pill tone={g.tone}>{g.label}</Pill>
+            </span>
+          </td>
           {m.days.map((d) => { const n = g.dailyCounts[d]; const rows = g.byDay.get(d) ?? []; return <td key={d} className="num" style={{ fontWeight: 700, cursor: n ? "pointer" : "default", color: n ? undefined : "var(--faint)" }} onClick={() => n && x.listWin(`${g.label} · ${fdate(d)}`, rows)}>{n || 0}</td>; })}
           <td className="num" style={{ fontWeight: 700 }}>{g.avg}</td>
           <td className="num" style={{ fontWeight: 700, cursor: g.total ? "pointer" : "default" }} onClick={() => g.total && x.listWin(g.label, [...g.byDay.values()].flat())}>{g.total}</td>
@@ -258,8 +289,10 @@ D.reports = (x) => {
         </tr>
       </tbody>
     </table>
-  </div>;
-};
+    </div>
+  </>;
+}
+D.reports = (x) => <ReportsDash {...x} />;
 D.funnel = (x) => {
   const ctx = x.ctx; const prods = ctx.product === "ALL" ? ctx.ws.products : ctx.ws.products.filter((p) => p.code === ctx.product);
   return <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(340px,1fr))", gap: 10, overflow: "auto", flex: 1, alignContent: "start" }}>{prods.map((p) => { const f = M.funnel(ctx.ws, p.code, x.leads); const top = Math.max(1, f[0]?.n ?? 1); return <Panel key={p.id} title={`${displayProductCode(p.code)} · ${p.name}`}>{f.map((s, i) => <div key={s.stage} style={{ display: "flex", alignItems: "center", gap: 8, margin: "5px 0", fontSize: 11.5 }}><span style={{ width: 130, fontWeight: 700 }}>{s.stage}</span><div style={{ flex: 1, background: "#F4F4F6", borderRadius: 5, height: 18 }}><i title={`${s.stage}: ${s.n}`} style={{ display: "block", height: "100%", width: `${(s.n / top) * 100}%`, background: TONES[(["lav", "sky", "peach", "butter", "mint"] as Tone[])[i % 5]].mk, borderRadius: 5 }} /></div><b style={{ width: 30, textAlign: "right" }}>{s.n}</b><span style={{ width: 40, textAlign: "right", color: "var(--muted)" }}>{i ? Math.round((s.n / Math.max(1, f[i - 1].n)) * 100) + "%" : ""}</span></div>)}</Panel>; })}</div>;

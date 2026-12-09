@@ -238,7 +238,11 @@ function DashArea({ dashId, lockDash, onList }: { dashId: string; lockDash: bool
   const kp: Kpi<LeadRow>[] = [{ k: "c", n: tc.reduce((s, r) => s + r.calls, 0), label: "Calls today", tone: "slate" }, { k: "cn", n: tc.reduce((s, r) => s + r.connected, 0), label: "Connected today", tone: "mint" }, { k: "hot", n: leads.filter((l) => l.bucket === "closing" || l.bucket === "negotiation").length, label: "Closing + negotiation", tone: "butter" }, { k: "fu", n: leads.filter((l) => M.isLive(l) && l.nextFollowUp && (M.daysSince(l.nextFollowUp) ?? 0) > 0).length, label: "Overdue follow-ups", tone: "rose" }, { k: "nc", n: leads.filter((l) => l.owner && !l.lastCalledAt && M.isLive(l)).length, label: "Never called", tone: "lav" }, { k: "dm", n: tg.reduce((s, r) => s + r.demos, 0), label: `Demos this week / ${tg.reduce((s, r) => s + r.demosT, 0)}`, tone: "sky" }, { k: "nw", n: leads.filter((l) => M.inDays(l.createdAt, 1)).length, label: "New leads today", tone: "lav" }];
   const idx = dashes.findIndex((q) => q.id === d.id);
   const needsPeriod = !DASH_NO_PERIOD.has(d.id);
-  const periods = <div className="strip" style={{ gap: 3, flex: "0 1 auto", minWidth: 0 }}>{needsPeriod && <PeriodPick value={ctx.period} onChange={ctx.setPeriod} />}<PeoplePick people={people} setPeople={setPeople} /></div>;
+  // Date + Sales person ride INSIDE the carousel with the Product pick and every filter chip (see the
+  // carouselLead prop below), so the whole row scrolls as one between the ‹ › arrows. They used to sit
+  // outside it as the bar's fixed `lead`, which pinned two chips to the left and left only the rest to
+  // scroll — on a narrow screen that ate the space the scrolling chips needed.
+  const periods = <>{needsPeriod && <PeriodPick value={ctx.period} onChange={ctx.setPeriod} />}<PeoplePick people={people} setPeople={setPeople} /></>;
   // My Customized Dashboard gets to pick which filter chips show up here — every other dashboard keeps
   // today's fixed set. Saved per-browser, same idea as the dashboard-picker itself.
   const isCustom = d.id === "custom";
@@ -247,7 +251,7 @@ function DashArea({ dashId, lockDash, onList }: { dashId: string; lockDash: bool
   const toggleCustomFilter = (key: string) => { const base = customFilterKeys ?? ["source"]; const next = base.includes(key) ? base.filter((k) => k !== key) : [...base, key]; setCustomFilterKeys(next); try { localStorage.setItem("crm2:custom-dash-filters", JSON.stringify(next)); } catch { /* ignore */ } };
   const kpiPop = usePop();
   return <TableQCtx.Provider value={q}>
-    <FilterBar defs={visibleFilterDefs} rows={ws.rows} state={f} setState={setF} q={q} setQ={setQ} lead={periods} carouselLead={<ProductPick ws={ws} value={ctx.product} onChange={ctx.setProduct} />} carouselLeadAfter={1}
+    <FilterBar defs={visibleFilterDefs} rows={ws.rows} state={f} setState={setF} q={q} setQ={setQ} carouselLead={<>{periods}<ProductPick ws={ws} value={ctx.product} onChange={ctx.setProduct} /></>}
       trail={isCustom ? <><button type="button" className="fchip" onClick={(e) => kpiPop.open(e.currentTarget, "custom-kpis")}><Icon n="sliders" s="s" /> Customize</button>
         {kpiPop.anchor && kpiPop.key === "custom-kpis" && <Popover anchor={kpiPop.anchor} onClose={kpiPop.close} width={260} right>
           <div className="ph">Filters</div>
@@ -279,13 +283,19 @@ function ProductPick({ ws, value, onChange }: { ws: Workspace; value: string; on
   return <><button className={`fchip ${value !== "ALL" ? "on" : ""}`} onClick={(e) => pop.open(e.currentTarget, "prod")}><Icon n="layers" s="s" />{value === "ALL" ? "Product" : displayProductCode(value)}<Icon n="chevd" s="s" /></button>
     {pop.anchor && <Popover anchor={pop.anchor} onClose={pop.close} width={240}><div className="ph">Product</div>{opts.map((c) => <button key={c} className={`pi ${value === c ? "on" : ""}`} onClick={() => { onChange(c); pop.close(); }}>{c === "ALL" ? "ALL" : displayProductCode(c)}<span className="r">{ws.rows.filter((r) => M.isLive(r) && (c === "ALL" || r.product === c)).length}</span></button>)}</Popover>}</>;
 }
-export type AddLeadDraft = { v: { firstName: string; lastName: string; phone: string; email: string; companyName: string }; prods: string[]; isAmbassador: boolean };
+export type AddLeadDraft = { v: { firstName: string; lastName: string; phone: string; email: string; companyName: string }; prods: string[]; isAmbassador: boolean; ambassadorId: string };
 function AddLead({ onClose, prefill, initial, onMoreDetails }: { onClose: () => void; prefill?: ScannedFields | null; initial?: AddLeadDraft; onMoreDetails: (draft: AddLeadDraft) => void }) {
   const ctx = useCtx(); const toast = useToast();
   // Coming back from "Add more details" re-seeds from whatever was typed there (and re-selects its
   // products) instead of starting the form over — the scanned-card prefill only matters the first time.
   const [v, setV] = useState(initial?.v ?? { firstName: prefill?.firstName ?? "", lastName: prefill?.lastName ?? "", phone: prefill?.phone ?? "", email: prefill?.email ?? "", companyName: prefill?.company ?? "" });
   const [prods, setProds] = useState<string[]>(initial?.prods ?? []); const [busy, setBusy] = useState(false);
+  // "Select Ambassador" — who introduced this lead, optional, exactly the field the classic Add lead form has.
+  // Only CRM users holding the Ambassador role can be picked (createManualLead re-checks that), and only an
+  // admin / Sales Manager / Sales Executive may pick one at all, which is the server's own rule.
+  const [ambassadorId, setAmbassadorId] = useState(initial?.ambassadorId ?? "");
+  const ambassadors = ctx.ws.people.filter((p) => p.roles.includes("ambassador")).map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name));
+  const canPickAmbassador = ctx.ws.roles.some((r) => r === "admin" || r === "sales_manager" || r === "sales_executive");
   const ambassadorProduct = ctx.ws.products.find((p) => p.code === "AMBASSADOR");
   // An Ambassador record isn't combined with other product work (it gets its own stage/resolution
   // routing and moves any existing work off the lead) — so picking it, or picking something else
@@ -296,15 +306,18 @@ function AddLead({ onClose, prefill, initial, onMoreDetails }: { onClose: () => 
     return [...s, id];
   });
   const isAmbassador = Boolean(ambassadorProduct) && prods[0] === ambassadorProduct!.id;
+  // An Ambassador record is created through createOwnAmbassador, which has no "introduced by" of its own.
+  const showAmbassadorPick = canPickAmbassador && ambassadors.length > 0 && !isAmbassador;
   const canMoreDetails = Boolean(v.firstName && v.phone) && !isAmbassador;
-  return <Win small title="Add lead" onClose={onClose}><div className="win-b"><div className="fgrid">{([["firstName", "First name *"], ["lastName", "Last name"], ["phone", "Cell number *"], ["email", "Email"], ["companyName", "Company"]] as const).map(([k, l]) => <div key={k} className="fld"><label>{l}</label><input value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} /></div>)}</div>
+  return <Win small title="Add lead" onClose={onClose}><div className="win-b"><div className="fgrid">{([["firstName", "First name *"], ["lastName", "Last name"], ["phone", "Cell number *"], ["email", "Email"], ["companyName", "Company"]] as const).map(([k, l]) => <div key={k} className="fld"><label>{l}</label><input value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} /></div>)}
+      {showAmbassadorPick && <div className="fld"><label>Select Ambassador (optional)</label><select value={ambassadorId} onChange={(e) => setAmbassadorId(e.target.value)}><option value="">No Ambassador selected</option>{ambassadors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></div>}</div>
     <div style={{ padding: "0 14px" }}><div className="lbl" style={{ marginBottom: 6 }}>Products</div><div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{ctx.ws.products.map((p) => <button key={p.id} className={`ptab ${prods.includes(p.id) ? "on" : ""}`} onClick={() => pickProduct(p.id)}>{displayProductCode(p.code)}</button>)}</div></div>
     {/* Skips straight to creating the lead — opens the full lead-details slider instead (same fields as an
         existing lead's Overview tab) so the rest can be filled in before the lead is actually saved. Not
         offered for an Ambassador record, which has its own dedicated onboarding flow. */}
-    <div style={{ padding: "0 14px" }}><button type="button" className="btn" style={{ width: "100%", justifyContent: "flex-start" }} disabled={!canMoreDetails} title={isAmbassador ? "Not available for an Ambassador record" : undefined} onClick={() => onMoreDetails({ v, prods, isAmbassador })}><Icon n="edit" s="s" /> Add more details</button></div>
+    <div style={{ padding: "0 14px" }}><button type="button" className="btn" style={{ width: "100%", justifyContent: "flex-start" }} disabled={!canMoreDetails} title={isAmbassador ? "Not available for an Ambassador record" : undefined} onClick={() => onMoreDetails({ v, prods, isAmbassador, ambassadorId: showAmbassadorPick ? ambassadorId : "" })}><Icon n="edit" s="s" /> Add more details</button></div>
     <div style={{ padding: 14, display: "flex", gap: 8, alignItems: "center" }}><span style={{ color: "var(--muted)", fontSize: 11.5, flex: 1 }}>{isAmbassador ? "Creates an Ambassador record — starts in Pre Sales until signed." : "Uses the existing lead rules: duplicate check, round robin, notifications."}</span><button className="btn" onClick={onClose}>Cancel</button>
-      <button className="btn red" disabled={busy || !v.firstName || !v.phone} onClick={async () => { setBusy(true); const r = isAmbassador ? await v2CreateAmbassadorLead(v) : await v2CreateLead({ ...v, productIds: prods }); setBusy(false); toast(r.message); if (r.ok) { onClose(); ctx.refresh(); } }}><Icon n="check" s="s" /> Save</button></div></div></Win>;
+      <button className="btn red" disabled={busy || !v.firstName || !v.phone} onClick={async () => { setBusy(true); const r = isAmbassador ? await v2CreateAmbassadorLead(v) : await v2CreateLead({ ...v, productIds: prods, ambassadorId: showAmbassadorPick ? ambassadorId : undefined }); setBusy(false); toast(r.message); if (r.ok) { onClose(); ctx.refresh(); } }}><Icon n="check" s="s" /> Save</button></div></div></Win>;
 }
 
 /** Opened from "Add more details" on the manual Add Lead form — this is the exact same lead-details
@@ -330,7 +343,7 @@ function AddLeadDetails({ draft, onClose, onBack }: { draft: AddLeadDraft; onClo
     onBack,
     onSave: async (l) => {
       setSaving(true);
-      const r = await v2CreateLead({ firstName: l.first, lastName: l.last, phone: l.phone, email: l.email, companyName: l.company, productIds: draft.prods, stageId: l.stageId ?? undefined, customData: l.custom });
+      const r = await v2CreateLead({ firstName: l.first, lastName: l.last, phone: l.phone, email: l.email, companyName: l.company, productIds: draft.prods, stageId: l.stageId ?? undefined, customData: l.custom, ambassadorId: draft.ambassadorId || undefined });
       setSaving(false);
       toast(r.message);
       if (r.ok) { onClose(); ctx.refresh(); }

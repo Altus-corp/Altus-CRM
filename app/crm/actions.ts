@@ -20,6 +20,7 @@ import {
   createLeadContact,
   grantLeadHistoryAccess,
   requestLeadHistoryAccess,
+  saveLeadChannelPartners,
   sendLeadProposalEmail,
   setLeadProposalApproval,
   syncLeadCallTranscripts,
@@ -462,13 +463,47 @@ export async function v2LeadDropdowns() {
 /* ---------- Channel Partner (Ambassador multi-select) — reads for the ChannelPartnerSelect widget embedded in LeadWindow; saving goes through the existing saveLeadChannelPartners action, used unchanged ---------- */
 export async function v2LeadChannelPartners(leadId: string): Promise<{ ids: string[]; names: string }> {
   await requireUser();
-  const supabase = await createClient();
+  // Admin client on purpose: RLS on lead_channel_partners only lets an admin read every row and an
+  // Ambassador read their own (see 20261031_create_lead_channel_partners.sql), so the user-scoped client
+  // returned an empty list to a sales person/manager. That made the widget look unset, and saving from
+  // there would then drop the partners it never showed — saveLeadChannelPartners replaces the whole set.
+  const supabase = createAdminClient();
   const { data: partners } = await supabase.from("lead_channel_partners").select("ambassador_id").eq("lead_id", leadId);
   const ids = [...new Set((partners ?? []).map((r) => String(r.ambassador_id)))];
   if (!ids.length) return { ids: [], names: "" };
   const { data: profiles } = await supabase.from("profiles").select("id, first_name, last_name, full_name").in("id", ids);
   const nameById = new Map((profiles ?? []).map((p) => [p.id, [p.first_name, p.last_name].filter(Boolean).join(" ") || p.full_name || "Ambassador"]));
   return { ids, names: ids.map((id) => nameById.get(id) ?? "Ambassador").join(", ") };
+}
+
+/** Bulk "Add value" -> Ambassador: links the picked Ambassadors to every selected lead WITHOUT dropping the
+ * ones already linked. saveLeadChannelPartners takes the complete set for a lead and removes anything missing
+ * from it, so each lead's current partners are read first (admin client - RLS hides these rows from sales
+ * roles) and merged with the picks. Saving still goes through that same action, so the Ambassador validation,
+ * the routing to the Ambassador's own sales person and the activity log behave exactly as for one lead. */
+export async function v2AddChannelPartners(targets: Target[], ambassadorIds: string[]): Promise<ActionResult> {
+  await requireUser();
+  if (!targets.length) return { ok: false, message: "Nothing selected." };
+  if (!ambassadorIds.length) return { ok: false, message: "Pick at least one Ambassador." };
+  const admin = createAdminClient();
+  // Channel partners live on the lead, not on the product assignment, so a lead picked through two of its
+  // products is handled once (its first assignment carries the routing the single-lead widget would do).
+  const byLead = new Map<string, Target>();
+  for (const t of targets) if (!byLead.has(t.leadId)) byLead.set(t.leadId, t);
+  let done = 0; let lastError = "";
+  for (const t of byLead.values()) {
+    try {
+      const { data: existing } = await admin.from("lead_channel_partners").select("ambassador_id").eq("lead_id", t.leadId);
+      const ids = [...new Set([...(existing ?? []).map((r) => String(r.ambassador_id)), ...ambassadorIds])];
+      const f = new FormData();
+      f.set("leadId", t.leadId); f.set("assignmentId", t.assignmentId);
+      ids.forEach((id) => f.append("ambassadorIds", id));
+      const r = await saveLeadChannelPartners(f);
+      if (r.ok) done++; else lastError = r.message;
+    } catch (e) { lastError = e instanceof Error ? e.message : "Unable to link Ambassadors."; }
+  }
+  const failed = byLead.size - done;
+  return { ok: done > 0, message: done ? `Ambassadors linked on ${done} lead${done === 1 ? "" : "s"}${failed ? ` · ${failed} failed: ${lastError}` : ""}` : lastError || "Nothing updated.", done };
 }
 
 export type SignatoryOption = { userId: string; name: string; designation: string | null };
@@ -564,8 +599,12 @@ export async function v2SetLeadPhoto(leadId: string, assignmentId: string, url: 
 }
 
 /* ---------- Add lead (uses the existing createManualLead: duplicate checks, round robin, notifications) ---------- */
-export async function v2CreateLead(input: { firstName: string; lastName: string; phone: string; email: string; companyName?: string; productIds: string[]; stageId?: string; customData?: Record<string, string> }): Promise<ActionResult> {
-  const f = new FormData(); f.set("firstName", input.firstName); f.set("lastName", input.lastName); f.set("phone", input.phone); f.set("email", input.email); if (input.companyName) f.set("companyName", input.companyName); input.productIds.forEach((p) => f.append("productId", p)); if (input.stageId) f.set("stageId", input.stageId); if (input.customData && Object.keys(input.customData).length) f.set("customData", JSON.stringify(input.customData));
+export async function v2CreateLead(input: { firstName: string; lastName: string; phone: string; email: string; companyName?: string; productIds: string[]; stageId?: string; customData?: Record<string, string>; ambassadorId?: string }): Promise<ActionResult> {
+  // ambassadorId is the optional "Select Ambassador" on the Add lead form. createManualLead already does the
+  // whole job for it: validates the Ambassador is an active user with that role, links the lead
+  // (lead_channel_partners + leads.channel_partner_ids) and routes the lead to that Ambassador's own sales
+  // person — the same thing the classic Add lead form passes, so nothing extra is needed here.
+  const f = new FormData(); f.set("firstName", input.firstName); f.set("lastName", input.lastName); f.set("phone", input.phone); f.set("email", input.email); if (input.companyName) f.set("companyName", input.companyName); input.productIds.forEach((p) => f.append("productId", p)); if (input.stageId) f.set("stageId", input.stageId); if (input.ambassadorId) f.set("ambassadorId", input.ambassadorId); if (input.customData && Object.keys(input.customData).length) f.set("customData", JSON.stringify(input.customData));
   try { const r = await createManualLead(f); return r && typeof r === "object" && "ok" in r ? { ok: Boolean(r.ok), message: String((r as { message?: string }).message ?? "Saved") } : { ok: true, message: "Lead added" }; }
   catch (e) { return { ok: false, message: e instanceof Error ? e.message : "Could not add the lead." }; }
 }
