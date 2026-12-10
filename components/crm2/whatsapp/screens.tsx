@@ -166,17 +166,23 @@ function CampaignWizard({ state, onClose, onSaved }: { state: WaScreenProps["sta
   }, [template, d.variableMap, audience.rows, ctx.ws.rows]);
 
   const canNext = [Boolean(d.name.trim()), audience.rows.length > 0, Boolean(d.templateId), true, true][step];
-  const save = async (mode: "draft" | "schedule") => {
+  const save = async (mode: "draft" | "schedule" | "now") => {
+    if (mode === "now" && !window.confirm(`Send the first batch of up to ${d.batchSize} message${d.batchSize === 1 ? "" : "s"} right now, to ${audience.rows.length} recipient${audience.rows.length === 1 ? "" : "s"}? Any left over are sent by the scheduler afterwards.`)) return;
     setBusy(true); setError("");
     const r = await waSaveCampaign({
       accountId: state.accountId ?? "", name: d.name.trim(), description: d.description.trim(), category: d.category,
       templateId: d.templateId, recipients: audience.rows, variableMap: d.variableMap, batchSize: d.batchSize,
       excluded: audience.suppressed + audience.dupes + audience.invalid,
+      // "Send now" saves as a draft first (no schedule), then runs its first batch immediately below -
+      // a schedule time picked in Configuration is irrelevant once the campaign is being sent right now.
       scheduleAt: mode === "schedule" ? d.scheduleAt : "", timezone: d.timezone,
     });
+    if (!r.ok) { setBusy(false); setError(r.message); return; }
+    if (mode !== "now" || !r.campaignId) { setBusy(false); toast(r.message); onSaved(); return; }
+    const run = await waRunCampaign({ accountId: state.accountId ?? "", campaignId: r.campaignId });
     setBusy(false);
-    if (!r.ok) { setError(r.message); return; }
-    toast(r.message); onSaved();
+    toast(run.ok ? `Campaign saved · ${run.message}` : `Campaign saved, but the first batch failed to send: ${run.message}`);
+    onSaved();
   };
 
   return <Win title={<><Icon n="megaphone" /> New WhatsApp campaign</>} onClose={onClose}><div className="win-b" style={{ display: "flex", flexDirection: "column", gap: 12, padding: 14, overflow: "auto" }}>
@@ -256,7 +262,8 @@ function CampaignWizard({ state, onClose, onSaved }: { state: WaScreenProps["sta
       {step > 0 && <button className="btn" onClick={() => setStep(step - 1)}><Icon n="chevl" s="s" /> Back</button>}
       {step < 4 && <button className="btn red" disabled={!canNext} onClick={() => setStep(step + 1)}>Next <Icon n="chevr" s="s" /></button>}
       {step === 4 && <><button className="btn" disabled={busy} onClick={() => void save("draft")}>Save as draft</button>
-        <button className="btn red" disabled={busy || !d.scheduleAt} title={d.scheduleAt ? undefined : "Pick a date and time in Configuration first"} onClick={() => void save("schedule")}><Icon n="cal" s="s" /> {busy ? "Saving…" : "Schedule campaign"}</button></>}
+        <button className="btn" disabled={busy || !d.scheduleAt} title={d.scheduleAt ? undefined : "Pick a date and time in Configuration first"} onClick={() => void save("schedule")}><Icon n="cal" s="s" /> Schedule campaign</button>
+        <button className="btn red" disabled={busy || !audience.rows.length} onClick={() => void save("now")}><Icon n="send" s="s" /> {busy ? "Sending…" : "Send now"}</button></>}
     </div>
   </div></Win>;
 }
