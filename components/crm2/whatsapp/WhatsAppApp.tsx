@@ -42,7 +42,14 @@ const SECTION_TITLES: Record<WaSection, { label: string; icon: string; sub: stri
   billing: { label: "Billing", icon: "receipt", sub: "Messaging spend for this account" },
 };
 
-export type WaScreenProps = { state: WaState; account: WaAccount | null; reload: () => Promise<void>; go: (s: WaSection) => void };
+export type WaScreenProps = {
+  state: WaState; account: WaAccount | null;
+  /** Refetch and show a spinner. Clears the payload, so the current screen unmounts. */
+  reload: () => Promise<void>;
+  /** Refetch in place, keeping the rendered screen and its local state. For polling. */
+  refresh: () => Promise<void>;
+  go: (s: WaSection) => void;
+};
 
 export function WhatsAppApp({ section, onGo }: { section: WaSection; onGo: (s: WaSection) => void }) {
   const toast = useToast();
@@ -76,6 +83,9 @@ export function WhatsAppApp({ section, onGo }: { section: WaSection; onGo: (s: W
   }, [accountId, range.from, range.to, gen]);
 
   const load = useCallback(async () => { setState(null); setGen((g) => g + 1); }, []);
+  // Same refetch without clearing the payload. Polling must not unmount the screen: doing so would
+  // throw away which conversation is open and the thread the user is reading.
+  const quietLoad = useCallback(async () => { setGen((g) => g + 1); }, []);
   const pickAccount = (id: string) => {
     if (id === accountId) return;
     setState(null);                       // drop the previous account's rows before the next load
@@ -86,7 +96,7 @@ export function WhatsAppApp({ section, onGo }: { section: WaSection; onGo: (s: W
   const account = s.accounts.find((a) => a.id === s.accountId) ?? null;
   const t = SECTION_TITLES[section];
   const screen: ReactNode = (() => {
-    const props: WaScreenProps = { state: s, account, reload: load, go: onGo };
+    const props: WaScreenProps = { state: s, account, reload: load, refresh: quietLoad, go: onGo };
     if (!state) return <div className="empty">Loading…</div>;
     if (!s.installed) return <SetupNotice notice={s.notice} />;
     if (section === "accounts") return <AccountsScreen {...props} onAdd={() => setAdding(true)} />;

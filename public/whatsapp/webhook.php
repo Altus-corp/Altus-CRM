@@ -44,7 +44,8 @@ const WA_APP_SECRET = '';
 // Where each event is forwarded - the CRM's own webhook route.
 const WA_CRM_URL = 'https://crm.altuscorp.in/api/whatsapp/webhook';
 
-// Authorises ?replay=1, ?status=1 and ?diag=1 only. Nothing to do with Meta.
+// Authorises ?replay=1, ?status=1, ?diag=1 and ?log=1 only. Nothing to do with Meta.
+// Use a DIFFERENT value from the app secret: one should never reveal the other.
 // Generate one with:  openssl rand -hex 32
 const WA_RELAY_KEY = '';
 
@@ -102,10 +103,40 @@ function relay_json(int $status, array $payload): void
     exit;
 }
 
-/** One line per event. Never the body, never a token - only the hash, the action and the HTTP code. */
+/** One line per event. Never the body, never a phone number, never a token - only counts, the hash,
+ * the action and the HTTP code. Rejected requests are logged too (that is the whole point of having a
+ * log), so the file is capped: anyone who knows the URL could otherwise grow it without limit. */
+const RELAY_LOG_MAX_BYTES = 524288;        // 512 KB, then the oldest half is dropped
+
 function relay_log(string $spoolDir, string $message): void
 {
-    @file_put_contents($spoolDir . '/relay.log', gmdate('c') . ' ' . $message . "\n", FILE_APPEND | LOCK_EX);
+    $path = $spoolDir . '/relay.log';
+    if (is_file($path) && filesize($path) > RELAY_LOG_MAX_BYTES) {
+        $keep = (string) @file_get_contents($path, false, null, intdiv(RELAY_LOG_MAX_BYTES, 2));
+        @file_put_contents($path, "--- trimmed ---\n" . $keep, LOCK_EX);
+    }
+    @file_put_contents($path, gmdate('c') . ' ' . $message . "\n", FILE_APPEND | LOCK_EX);
+}
+
+/** What arrived, without what it said. Counts and field names only - no phone numbers, no text. */
+function relay_summarise(string $rawBody): string
+{
+    $payload = json_decode($rawBody, true);
+    if (!is_array($payload)) return 'unparseable-body';
+    $messages = 0; $statuses = 0; $fields = []; $waba = '';
+    foreach ($payload['entry'] ?? [] as $entry) {
+        if (!is_array($entry)) continue;
+        if ($waba === '' && isset($entry['id'])) $waba = (string) $entry['id'];
+        foreach ($entry['changes'] ?? [] as $change) {
+            if (!is_array($change)) continue;
+            if (isset($change['field'])) $fields[(string) $change['field']] = true;
+            $value = is_array($change['value'] ?? null) ? $change['value'] : [];
+            $messages += is_array($value['messages'] ?? null) ? count($value['messages']) : 0;
+            $statuses += is_array($value['statuses'] ?? null) ? count($value['statuses']) : 0;
+        }
+    }
+    return sprintf('field=%s messages=%d statuses=%d waba=%s',
+        implode(',', array_keys($fields)) ?: '-', $messages, $statuses, $waba ?: '-');
 }
 
 function relay_prepare_spool(string $spoolDir): bool
@@ -203,11 +234,12 @@ function relay_flush_file(string $path, string $crmUrl, string $spoolDir): strin
 $config = relay_config();
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
-// ?replay=1 / ?status=1 / ?diag=1 - operator endpoints, authorised by the relay key.
+// ?replay=1 / ?status=1 / ?diag=1 / ?log=1 - operator endpoints, authorised by the relay key.
 $wantsReplay = isset($_GET['replay']);
 $wantsStatus = isset($_GET['status']);
 $wantsDiag   = isset($_GET['diag']);
-if ($wantsReplay || $wantsStatus || $wantsDiag) {
+$wantsLog    = isset($_GET['log']);
+if ($wantsReplay || $wantsStatus || $wantsDiag || $wantsLog) {
     $presentedKey = $_SERVER['HTTP_X_RELAY_KEY'] ?? ($_GET['key'] ?? '');
     if ($config['relay_key'] === '' || !is_string($presentedKey) || !hash_equals($config['relay_key'], $presentedKey)) {
         relay_json(403, ['ok' => false, 'error' => 'Forbidden.']);
@@ -229,6 +261,28 @@ if ($wantsReplay || $wantsStatus || $wantsDiag) {
             'curl_available' => function_exists('curl_init'),
             'php_version'    => PHP_VERSION,
         ]);
+    }
+
+    // ?log=1 - the last lines of relay.log, as plain text. The spool is not web-reachable, so this is
+    // the only way to read it without cPanel's file manager.
+    if ($wantsLog) {
+        relay_prepare_spool($config['spool_dir']);
+        $path = $config['spool_dir'] . '/relay.log';
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-store');
+        if (!is_file($path)) {
+            exit("No log yet. Nothing has reached this file since logging was added.
+");
+        }
+        $lines = preg_split('/
+?
+/', (string) @file_get_contents($path)) ?: [];
+        $lines = array_values(array_filter($lines, static fn ($l) => $l !== ''));
+        $want = max(1, min(500, (int) ($_GET['lines'] ?? 100)));
+        echo implode("
+", array_slice($lines, -$want)) . "
+";
+        exit;
     }
 
     if (!relay_prepare_spool($config['spool_dir'])) {
@@ -263,11 +317,17 @@ if ($method === 'GET' || $method === 'HEAD') {
     $token = $_GET['hub_verify_token'] ?? ($_GET['hub.verify_token'] ?? '');
     $challenge = $_GET['hub_challenge'] ?? ($_GET['hub.challenge'] ?? '');
     if ($mode !== 'subscribe' || !is_string($token) || !hash_equals($config['verify_token'], $token)) {
+        relay_prepare_spool($config['spool_dir']);
+        relay_log($config['spool_dir'], sprintf('handshake REFUSED mode=%s token=%s',
+            is_string($mode) && $mode !== '' ? $mode : '-',
+            is_string($token) && $token !== '' ? 'wrong (' . strlen($token) . ' chars)' : 'missing'));
         http_response_code(403);
         header('Content-Type: text/plain; charset=utf-8');
         echo 'Forbidden';
         exit;
     }
+    relay_prepare_spool($config['spool_dir']);
+    relay_log($config['spool_dir'], 'handshake OK');
     // Meta requires the challenge echoed back as plain text, nothing else in the body.
     http_response_code(200);
     header('Content-Type: text/plain; charset=utf-8');
@@ -285,6 +345,8 @@ if ($method !== 'POST') {
 if ($config['app_secret'] === '') {
     // Refusing beats accepting: an unsigned event cannot be told from a forged one, and the CRM
     // would reject it anyway. 503 makes Meta retry once the secret is in place.
+    relay_prepare_spool($config['spool_dir']);
+    relay_log($config['spool_dir'], 'POST REFUSED 503 app secret not configured');
     relay_json(503, ['ok' => false, 'error' => 'App secret is not configured.']);
 }
 
@@ -299,10 +361,17 @@ if (!is_string($rawBody) || $rawBody === '' || strlen($rawBody) > RELAY_MAX_BODY
 $signatureHeader = $_SERVER['HTTP_X_HUB_SIGNATURE_256'] ?? '';
 $presented = is_string($signatureHeader) ? trim(preg_replace('/^sha256=/i', '', $signatureHeader) ?? '') : '';
 if ($presented === '' || !preg_match('/^[0-9a-f]{64}$/i', $presented)) {
+    relay_prepare_spool($config['spool_dir']);
+    relay_log($config['spool_dir'], 'POST REFUSED 401 no X-Hub-Signature-256 (not from Meta, or a manual test)');
     relay_json(401, ['ok' => false, 'error' => 'Signature missing.']);
 }
 if (!hash_equals(hash_hmac('sha256', $rawBody, $config['app_secret']), strtolower($presented))) {
     // Nothing is spooled for an unverified request - otherwise anyone with the URL could fill the disk.
+    // It IS logged, because a wrong app secret looks exactly like silence from Meta otherwise.
+    relay_prepare_spool($config['spool_dir']);
+    relay_log($config['spool_dir'], sprintf(
+        'POST REFUSED 401 SIGNATURE MISMATCH - the app secret here does not match the Meta app that sent this. %s',
+        relay_summarise($rawBody)));
     relay_json(401, ['ok' => false, 'error' => 'Signature mismatch.']);
 }
 
@@ -339,6 +408,9 @@ $envelope = json_encode([
 if ($envelope === false || @file_put_contents($spoolPath, $envelope, LOCK_EX) === false) {
     relay_json(500, ['ok' => false, 'error' => 'Unable to store the event.']);
 }
+
+relay_log($config['spool_dir'], sprintf('%s ACCEPTED %s%s',
+    substr($eventHash, 0, 16), relay_summarise($rawBody), $duplicate ? ' (Meta retry)' : ''));
 
 // Safely stored - from here on Meta gets a 200 whatever the CRM does.
 $outcome = relay_flush_file($spoolPath, $config['crm_url'], $config['spool_dir']);

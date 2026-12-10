@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import * as M from "@/app/lib/crm2/metrics";
 import type { Tone } from "@/app/lib/crm2/config";
 import { displayProductCode } from "@/app/lib/product-display";
-import { waDeleteRate, waRunCampaign, waSaveCampaign, waSaveRate, waSetCampaignState, waSetConsent, waSyncTemplates } from "@/app/crm/whatsapp-actions";
+import { waCreateTemplate, waDeleteRate, waRunCampaign, waSaveCampaign, waSaveRate, waSetCampaignState, waSetConsent, waSyncTemplates } from "@/app/crm/whatsapp-actions";
 import type { WaBillingRow, WaCampaign, WaConsent, WaRate, WaScheduled, WaTemplate } from "@/app/lib/whatsapp/types";
 import { Bars, Donut, Legend } from "../charts";
 import { DataTable, type Col } from "../DataTable";
@@ -281,6 +281,7 @@ export function ScheduledScreen({ state }: WaScreenProps) {
 export function TemplatesScreen({ state, account, reload }: WaScreenProps) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  const [composing, setComposing] = useState(false);
   // Templates are Meta's, not ours: this pulls their current approval state rather than editing them.
   // The hourly cron (app/api/cron/whatsapp-template-sync) does the same thing unattended.
   const sync = async () => {
@@ -304,12 +305,127 @@ export function TemplatesScreen({ state, account, reload }: WaScreenProps) {
     <div className="bar" style={{ flex: "none" }}>
       <span className="lbl">{state.templates.length} templates</span>
       <span className="sample" style={{ marginLeft: "auto" }}>Templates belong to {account?.name ?? "this account"} — an approval here does not apply to another account.</span>
+      {state.canManageAccounts && <button type="button" className="btn sm" disabled={busy || !state.accountId} onClick={() => setComposing(true)}><Icon n="plus" s="s" /> New template</button>}
       <button type="button" className="btn red sm" disabled={busy} onClick={() => void sync()}><Icon n="refresh" s="s" /> {busy ? "Syncing…" : "Sync from Meta"}</button>
     </div>
+    {composing && state.accountId && <TemplateCompose accountId={state.accountId} onClose={() => setComposing(false)}
+      onCreated={async (message) => { setComposing(false); toast(message); await reload(); }} />}
     {state.templates.length === 0
-      ? <div className="empty">No templates for this account yet. Use <b>Sync from Meta</b> to pull the ones approved for this WABA.</div>
+      ? <div className="empty">No templates for this account yet. Use <b>Sync from Meta</b> to pull the ones already approved for this WABA, or <b>New template</b> to write one and submit it for review.</div>
       : <DataTable<WaTemplate> id="wa-templates" rows={state.templates} cols={cols} frozen={1} group="status" exportName="WhatsApp templates" />}
   </>;
+}
+
+/** Writes a template and submits it to Meta for review.
+ *
+ * Meta's rules are enforced here as well as on the server, because a Graph rejection comes back as an
+ * error code with no field attached and is miserable to act on. The three that catch people out:
+ * the name is lowercase/digits/underscore only, variables must run {{1}},{{2}}… with no gaps, and
+ * every variable needs an example value or Meta refuses the whole template.
+ *
+ * Nothing here can approve anything. A submitted template is PENDING until Meta decides. */
+const TEMPLATE_LANGUAGES = [
+  ["en", "English"], ["en_US", "English (US)"], ["en_GB", "English (UK)"], ["hi", "Hindi"],
+  ["mr", "Marathi"], ["gu", "Gujarati"], ["ta", "Tamil"], ["te", "Telugu"],
+  ["kn", "Kannada"], ["ml", "Malayalam"], ["bn", "Bengali"], ["pa", "Punjabi"],
+] as const;
+const CREATE_CATEGORIES = [
+  ["MARKETING", "Marketing — offers, announcements, anything promotional"],
+  ["UTILITY", "Utility — order updates, reminders, account notices"],
+  ["AUTHENTICATION", "Authentication — one-time passcodes"],
+] as const;
+
+function TemplateCompose({ accountId, onClose, onCreated }: {
+  accountId: string; onClose: () => void; onCreated: (message: string) => Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [language, setLanguage] = useState("en");
+  const [category, setCategory] = useState("MARKETING");
+  const [header, setHeader] = useState("");
+  const [body, setBody] = useState("");
+  const [footer, setFooter] = useState("");
+  const [samples, setSamples] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const slots = useMemo(
+    () => [...new Set((body.match(/\{\{\s*\d+\s*\}\}/g) ?? []).map((v) => v.replace(/\D/g, "")))].sort((a, b) => Number(a) - Number(b)),
+    [body]);
+  // Same checks the server runs, so the message appears as you type rather than after a round trip.
+  const problem = useMemo(() => {
+    if (!name.trim()) return "Give the template a name.";
+    if (!/^[a-z0-9_]{1,512}$/.test(name.trim())) return "The name may only contain lowercase letters, numbers and underscores.";
+    if (!body.trim()) return "The body is required.";
+    if (body.trim().length > 1024) return `The body is ${body.trim().length} characters; Meta allows 1024.`;
+    if (header.trim().length > 60) return "The header may be at most 60 characters.";
+    if (footer.trim().length > 60) return "The footer may be at most 60 characters.";
+    for (let i = 0; i < slots.length; i++) {
+      if (slots[i] !== String(i + 1)) return `Variables must run {{1}}, {{2}}… with no gaps. Found {{${slots[i]}}} where {{${i + 1}}} was expected.`;
+    }
+    for (const n of slots) if (!(samples[n] ?? "").trim()) return `Give an example value for {{${n}}}.`;
+    return "";
+  }, [name, body, header, footer, slots, samples]);
+
+  const preview = body.replace(/\{\{\s*(\d+)\s*\}\}/g, (_m, n: string) => samples[n] || `{{${n}}}`);
+
+  const submit = async () => {
+    setBusy(true); setError("");
+    const r = await waCreateTemplate({ accountId, name: name.trim(), language, category, header, body, footer, samples });
+    setBusy(false);
+    if (!r.ok) { setError(r.message); return; }
+    await onCreated(r.message);
+  };
+
+  return <Win title={<><Icon n="note" /> New template</>} onClose={onClose}><div className="win-b" style={{ display: "flex", flexDirection: "column", gap: 10, padding: 14 }}>
+    <div className="fgrid">
+      <div className="fld"><label>Name *</label>
+        <input value={name} autoFocus onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))} placeholder="order_confirmation" />
+        <span className="sample" style={{ marginTop: 4 }}>Lowercase, numbers and underscores. Cannot be changed later.</span></div>
+      <div className="fld"><label>Language *</label>
+        <select value={language} onChange={(e) => setLanguage(e.target.value)}>
+          {TEMPLATE_LANGUAGES.map(([c, l]) => <option key={c} value={c}>{l} ({c})</option>)}
+        </select></div>
+    </div>
+    <div className="fld"><label>Category *</label>
+      <select value={category} onChange={(e) => setCategory(e.target.value)}>
+        {CREATE_CATEGORIES.map(([c, l]) => <option key={c} value={c}>{l}</option>)}
+      </select>
+      <span className="sample" style={{ marginTop: 4 }}>Meta may re-categorise it. Marketing costs more per conversation than Utility.</span></div>
+    <div className="fld"><label>Header (optional)</label>
+      <input value={header} onChange={(e) => setHeader(e.target.value)} maxLength={60} placeholder="Short bold line at the top" />
+      <span className="sample" style={{ marginTop: 4 }}>{header.length}/60 · text only, no variables.</span></div>
+    <div className="fld"><label>Body *</label>
+      <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={5} maxLength={1024}
+        placeholder={"Hi {{1}}, your order {{2}} has shipped."}
+        style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "8px 10px", fontWeight: 600, fontSize: 12.5, fontFamily: "inherit", resize: "vertical" }} />
+      <span className="sample" style={{ marginTop: 4 }}>{body.length}/1024 · use &#123;&#123;1&#125;&#125;, &#123;&#123;2&#125;&#125;… for values filled in when sending.</span></div>
+    {slots.length > 0 && <div className="panel" style={{ flex: "none" }}>
+      <div className="panel-h"><span className="lbl">Example values — required by Meta</span></div>
+      <div className="fgrid" style={{ padding: 10 }}>{slots.map((n) => <div key={n} className="fld">
+        <label>Example for &#123;&#123;{n}&#125;&#125;</label>
+        <input value={samples[n] ?? ""} onChange={(e) => setSamples({ ...samples, [n]: e.target.value })} placeholder={n === "1" ? "Rahul" : "ORD-1234"} />
+      </div>)}</div></div>}
+    <div className="fld"><label>Footer (optional)</label>
+      <input value={footer} onChange={(e) => setFooter(e.target.value)} maxLength={60} placeholder="Reply STOP to unsubscribe" />
+      <span className="sample" style={{ marginTop: 4 }}>{footer.length}/60 · no variables.</span></div>
+    <div className="panel" style={{ flex: "none" }}><div className="panel-h"><span className="lbl">Preview</span></div>
+      <div style={{ padding: 12, background: "#F5F5F7" }}>
+        <span className="wa-b out" style={{ display: "inline-block", maxWidth: "100%", whiteSpace: "pre-wrap" }}>
+          {header.trim() && <b style={{ display: "block", marginBottom: 4 }}>{header}</b>}
+          {preview || "—"}
+          {footer.trim() && <span style={{ display: "block", marginTop: 6, fontSize: 11, color: "var(--muted)" }}>{footer}</span>}
+        </span></div></div>
+    <div className="sample" style={{ whiteSpace: "normal", display: "block" }}>
+      Submitting sends this to Meta for review. It arrives as <b>Pending</b> and cannot be used in a
+      campaign or a chat until Meta approves it, which usually takes a few minutes.
+    </div>
+    {(error || problem) && <div className="sample" style={{ whiteSpace: "normal", display: "block", color: error ? "#B00020" : undefined }}>{error || problem}</div>}
+    <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+      <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+      <button className="btn red" disabled={busy || !!problem} onClick={() => void submit()}>
+        <Icon n="send" s="s" /> {busy ? "Submitting…" : "Submit to Meta"}</button>
+    </div>
+  </div></Win>;
 }
 
 /* ---------------- Consent ---------------- */

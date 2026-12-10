@@ -6,12 +6,13 @@ import { accountCredentials, createAccount, listAccounts, testAccount, updateAcc
 import { deleteRate, saveRate } from "@/app/lib/whatsapp/billing";
 import { runCampaignBatch } from "@/app/lib/whatsapp/campaigns";
 import { mediaKindFor, WA } from "@/app/lib/whatsapp/config";
-import { clearUnread, type ConversationRow } from "@/app/lib/whatsapp/conversations";
+import { clearUnread, ensureConversation, windowOpen, type ConversationRow } from "@/app/lib/whatsapp/conversations";
+import { isSuppressed, toDialNumber } from "@/app/lib/whatsapp/consent";
 import { waDb } from "@/app/lib/whatsapp/db";
 import { requireWaAccount, requireWaUser, WaError } from "@/app/lib/whatsapp/guard";
 import { markRead } from "@/app/lib/whatsapp/meta-client";
 import { sendMediaMessage, sendTemplateMessage, sendTextMessage, type TemplateRow } from "@/app/lib/whatsapp/send";
-import { syncTemplates } from "@/app/lib/whatsapp/templates";
+import { createTemplateForAccount, syncTemplates } from "@/app/lib/whatsapp/templates";
 import type { WaAccount } from "@/app/lib/whatsapp/types";
 
 export type WaResult = { ok: boolean; message: string };
@@ -300,6 +301,53 @@ export async function waSyncTemplates(accountId: string): Promise<WaResult> {
     if (report.error) return { ok: false, message: report.error };
     return { ok: true, message: report.total ? `${report.total} templates · ${report.added} new, ${report.updated} updated.` : "Meta returned no templates for this WABA." };
   } catch (e) { return fail(e, "Template sync failed."); }
+}
+
+/** Author a new template and submit it to Meta for review. Gated to the roles that manage accounts:
+ * a template belongs to the whole WABA, and a submission is visible to Meta under the business's name,
+ * so it is not a per-user draft. Approval is Meta's alone — this never produces a sendable template. */
+export async function waCreateTemplate(input: {
+  accountId: string; name: string; language: string; category: string;
+  header: string; body: string; footer: string; samples: Record<string, string>;
+}): Promise<WaResult> {
+  try {
+    const user = await requireWaUser();
+    if (!user.canManageAccounts) throw new WaError("Only an admin or Marketing Manager can create a template.", 403);
+    const account = await requireWaAccount(input.accountId || null);
+    if (!account) throw new WaError("Connect a WhatsApp account first.", 409);
+    const report = await createTemplateForAccount(account, {
+      name: input.name, language: input.language, category: input.category,
+      header: input.header, body: input.body, footer: input.footer, samples: input.samples,
+    }, user.userId);
+    return { ok: report.ok, message: report.message };
+  } catch (e) { return fail(e, "The template could not be created."); }
+}
+
+/** Start a chat with a number that has never written in — the "new conversation" button in Chats.
+ *
+ * This only opens the thread; it sends nothing. A number that has not messaged us has no 24-hour
+ * window, so the composer will offer a template rather than free text, which is Meta's rule and not
+ * something this action can shortcut. Returning windowOpen lets the UI say so honestly. */
+export async function waStartChat(input: { accountId: string; phone: string; name?: string }): Promise<WaResult & { conversationId?: string; windowOpen?: boolean }> {
+  try {
+    await requireWaUser();
+    const account = await requireWaAccount(input.accountId || null);
+    if (!account) throw new WaError("Connect a WhatsApp account first.", 409);
+    const digits = (input.phone ?? "").replace(/\D/g, "");
+    if (digits.length < 10) return { ok: false, message: "Enter a full phone number, including the country code if it is not Indian." };
+    if (digits.length > 15) return { ok: false, message: "That is too long to be a phone number." };
+    // The suppression list is checked before a thread is even opened, so an opted-out number cannot be
+    // messaged by starting a fresh chat around the campaign guard.
+    if (await isSuppressed(account.id, digits)) {
+      return { ok: false, message: "That number has opted out of messages. Remove it from the suppression list under Consent first." };
+    }
+    const dial = toDialNumber(digits);
+    const convo = await ensureConversation(account.id, dial, (input.name ?? "").trim());
+    return {
+      ok: true, conversationId: convo.id, windowOpen: windowOpen(convo.window_expires_at),
+      message: windowOpen(convo.window_expires_at) ? "Chat opened." : "Chat opened. This number has no open 24-hour window, so send an approved template.",
+    };
+  } catch (e) { return fail(e, "The chat could not be started."); }
 }
 
 /** Rate card. Entered by the user because Meta bills per conversation category at country rates that

@@ -4,7 +4,34 @@ import "server-only";
 // log line, an error message or a response body elsewhere.
 import { graphUrl } from "./config";
 
-type GraphError = { error?: { message?: string; type?: string; code?: number; error_subcode?: number } };
+type GraphErrorBody = { error?: { message?: string; type?: string; code?: number; error_subcode?: number } };
+
+/** Meta's error, with the code kept. The code is what tells a permission problem apart from a bad id,
+ * and the raw message ("Need permission on either WhatsApp Business Account…") does not say which. */
+export class GraphError extends Error {
+  code?: number;
+  subcode?: number;
+}
+
+/** Turns a Graph failure into something a CRM user can act on. Meta's own wording names no field and
+ * suggests no fix, which is why a #100 on a template read looks like a bug in this module. */
+export function explainGraphError(e: unknown, action: string): string {
+  const message = e instanceof Error ? e.message : "";
+  const code = e instanceof GraphError ? e.code : undefined;
+  const permission = code === 200 || code === 10 || code === 3
+    || (code === 100 && /permission|business account/i.test(message));
+  if (permission) {
+    return `Meta refused: this access token cannot ${action}. The token needs the `
+      + `whatsapp_business_management permission AND the WhatsApp Business Account must be assigned to `
+      + `it in Meta Business Settings. Sending messages uses a different permission, which is why `
+      + `sending can work while this does not. (Meta: ${message})`;
+  }
+  if (code === 190) return `Meta refused: the access token is invalid or has expired. Reconnect the account with a fresh token. (Meta: ${message})`;
+  if (code === 803 || /does not exist|unsupported get request/i.test(message)) {
+    return `Meta could not find that WhatsApp Business Account. Check the WABA ID on the account. (Meta: ${message})`;
+  }
+  return message || `Meta rejected the request while trying to ${action}.`;
+}
 
 async function graph<T>(path: string, token: string, init?: RequestInit): Promise<T> {
   const res = await fetch(graphUrl(path), {
@@ -12,11 +39,14 @@ async function graph<T>(path: string, token: string, init?: RequestInit): Promis
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init?.headers ?? {}) },
     cache: "no-store",
   });
-  const payload = (await res.json().catch(() => ({}))) as T & GraphError;
+  const payload = (await res.json().catch(() => ({}))) as T & GraphErrorBody;
   if (!res.ok) {
     // Meta echoes parts of the request in errors; only the message is surfaced, never the token.
     const message = payload?.error?.message ?? `Meta API error (${res.status}).`;
-    throw new Error(message.replace(/Bearer\s+\S+/gi, "Bearer ***"));
+    const err = new GraphError(message.replace(/Bearer\s+\S+/gi, "Bearer ***"));
+    err.code = payload?.error?.code;
+    err.subcode = payload?.error?.error_subcode;
+    throw err;
   }
   return payload;
 }
@@ -40,6 +70,28 @@ export type MetaTemplate = { id: string; name: string; language: string; status:
 export async function listTemplates(wabaId: string, token: string) {
   const data = await graph<{ data?: MetaTemplate[] }>(`${encodeURIComponent(wabaId)}/message_templates?limit=200`, token);
   return data.data ?? [];
+}
+
+/** A component in the shape Meta's template API expects. Deliberately loose: Meta owns this schema and
+ * adds to it, so the builder in templates.ts decides what is sent rather than this type. */
+export type TemplateDraftComponent = {
+  type: "HEADER" | "BODY" | "FOOTER" | "BUTTONS";
+  format?: "TEXT";
+  text?: string;
+  example?: Record<string, unknown>;
+  buttons?: Record<string, unknown>[];
+};
+export type CreatedTemplate = { id?: string; status?: string; category?: string };
+
+/** Submits a new template to Meta for review. Requires whatsapp_business_management on the token.
+ * Meta is the only approver: what comes back is almost always PENDING, never APPROVED, so nothing here
+ * may treat a freshly created template as sendable. */
+export async function createTemplate(wabaId: string, token: string, draft: {
+  name: string; language: string; category: string; components: TemplateDraftComponent[];
+}): Promise<CreatedTemplate> {
+  return graph<CreatedTemplate>(`${encodeURIComponent(wabaId)}/message_templates`, token, {
+    method: "POST", body: JSON.stringify(draft),
+  });
 }
 
 /* ------------------------------------------------------------------------------------------------------
@@ -97,7 +149,7 @@ export async function uploadMedia(phoneNumberId: string, token: string, bytes: B
   const res = await fetch(graphUrl(`${encodeURIComponent(phoneNumberId)}/media`), {
     method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form, cache: "no-store",
   });
-  const payload = (await res.json().catch(() => ({}))) as { id?: string } & GraphError;
+  const payload = (await res.json().catch(() => ({}))) as { id?: string } & GraphErrorBody;
   if (!res.ok || !payload.id) throw new Error((payload?.error?.message ?? `Meta rejected the upload (${res.status}).`).replace(/Bearer\s+\S+/gi, "Bearer ***"));
   return payload.id;
 }

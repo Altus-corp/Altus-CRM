@@ -5,7 +5,7 @@ import { WA } from "./config";
 import { decryptToken, encryptToken, tokenLast4 } from "./crypto";
 import { isMissingTable, waDb } from "./db";
 import { WaError, type WaAccountRow } from "./guard";
-import { listWabaNumbers, verifyPhoneNumber } from "./meta-client";
+import { explainGraphError, listWabaNumbers, verifyPhoneNumber } from "./meta-client";
 import type { WaAccount, WaAccountStatus } from "./types";
 
 export const toAccount = (r: WaAccountRow): WaAccount => ({
@@ -38,16 +38,24 @@ export type AccountInput = {
 export async function probeCredentials(input: { wabaId: string; phoneNumberId: string; accessToken: string }) {
   const number = await verifyPhoneNumber(input.phoneNumberId, input.accessToken);
   let belongsToWaba = true;
+  // Reading the WABA needs whatsapp_business_management; sending needs only
+  // whatsapp_business_messaging. A token can therefore send perfectly well and still be unable to
+  // touch templates. That failure is NOT fatal here — the account is still usable for replies — but
+  // swallowing it silently made templates look broken later, so it is reported on the account.
+  let wabaWarning = "";
   try {
     const numbers = await listWabaNumbers(input.wabaId, input.accessToken);
-    // Only treat it as a mismatch when the WABA listing worked and genuinely lacks this number.
     if (numbers.length) belongsToWaba = numbers.some((n) => n.id === input.phoneNumberId);
-  } catch { belongsToWaba = true; }
+  } catch (e) {
+    belongsToWaba = true;
+    wabaWarning = explainGraphError(e, "read this WhatsApp Business Account");
+  }
   if (!belongsToWaba) throw new Error("That Phone Number ID does not belong to the WhatsApp Business Account ID entered.");
   return {
     displayPhoneNumber: number.display_phone_number ?? "",
     verifiedName: number.verified_name ?? "",
     qualityRating: number.quality_rating ?? "",
+    wabaWarning,
   };
 }
 
@@ -67,7 +75,9 @@ export async function createAccount(input: AccountInput, userId: string) {
     description: input.description,
     is_active: true,
     status: "connected",
-    status_message: "",
+    // Connected for sending. If the WABA could not be read, say so here rather than letting the user
+    // discover it when a template submission fails with a bare Meta error code.
+    status_message: probe.wabaWarning,
     last_verified_at: new Date().toISOString(),
     created_by: userId,
   };

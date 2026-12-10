@@ -9,7 +9,7 @@
 // outside it, only an approved template may be sent, so the composer swaps itself for the template
 // picker rather than letting the user type something WhatsApp would reject.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { waMarkRead, waSendChatMessage, waSendChatTemplate } from "@/app/crm/whatsapp-actions";
+import { waMarkRead, waSendChatMessage, waSendChatTemplate, waStartChat } from "@/app/crm/whatsapp-actions";
 import { isWindowOpen, type WaMessage, type WaTemplate } from "@/app/lib/whatsapp/types";
 import { Icon, Pill, Win, fdate, fdt, useToast } from "../ui";
 import { uploadWaMedia } from "./upload";
@@ -29,7 +29,7 @@ const left = (iso: string | null) => {
   return mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${mins % 60}m`;
 };
 
-export function ChatsScreen({ state, account, reload }: WaScreenProps) {
+export function ChatsScreen({ state, account, reload, refresh }: WaScreenProps) {
   const toast = useToast();
   const [openId, setOpenId] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "unread" | "mine" | "unassigned">("all");
@@ -37,8 +37,10 @@ export function ChatsScreen({ state, account, reload }: WaScreenProps) {
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<WaMessage[]>([]);
   const [loadingThread, setLoadingThread] = useState(false);
+  const [threadError, setThreadError] = useState("");
   const [sending, setSending] = useState("");
   const [picking, setPicking] = useState(false);
+  const [starting, setStarting] = useState(false);
   // Bumped after a send so the thread is re-read from the server rather than optimistically guessed —
   // the row the server wrote carries the real status, wamid and failure reason.
   const [threadGen, setThreadGen] = useState(0);
@@ -56,7 +58,7 @@ export function ChatsScreen({ state, account, reload }: WaScreenProps) {
   // Opening (or leaving) a conversation clears the thread here, in the handler, so the effect below only
   // ever sets state from the fetch's own callback.
   const openConversation = (id: string | null) => {
-    setOpenId(id); setMessages([]); setLoadingThread(Boolean(id)); setDraft("");
+    setOpenId(id); setMessages([]); setLoadingThread(Boolean(id)); setDraft(""); setThreadError("");
     const convo = id ? state.conversations.find((c) => c.id === id) : null;
     // Reading a chat clears its badge and gives the customer blue ticks. Fire-and-forget: a failed read
     // receipt must not stop the thread from opening.
@@ -69,13 +71,46 @@ export function ChatsScreen({ state, account, reload }: WaScreenProps) {
   useEffect(() => {
     if (!open) return;
     let live = true;
+    // A failed load must say so. Reporting it as an empty thread made a 401, a 404 and a genuinely
+    // empty conversation look identical, which is useless when something is actually wrong.
     fetch(`/api/whatsapp/messages?conversationId=${encodeURIComponent(open.id)}&accountId=${encodeURIComponent(open.accountId)}`, { cache: "no-store" })
-      .then((r) => r.json()).then((j: { ok?: boolean; messages?: WaMessage[] }) => { if (live) setMessages(j.ok && j.messages ? j.messages : []); })
-      .catch(() => { if (live) setMessages([]); })
+      .then(async (r) => {
+        const j = (await r.json().catch(() => ({}))) as { ok?: boolean; messages?: WaMessage[]; error?: string };
+        if (!live) return;
+        if (!r.ok || !j.ok) {
+          setMessages([]);
+          setThreadError(j.error || (r.status === 401 ? "Your session has expired. Sign in again." : `The conversation could not be loaded (HTTP ${r.status}).`));
+          return;
+        }
+        setMessages(j.messages ?? []); setThreadError("");
+      })
+      .catch(() => { if (live) { setMessages([]); setThreadError("The conversation could not be loaded — the server did not respond."); } })
       .finally(() => { if (live) setLoadingThread(false); });
     return () => { live = false; };
   }, [open, threadGen]);
   useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [messages.length]);
+
+  // Inbound messages arrive by webhook, which the browser has no way of knowing about, so Chats polls.
+  // Without this a reply sits in the database until the user reloads the page, which reads as "chats
+  // are broken". Paused while the tab is hidden so a forgotten tab does not poll all day.
+  useEffect(() => {
+    if (!state.accountId) return;
+    let stopped = false;
+    const tick = () => {
+      if (stopped || typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      // refresh() (not reload()) refreshes the conversation list in place — new chats, unread counts,
+      // window timers — and the thread follows. reload() would clear the payload and unmount this
+      // screen, losing the open conversation every tick.
+      // No need to bump threadGen: refresh() replaces the payload, so `open` is a fresh object and the
+      // thread effect below re-runs on its own. Bumping as well would fetch the thread twice per tick.
+      void refresh();
+    };
+    const id = window.setInterval(tick, 12000);
+    // Catch up immediately when the user comes back to the tab rather than waiting out the interval.
+    const onVisible = () => { if (document.visibilityState === "visible") tick(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { stopped = true; window.clearInterval(id); document.removeEventListener("visibilitychange", onVisible); };
+  }, [state.accountId, refresh]);
 
   const windowOpen = isWindowOpen(open?.windowExpiresAt ?? null);
   const approved = useMemo(() => state.templates.filter((t) => t.status === "APPROVED"), [state.templates]);
@@ -108,6 +143,7 @@ export function ChatsScreen({ state, account, reload }: WaScreenProps) {
     <div className="wa-pane wa-list">
       <div className="wa-pane-h">
         <div className="lsearch" style={{ flex: 1, width: "auto" }}><Icon n="search" s="s" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or number…" /></div>
+        <button className="btn red sm" title="Message a number that has not written in yet" disabled={!state.accountId} onClick={() => setStarting(true)}><Icon n="plus" s="s" /> New</button>
       </div>
       <div className="wa-pane-h" style={{ gap: 4, overflowX: "auto" }}>
         {([["all", "All"], ["unread", "Unread"], ["mine", "Assigned"], ["unassigned", "Unassigned"]] as const).map(([k, l]) =>
@@ -144,7 +180,8 @@ export function ChatsScreen({ state, account, reload }: WaScreenProps) {
         </div>
         <div className="wa-msgs">
           {loadingThread && <span className="wa-day">Loading…</span>}
-          {!loadingThread && messages.length === 0 && <span className="wa-day">No messages yet</span>}
+          {!loadingThread && threadError && <div className="sample" style={{ whiteSpace: "normal", display: "block", color: "#B00020", margin: 10 }}>{threadError}</div>}
+          {!loadingThread && !threadError && messages.length === 0 && <span className="wa-day">No messages yet</span>}
           {messages.map((m, i) => <Bubble key={m.id} m={m} showDay={i === 0 || fdate(messages[i - 1].createdAt) !== fdate(m.createdAt)} />)}
           <div ref={endRef} />
         </div>
@@ -178,11 +215,65 @@ export function ChatsScreen({ state, account, reload }: WaScreenProps) {
       </div>}
     </div>
 
+    {starting && state.accountId && <NewChat
+      accountId={state.accountId}
+      onClose={() => setStarting(false)}
+      onOpened={async (conversationId, message) => {
+        setStarting(false); toast(message);
+        // The conversation may be brand new, so the list has to be refetched before it can be opened.
+        await reload();
+        openConversation(conversationId);
+      }} />}
     {picking && open && state.accountId && <TemplatePick
       templates={approved} accountId={state.accountId} conversationId={open.id}
       onClose={() => setPicking(false)}
       onSent={async (message) => { setPicking(false); toast(message); setThreadGen((g) => g + 1); await reload(); }} />}
   </div>;
+}
+
+/** Opens a thread with a number that has never written in.
+ *
+ * It deliberately sends nothing. A number with no inbound message has no 24-hour window, so Meta only
+ * permits a template — the thread opens and the composer offers the template picker, which keeps one
+ * code path for sending instead of a second one that could skip the window rule. */
+function NewChat({ accountId, onClose, onOpened }: {
+  accountId: string; onClose: () => void; onOpened: (conversationId: string, message: string) => Promise<void>;
+}) {
+  const [phone, setPhone] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const digits = phone.replace(/\D/g, "");
+
+  const start = async () => {
+    setBusy(true); setError("");
+    const r = await waStartChat({ accountId, phone, name });
+    setBusy(false);
+    if (!r.ok || !r.conversationId) { setError(r.message); return; }
+    await onOpened(r.conversationId, r.message);
+  };
+
+  return <Win title={<><Icon n="plus" /> New chat</>} onClose={onClose}><div className="win-b" style={{ display: "flex", flexDirection: "column", gap: 10, padding: 14 }}>
+    <div className="fld"><label>WhatsApp number *</label>
+      <input value={phone} autoFocus onChange={(e) => setPhone(e.target.value)} placeholder="9321441410 or +91 93214 41410"
+        onKeyDown={(e) => { if (e.key === "Enter" && digits.length >= 10) { e.preventDefault(); void start(); } }} />
+      <span className="sample" style={{ whiteSpace: "normal", display: "block", marginTop: 4 }}>
+        A 10-digit number is dialled with country code 91. Include the country code for anywhere else.
+      </span>
+    </div>
+    <div className="fld"><label>Name (optional)</label>
+      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Shown in the conversation list" /></div>
+    <div className="sample" style={{ whiteSpace: "normal", display: "block" }}>
+      This opens the thread only. Because the number has not messaged you, Meta allows just an approved
+      template until they reply — the composer will ask you to pick one.
+    </div>
+    {error && <div className="sample" style={{ whiteSpace: "normal", display: "block", color: "#B00020" }}>{error}</div>}
+    <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+      <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+      <button className="btn red" disabled={busy || digits.length < 10} onClick={() => void start()}>
+        <Icon n="send" s="s" /> {busy ? "Opening…" : "Open chat"}</button>
+    </div>
+  </div></Win>;
 }
 
 /** Picks an approved template and fills its {{1}},{{2}}… before sending. The variables are typed in
