@@ -10,7 +10,7 @@ import { clearUnread, ensureConversation, windowOpen, type ConversationRow } fro
 import { isSuppressed, toDialNumber } from "@/app/lib/whatsapp/consent";
 import { waDb } from "@/app/lib/whatsapp/db";
 import { requireWaAccount, requireWaUser, WaError } from "@/app/lib/whatsapp/guard";
-import { markRead } from "@/app/lib/whatsapp/meta-client";
+import { explainGraphError, markRead } from "@/app/lib/whatsapp/meta-client";
 import { sendMediaMessage, sendTemplateMessage, sendTextMessage, type TemplateRow } from "@/app/lib/whatsapp/send";
 import { createTemplateForAccount, syncTemplates } from "@/app/lib/whatsapp/templates";
 import type { WaAccount } from "@/app/lib/whatsapp/types";
@@ -75,7 +75,14 @@ export async function waUpdateAccount(accountId: string, patch: { name?: string;
       if (problem) return { ok: false, message: problem };
       patch = { ...patch, wabaId };
     }
-    await updateAccount(account.id, patch);
+    if (patch.accessToken !== undefined) patch = { ...patch, accessToken: patch.accessToken.trim() };
+    try {
+      await updateAccount(account, patch);
+    } catch (e) {
+      // A changed WABA ID or token is checked against Meta before it is saved (accounts.ts) — nothing
+      // was written, so the account still has whatever was working before this edit.
+      return { ok: false, message: explainGraphError(e, "verify this WhatsApp Business Account and token") };
+    }
     return { ok: true, message: "Account updated." };
   } catch (e) { return fail(e, "The account could not be updated."); }
 }

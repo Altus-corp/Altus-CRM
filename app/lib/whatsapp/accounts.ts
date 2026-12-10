@@ -92,8 +92,15 @@ export async function createAccount(input: AccountInput, userId: string) {
 }
 
 /** Editable details only — the token is replaced only when a new one is actually supplied, so saving
- * the form without retyping it keeps the stored credential untouched. */
-export async function updateAccount(id: string, patch: Partial<AccountInput> & { isActive?: boolean }) {
+ * the form without retyping it keeps the stored credential untouched.
+ *
+ * `row` is the account as it stood before this edit. When the WABA ID or the access token is being
+ * changed, the NEW pair is checked against Meta before anything is written — createAccount already
+ * does this on connect, but a bad paste into either field here previously saved silently (a garbled
+ * token, a WABA that does not hold this number) with no error, and nothing caught it until a later
+ * send or template attempt failed with a bare Meta error code. A failed probe here changes nothing
+ * in the database; the caller sees the same explained message testAccount already produces. */
+export async function updateAccount(row: WaAccountRow, patch: Partial<AccountInput> & { isActive?: boolean }) {
   const db = waDb();
   const update: Record<string, unknown> = { };
   if (patch.name !== undefined) update.name = patch.name;
@@ -102,9 +109,22 @@ export async function updateAccount(id: string, patch: Partial<AccountInput> & {
   if (patch.wabaId !== undefined) update.waba_id = patch.wabaId;
   if (patch.isActive !== undefined) { update.is_active = patch.isActive; update.status = patch.isActive ? "connected" : "disconnected"; update.disconnected_at = patch.isActive ? null : new Date().toISOString(); }
   if (patch.accessToken) { update.access_token_encrypted = encryptToken(patch.accessToken); update.token_last4 = tokenLast4(patch.accessToken); }
+
+  if (patch.wabaId !== undefined || patch.accessToken) {
+    const wabaId = patch.wabaId !== undefined ? patch.wabaId : row.waba_id;
+    const accessToken = patch.accessToken ? patch.accessToken.trim() : (await accountCredentials(row)).token;
+    const probe = await probeCredentials({ wabaId, phoneNumberId: row.phone_number_id, accessToken });
+    update.status = "connected";
+    update.status_message = probe.wabaWarning;
+    update.last_verified_at = new Date().toISOString();
+    if (probe.displayPhoneNumber) update.display_phone_number = probe.displayPhoneNumber;
+    update.verified_name = probe.verifiedName;
+    update.quality_rating = probe.qualityRating;
+  }
+
   if (patch.isDefault) await db.from(WA.accounts).update({ is_default: false }).eq("is_default", true);
   if (patch.isDefault !== undefined) update.is_default = patch.isDefault;
-  const { data, error } = await db.from(WA.accounts).update(update).eq("id", id).select("*").single();
+  const { data, error } = await db.from(WA.accounts).update(update).eq("id", row.id).select("*").single();
   if (error) throw new WaError("The account could not be updated.", 500);
   return toAccount(data as WaAccountRow);
 }
