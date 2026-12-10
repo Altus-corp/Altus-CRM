@@ -1,0 +1,374 @@
+{
+  "info": {
+    "name": "WhatsApp - find WABA ID",
+    "description": "Find the WhatsApp Business Account (WABA) id for a phone number id.\n\nMeta documents WABA -> phone numbers, not the reverse. Asking the phone number node for a 'whatsapp_business_account' field does NOT work - Meta answers (#100) nonexisting field - so this collection uses debug_token, with the Business edge as a fallback. Run them in order; each request's Tests tab stores what the next one needs.\n\nSETUP\n1. Create an Environment (not collection variables) and add:\n     accessToken      - your Meta access token, set the type to 'secret'\n     phoneNumberId    - the numeric phone number id\n2. Select that environment, then Run the requests top to bottom.\n\nKeeping accessToken in an Environment means it is never written into this file when you export or share the collection.\n\nEASIEST ROUTE OF ALL - no API call:\nFor 'messages' webhooks, Meta puts the WABA ID in entry[0].id of every payload. Send one WhatsApp message to the business number and read it out of the webhook body. In this CRM it lands in the whatsapp_webhook_events table, and in the cPanel relay's spool folder.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://graph.facebook.com",
+      "type": "string"
+    },
+    {
+      "key": "apiVersion",
+      "value": "v21.0",
+      "type": "string"
+    },
+    {
+      "key": "phoneNumberId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "wabaId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "businessId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "0 - What kind of token is this?",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/{{apiVersion}}/me?fields=id,name",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "{{apiVersion}}",
+            "me"
+          ],
+          "query": [
+            {
+              "key": "fields",
+              "value": "id,name"
+            }
+          ]
+        },
+        "description": "Identifies the token holder. A System User token returns the system user; a user token returns a person. This decides which of the routes below can work: /me/businesses usually works for a user token, rarely for a bare system-user token."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "console.log('token belongs to:', body.id, '-', body.name);",
+              "pm.test('Token is valid', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "1 - Verify the phone number (do this first)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/{{apiVersion}}/{{phoneNumberId}}?fields=id,display_phone_number,verified_name,quality_rating",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "{{apiVersion}}",
+            "{{phoneNumberId}}"
+          ],
+          "query": [
+            {
+              "key": "fields",
+              "value": "id,display_phone_number,verified_name,quality_rating"
+            }
+          ]
+        },
+        "description": "Proves the token can reach this phone number at all. If this fails, nothing else will, and the error says whether the token or the id is wrong."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('Phone number is reachable', () => pm.response.to.have.status(200));",
+              "if (pm.response.code !== 200) {",
+              "    console.log('Error:', body.error && body.error.message);",
+              "    console.log('Check phoneNumberId, and that the token has whatsapp_business_messaging.');",
+              "} else {",
+              "    console.log('display_phone_number:', body.display_phone_number);",
+              "    console.log('verified_name       :', body.verified_name);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 - Route B: debug_token (list granted WABA ids)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/{{apiVersion}}/debug_token?input_token={{accessToken}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "{{apiVersion}}",
+            "debug_token"
+          ],
+          "query": [
+            {
+              "key": "input_token",
+              "value": "{{accessToken}}"
+            }
+          ]
+        },
+        "description": "Documented route. granular_scopes lists every WABA the token was granted for, under target_ids.\n\nNote: Meta OMITS target_ids when the permission covers all of the business's assets. If this returns nothing, read the WABA ID from Meta Business Suite -> Settings -> WhatsApp Accounts instead."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "const scopes = (body.data && body.data.granular_scopes) || [];",
+              "const ids = [];",
+              "scopes.forEach((s) => {",
+              "    if (/whatsapp_business/.test(s.scope || '')) {",
+              "        (s.target_ids || []).forEach((id) => { if (ids.indexOf(id) === -1) ids.push(id); });",
+              "    }",
+              "});",
+              "if (ids.length) {",
+              "    pm.collectionVariables.set('wabaId', ids[0]);",
+              "    console.log('Candidate WABA ids:', ids.join(', '));",
+              "    console.log('wabaId set to', ids[0], '- run request 4 to confirm it holds your number.');",
+              "    if (ids.length > 1) { console.log('More than one: if request 4 fails, set wabaId to the next and re-run it.'); }",
+              "} else {",
+              "    console.log('No target_ids returned. Meta omits them when the permission covers all assets.');",
+              "    console.log('Read the WABA ID from Meta Business Suite -> Settings -> WhatsApp Accounts.');",
+              "}",
+              "pm.test('debug_token responded', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 - Confirm the WABA holds this number",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/{{apiVersion}}/{{wabaId}}/phone_numbers?fields=id,display_phone_number&limit=100",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "{{apiVersion}}",
+            "{{wabaId}}",
+            "phone_numbers"
+          ],
+          "query": [
+            {
+              "key": "fields",
+              "value": "id,display_phone_number"
+            },
+            {
+              "key": "limit",
+              "value": "100"
+            }
+          ]
+        },
+        "description": "The confirmation step. A WABA id is only the right one if this phone number is actually inside it - the CRM makes the same check in probeCredentials() before saving an account."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "const wanted = String(pm.collectionVariables.get('phoneNumberId') || pm.environment.get('phoneNumberId') || '');",
+              "const numbers = body.data || [];",
+              "const hit = numbers.filter((n) => String(n.id) === wanted)[0];",
+              "if (hit) {",
+              "    console.log('CONFIRMED. WABA ID:', pm.collectionVariables.get('wabaId'));",
+              "    console.log('holds number:', hit.display_phone_number);",
+              "} else {",
+              "    console.log('This WABA does not contain', wanted);",
+              "    console.log('Numbers it does contain:', numbers.map((n) => n.id + ' (' + n.display_phone_number + ')').join(', ') || '(none)');",
+              "    console.log('Set wabaId to the next candidate from request 3 and run this again.');",
+              "}",
+              "pm.test('WABA contains the phone number', () => pm.expect(Boolean(hit)).to.be.true);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 - Route C: businesses this token can see",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/{{apiVersion}}/me/businesses?fields=id,name&limit=50",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "{{apiVersion}}",
+            "me",
+            "businesses"
+          ],
+          "query": [
+            {
+              "key": "fields",
+              "value": "id,name"
+            },
+            {
+              "key": "limit",
+              "value": "50"
+            }
+          ]
+        },
+        "description": "Only needed if request 2 returned no target_ids. Lists the businesses the token can reach; the next request asks one of them for its WABAs."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "const list = body.data || [];",
+              "if (list.length) {",
+              "    pm.collectionVariables.set('businessId', list[0].id);",
+              "    list.forEach((b) => console.log('business:', b.id, '-', b.name));",
+              "    console.log('businessId set to', list[0].id, '- run request 5.');",
+              "} else {",
+              "    console.log('No businesses visible. This is normal for a plain system-user token.');",
+              "    console.log('Read the WABA ID from Meta Business Suite -> Settings -> WhatsApp Accounts.');",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5 - Route C: WABAs owned by that business",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/{{apiVersion}}/{{businessId}}/owned_whatsapp_business_accounts?fields=id,name&limit=50",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "{{apiVersion}}",
+            "{{businessId}}",
+            "owned_whatsapp_business_accounts"
+          ],
+          "query": [
+            {
+              "key": "fields",
+              "value": "id,name"
+            },
+            {
+              "key": "limit",
+              "value": "50"
+            }
+          ]
+        },
+        "description": "Lists the WABAs the business owns. Set wabaId to one of these, then re-run request 3 to confirm it holds your phone number. If the business is a BSP/partner, try client_whatsapp_business_accounts instead of owned_."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "const list = body.data || [];",
+              "list.forEach((w) => console.log('WABA:', w.id, '-', w.name));",
+              "if (list.length) {",
+              "    pm.collectionVariables.set('wabaId', list[0].id);",
+              "    console.log('wabaId set to', list[0].id, '- run request 3 to confirm it holds your number.');",
+              "} else {",
+              "    console.log('None owned. If this business is a BSP, change owned_ to client_ in the URL.');",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6 - Verify a WABA id directly",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/{{apiVersion}}/{{wabaId}}?fields=id,name,timezone_id,message_template_namespace",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "{{apiVersion}}",
+            "{{wabaId}}"
+          ],
+          "query": [
+            {
+              "key": "fields",
+              "value": "id,name,timezone_id,message_template_namespace"
+            }
+          ]
+        },
+        "description": "Once you have a candidate WABA id from ANY source - including Meta Business Suite or a webhook payload - this proves it is real and readable with your token. Then run request 3 to prove it holds your phone number."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "if (pm.response.code === 200 && body.id) {",
+              "    console.log('Valid WABA:', body.id, '-', body.name);",
+              "    console.log('template namespace:', body.message_template_namespace);",
+              "} else {",
+              "    console.log('Not readable:', body.error && body.error.message);",
+              "}",
+              "pm.test('WABA id is readable', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

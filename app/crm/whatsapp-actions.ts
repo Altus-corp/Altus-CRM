@@ -18,6 +18,21 @@ export type WaResult = { ok: boolean; message: string };
 
 const fail = (e: unknown, fallback: string): WaResult => ({ ok: false, message: e instanceof WaError || e instanceof Error ? e.message : fallback });
 
+/** Meta's ids are plain digits, but copying one out of the Meta dashboard often brings invisible
+ * passengers with it — a zero-width space, a left-to-right mark, or a stray space in the middle.
+ * String.trim() removes none of those, so a perfectly correct id was being rejected. Whitespace and
+ * formatting characters are stripped before validating; anything else left over (a "+", a letter, a
+ * pasted label) still fails, so a real phone number is not silently accepted as an id. */
+const cleanMetaId = (raw: string) => raw.replace(/[\s\u00AD\u200B-\u200F\u2060\uFEFF]/g, "");
+/** Explains what was actually received, so a bad paste is obvious instead of mysterious. */
+function idProblem(label: string, cleaned: string): string | null {
+  if (/^\d{5,25}$/.test(cleaned)) return null;
+  if (!cleaned) return `${label} is required.`;
+  const stray = [...new Set(cleaned.replace(/\d/g, "").split(""))].join(" ");
+  if (stray) return `${label} should be digits only — the numeric id from Meta, not the phone number. What you pasted also contains: ${stray}`;
+  return `${label} should be the numeric id from Meta (5–25 digits). You pasted ${cleaned.length} digit${cleaned.length === 1 ? "" : "s"}.`;
+}
+
 export async function waListAccounts(): Promise<{ ok: boolean; accounts: WaAccount[]; installed: boolean; message?: string }> {
   try {
     await requireWaUser();
@@ -34,10 +49,13 @@ export async function waAddAccount(input: {
   try {
     const user = await requireWaUser();
     if (!user.canManageAccounts) throw new WaError("Only an admin or Marketing Manager can connect a WhatsApp account.", 403);
-    const name = input.name.trim(), wabaId = input.wabaId.trim(), phoneNumberId = input.phoneNumberId.trim(), accessToken = input.accessToken.trim();
+    const name = input.name.trim(), accessToken = input.accessToken.trim();
+    const wabaId = cleanMetaId(input.wabaId), phoneNumberId = cleanMetaId(input.phoneNumberId);
     if (!name || !wabaId || !phoneNumberId || !accessToken) return { ok: false, message: "Account name, WABA ID, Phone Number ID and access token are all required." };
-    if (!/^\d{5,25}$/.test(phoneNumberId)) return { ok: false, message: "Phone Number ID should be the numeric id from Meta, not the phone number itself." };
-    if (!/^\d{5,25}$/.test(wabaId)) return { ok: false, message: "WhatsApp Business Account ID should be the numeric id from Meta." };
+    const phoneProblem = idProblem("Phone Number ID", phoneNumberId);
+    if (phoneProblem) return { ok: false, message: phoneProblem };
+    const wabaProblem = idProblem("WhatsApp Business Account ID", wabaId);
+    if (wabaProblem) return { ok: false, message: wabaProblem };
     const account = await createAccount({ ...input, name, wabaId, phoneNumberId, accessToken }, user.userId);
     return { ok: true, message: `${account.name} connected.`, account };
   } catch (e) { return fail(e, "The account could not be connected."); }
@@ -49,6 +67,13 @@ export async function waUpdateAccount(accountId: string, patch: { name?: string;
     if (!user.canManageAccounts) throw new WaError("Only an admin or Marketing Manager can change a WhatsApp account.", 403);
     const account = await requireWaAccount(accountId, { allowInactive: true });
     if (!account) throw new WaError("That WhatsApp account is not available.", 404);
+    // The edit form reaches updateAccount directly, so it needs the same cleaning as the add form.
+    if (patch.wabaId !== undefined) {
+      const wabaId = cleanMetaId(patch.wabaId);
+      const problem = idProblem("WhatsApp Business Account ID", wabaId);
+      if (problem) return { ok: false, message: problem };
+      patch = { ...patch, wabaId };
+    }
     await updateAccount(account.id, patch);
     return { ok: true, message: "Account updated." };
   } catch (e) { return fail(e, "The account could not be updated."); }
