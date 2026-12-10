@@ -71,6 +71,7 @@ Both live in `updateLeadResolutionInline()` in `app/dashboard/leads/actions.ts`.
 | WMS attendance | `app/lib/wms-attendance.ts` | External attendance API used to gate round-robin lead assignment to people who are actually punched in. It only returns `"present"`/`"absent"` — it has no holiday concept, so a company holiday looks identical to "everyone forgot to punch in." |
 | Altus Contacts (call logs/transcripts) | referenced from `app/dashboard/leads/actions.ts`, `app/lib/lead-call-log.ts` | Call history sync and transcript matching by phone number. |
 | Lead source syncs (AltusCorp, Mananvasa, Productivity Shastra, PSO/BSSO Google Sheets) | `app/api/cron/lead-source-sync/route.ts` | Runs all sources in parallel (`Promise.allSettled`) — this was previously sequential and could exceed the external scheduler's timeout. Each sync must **merge** into `custom_data`, never overwrite it wholesale — sales teams work the record between syncs. |
+| WhatsApp Business (Cloud API) | `app/lib/whatsapp/*`, `app/api/whatsapp/*`, `app/api/cron/whatsapp-*` | Multi-account. Official Meta Cloud API only, no aggregator. Per-account tokens are AES-256-GCM encrypted at rest and never leave the server; the webhook is authenticated by the app-secret signature. See §11. |
 | Voice dictation | `components/leads/voice-dictation-button.tsx` | Browser's built-in Web Speech API. No server cost, but can't truly auto-detect language — the user picks one from a small dropdown (English/Hindi/Marathi/Gujarati/Bengali), remembered via `localStorage`. |
 
 ## 8. Admin AI assistant ("Ask the CRM")
@@ -92,6 +93,36 @@ A parallel UI at `app/crm/`, built from a static implementation pack, additive o
 - `components/crm2/*` — the UI itself: module bar, title bar, dashboards, the DataTable (grouping, views, exports), lead detail window.
 - New tables (`supabase/migrations/20261117_crm_v2_ui.sql`, additive-only, see `HANDOFF.md` for whether it's been run yet): `crm_resolution_buckets`, `crm_hygiene_rules`, `crm_targets`, `crm_ai_insight_cache`.
 - **Not wired as the default** — users land on `/dashboard` after login unless `CRM_DEFAULT_UI=v2` is set (that env var does not exist in this environment yet; see HANDOFF.md).
+
+## 11. WhatsApp Marketing (Marketing module)
+
+A self-contained module under Marketing (`/crm` → Marketing → WhatsApp Marketing), nine sections, lazy-loaded from `components/crm2/pages.tsx` the same way Give & Ask is. Nothing outside `whatsapp_*` tables is written.
+
+**Isolation is the design constraint.** This CRM has no tenant/company column, so the isolation axis is `whatsapp_account_id`: every table carries it, every index leads with it, and every uniqueness constraint is scoped by it. One rule holds the whole module together:
+
+> Every route handler and server action resolves its account through `requireWaAccount()` (`app/lib/whatsapp/guard.ts`) and then derives its queries from the **returned row's** id — never from a client-supplied field. A caller who edits an id gets "not available", never another account's data.
+
+The tables have RLS enabled with **no permissive policy** (deny by default), unlike the blanket policies the Give & Ask tables use — access is authorized in code first, then performed with the service-role client. If a future screen needs direct client access, add a policy that filters on `whatsapp_account_id`, never a blanket `using(true)`.
+
+| Concern | Where | Notes |
+|---|---|---|
+| Credentials | `crypto.ts`, `accounts.ts` | AES-256-GCM (`iv.tag.ciphertext`, same shape as the SMTP helper) under `WHATSAPP_CREDENTIAL_ENCRYPTION_KEY`. `toAccount()` is the only shape the browser sees and has **no token field** — the UI learns `tokenLast4` and nothing more. Change that key after an account is connected and its stored token stops decrypting. |
+| Meta API | `meta-client.ts` | The only file that sees a decrypted token. Errors are scrubbed of `Bearer …` before they propagate. |
+| Sending | `send.ts` | The one outbound path for chats, campaigns and cron. Order: consent → 24-hour window → write the pending row → call Meta → price it. A row is written *before* the API call, so a message that fails mid-flight shows as failed instead of vanishing. |
+| Phone numbers | `consent.ts` | Two forms, not interchangeable: `phoneKey()` = last 10 digits, the CRM's identity key (matches `leads.phone_key`), used for consent and dedupe; `toDialNumber()` = full international digits for Meta, prefixing `WHATSAPP_DEFAULT_COUNTRY_CODE` (default 91). Sending a bare 10-digit number to Meta fails. |
+| Consent | `consent.ts` | Account-scoped rows vs **global** rows (`whatsapp_account_id IS NULL`). A global opt-out wins everywhere; an opt-in for one account never implies another. An inbound "STOP" opts out globally and automatically; "START" opts in for that account only. |
+| Campaigns | `campaigns.ts` | Recipients are rows with their own status, so a crash or a function timeout costs at most one batch. The loop stops itself at 45s (the routes allow 60s) and the next tick continues. Counters are **recomputed** from the recipient rows, never incremented, so a lost or duplicated receipt cannot inflate them. |
+| Scheduling | `campaigns.ts` → `runDueCampaigns()` | No queue server in this stack. A due row is claimed by compare-and-swap on `locked_at` (matching on `state` alone is not enough — `running` is itself claimable, which is what lets a campaign span ticks). A claim older than 15 minutes is treated as abandoned so a killed run cannot wedge a campaign. |
+| Webhook | `webhook.ts`, `app/api/whatsapp/webhook/route.ts` | GET = Meta's handshake against `WHATSAPP_WEBHOOK_VERIFY_TOKEN`. POST = HMAC-SHA256 over the **raw** body against `WHATSAPP_APP_SECRET`; unsigned requests are refused and stored nowhere. Idempotent three ways: raw event by hash, inbound by the unique `(account, wamid)` index, statuses by only ever moving a message forward. Answers 200 once the payload is stored, even if processing then fails — Meta retries any non-200. |
+| Media | `app/api/whatsapp/media/ticket`, `media/[id]`, `components/crm2/whatsapp/upload.ts` | Outbound reuses the **existing cPanel CDN** ticket flow (same HMAC mechanism as lead attachments) — the CDN object is the one permanent copy, and `send.ts` uploads it to Meta lazily, caching the media id for ~29 days. Inbound media stays in Meta's store and is proxied by `media/[id]`, so nothing is copied into Supabase Storage. |
+| Billing | `billing.ts` | **Meta's delivery events name a conversation *category*, not an amount.** So every figure is this CRM's arithmetic over a user-entered rate card, which is why `is_estimated` defaults to true. No rate card → spend reads 0 rather than a guessed number. Only an invoice reconciliation should ever write `is_estimated = false`. |
+
+Cron (external scheduler, `Authorization: Bearer $CRON_SECRET`, same as the other jobs):
+
+- `GET /api/cron/whatsapp-campaigns` — one batch of each due campaign. Suggested every 5 minutes.
+- `GET /api/cron/whatsapp-template-sync` — pulls template approval state per account. Suggested hourly. Worth running: Meta pauses and disables templates on its own timetable, and a campaign on a paused template fails for every recipient.
+
+Templates are **not** authored here — Meta owns approval, so the module mirrors them per account and will not let an unapproved template be sent.
 
 ## 10. Conventions worth knowing before editing
 

@@ -1,0 +1,42 @@
+/* WhatsApp Marketing — only the few layouts crm.css does not already provide (the chat panes and the
+   message bubbles). Everything else on these screens uses the CRM's own classes: .card, .panel, .bar,
+   .fchip, .pill, .fld, .btn, .t, .tile. Scoped under .crm2 like the rest of the v2 UI. */
+
+.crm2 .wa-chat { display: grid; grid-template-columns: 290px minmax(0, 1fr) 300px; gap: 10px; flex: 1; min-height: 0; }
+.crm2 .wa-pane { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.crm2 .wa-pane-h { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line-2); flex: none; }
+.crm2 .wa-list-rows { flex: 1; overflow: auto; }
+.crm2 .wa-row { display: flex; gap: 8px; width: 100%; padding: 9px 10px; border-bottom: 1px solid var(--line-2); text-align: left; align-items: flex-start; }
+.crm2 .wa-row:hover { background: var(--line-2); }
+.crm2 .wa-row.on { background: #FDF2F4; box-shadow: inset 2px 0 0 var(--red); }
+.crm2 .wa-row b { font-size: 12.5px; display: block; }
+.crm2 .wa-row .wa-prev { color: var(--muted); font-size: 11.5px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.crm2 .wa-unread { margin-left: auto; min-width: 18px; height: 18px; border-radius: 9px; background: var(--red); color: #fff; font-size: 10.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; padding: 0 5px; flex: none; }
+
+.crm2 .wa-msgs { flex: 1; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 6px; background: #F5F5F7; }
+.crm2 .wa-b { max-width: 74%; padding: 7px 10px; border-radius: 12px; font-size: 12.5px; line-height: 1.45; box-shadow: 0 1px 1px rgba(16, 24, 40, .06); overflow-wrap: anywhere; }
+.crm2 .wa-b.out { align-self: flex-end; background: #DCF8C6; border-bottom-right-radius: 4px; }
+.crm2 .wa-b.in { align-self: flex-start; background: #fff; border-bottom-left-radius: 4px; }
+.crm2 .wa-b .wa-t { display: block; margin-top: 3px; font-size: 10px; color: var(--muted); text-align: right; }
+.crm2 .wa-day { align-self: center; background: rgba(255, 255, 255, .9); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 10.5px; font-weight: 700; color: var(--muted); }
+.crm2 .wa-comp { display: flex; gap: 6px; align-items: center; padding: 8px; border-top: 1px solid var(--line); background: #fff; flex: none; }
+.crm2 .wa-comp input[type=text] { flex: 1; min-width: 0; height: 34px; border: 1px solid var(--line); border-radius: 999px; padding: 0 12px; font-family: inherit; font-size: 12.5px; }
+.crm2 .wa-window { font-size: 10.5px; font-weight: 700; padding: 4px 8px; border-radius: 6px; }
+
+.crm2 .wa-steps { display: flex; gap: 6px; flex-wrap: wrap; }
+.crm2 .wa-step { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: #fff; font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.crm2 .wa-step.on { border-color: var(--red); color: var(--red); background: var(--red-50); }
+.crm2 .wa-step.done { border-color: #BFE3CF; color: #216B45; background: #EAF7F0; }
+.crm2 .wa-back { display: none; }
+
+/* Tablet: the customer panel is the first thing to go — the thread keeps its width. */
+@media (max-width: 1180px) { .crm2 .wa-chat { grid-template-columns: 260px minmax(0, 1fr); } .crm2 .wa-cust { display: none; } }
+/* Phone: list first, thread full-screen with a back button, customer details in a sheet. */
+@media (max-width: 767px) {
+  .crm2 .wa-chat { display: flex; flex-direction: column; }
+  .crm2 .wa-chat .wa-cust { display: none; }
+  .crm2 .wa-chat.on-thread .wa-list { display: none; }
+  .crm2 .wa-chat:not(.on-thread) .wa-thread { display: none; }
+  .crm2 .wa-back { display: inline-flex; }
+  .crm2 .wa-b { max-width: 86%; }
+}

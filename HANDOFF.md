@@ -1,6 +1,6 @@
 # Handoff notes — Altus CRM v2
 
-Status snapshot as of **20 Nov 2026**. Read `README.md` for setup and `DOCUMENTATION.md` for architecture.
+Status snapshot as of **9 Dec 2026**. Read `README.md` for setup and `DOCUMENTATION.md` for architecture.
 
 ## Working and confirmed in use
 
@@ -21,6 +21,7 @@ Run each of these migrations in the Supabase SQL Editor if not already applied, 
 - `20261119_add_stall_streak.sql`
 - `20261119_add_geo_fence_assignments.sql` — **built but not yet confirmed tested end-to-end.** Go to `/dashboard/geo-settings`, assign a geofence to a test user, and confirm login is actually blocked outside the radius before relying on it for anyone real.
 - `20261117_crm_v2_ui.sql` — **not yet run.** Required before `/crm` will show real data (additive-only, safe to run; see DOCUMENTATION.md §9).
+- `20261209_add_whatsapp_marketing_module.sql` — **not yet run.** Required before WhatsApp Marketing does anything; until then every section of the module renders a "Database setup pending" notice instead of failing. Additive-only (new `whatsapp_*` tables, no existing table touched) and reversible via `20261209_add_whatsapp_marketing_module_rollback.sql`. Take the backup first.
 
 ## Built but not finished / not default
 
@@ -29,6 +30,15 @@ Run each of these migrations in the Supabase SQL Editor if not already applied, 
   - It is **not** the UI users land on after login — `/dashboard` still is. Making `/crm` the default is a deliberate, separate step (set `CRM_DEFAULT_UI=v2` and flip the redirect in `app/login/actions.ts` — intentionally not done automatically).
   - Has not been visually reviewed against the original wireframe/prototype (those Claude.ai artifact links were never made accessible to this session) — only checked against the written decisions doc and config values.
   - `ANTHROPIC_API_KEY` is not set, so its "AI Insights" dashboard will use the built-in rule-engine fallback, not real Claude output, until that key is added.
+
+- **WhatsApp Marketing** (Marketing → WhatsApp Marketing, DOCUMENTATION.md §11) — code complete and typecheck/lint clean, but **nothing has been exercised against a real WhatsApp Business account**: no account was connected, no message sent, no webhook received in this environment. Before relying on it:
+  1. Run the migration above.
+  2. Set `WHATSAPP_CREDENTIAL_ENCRYPTION_KEY`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN` and `WHATSAPP_APP_SECRET` (the module shows a banner naming whichever is missing). Set the encryption key **before** connecting the first account — changing it later orphans every stored token.
+  3. Connect an account under WhatsApp Accounts; "Test" proves the token reaches that Phone Number ID.
+  4. Point Meta's webhook at `https://<host>/api/whatsapp/webhook` with that verify token, and subscribe the `messages` field. Nothing inbound — replies, delivery receipts, spend — arrives until this is done.
+  5. Register the two cron routes with the external scheduler (DOCUMENTATION.md §11), or scheduled campaigns will simply sit at their run time.
+  6. Enter the rate card under Billing → Rate card. Without it, spend correctly reads zero rather than guessing Meta's prices.
+- **WhatsApp conversation assignment is read-only** — the Chats pane shows assigned/unassigned and filters on it, but there is no UI to assign a conversation to a person yet (the column exists). Not requested; flagged.
 
 ## Known gaps (deliberately not built, or blocked by a third party)
 

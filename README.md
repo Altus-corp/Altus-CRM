@@ -22,11 +22,13 @@ Open [http://localhost:3000](http://localhost:3000). Logging in redirects to `/d
 
 ### Environment variables
 
-Copy `.env.example` (if present) or ask an existing team member for `.env`. At minimum you need the Supabase keys (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`) to run the app at all. Everything else (SMTP, Zoom, Google Calendar, WMS attendance, AltusCorp/Mananvasa/PSO/BSSO sync, the AI assistant, CDN uploads) is optional — the feature it powers simply won't work without it, but the rest of the app still runs. The full list is documented in **DOCUMENTATION.md**.
+Copy `.env.example` (if present) or ask an existing team member for `.env`. At minimum you need the Supabase keys (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`) to run the app at all. Everything else (SMTP, Zoom, Google Calendar, WMS attendance, AltusCorp/Mananvasa/PSO/BSSO sync, the AI assistant, CDN uploads, WhatsApp Marketing) is optional — the feature it powers simply won't work without it, but the rest of the app still runs. The full list is documented in **DOCUMENTATION.md**.
 
 ### Database migrations
 
 Migrations live in `supabase/migrations/` and are run manually in the Supabase SQL Editor (there is no CI migration runner here) — run new ones in filename order whenever you pull changes. Check `HANDOFF.md` for which ones are still pending in the live database as of the last handoff.
+
+A module whose migration has not been run should say so rather than break: WhatsApp Marketing, for instance, renders a "Database setup pending" notice until `20261209_add_whatsapp_marketing_module.sql` is applied.
 
 ## Two UI systems in this repo
 

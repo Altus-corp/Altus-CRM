@@ -24,7 +24,7 @@ import { assignableOpts, canAssignOwner, dialLead } from "./leads";
 import { ProposalEmailModal } from "./ProposalEmailModal";
 import { Avatar, Icon, Pill, Popover, Win, cap, fdate, fdt, toneStyle, usePop, useToast } from "./ui";
 
-type Activity = { id: string; activity_type: string; note: string | null; created_at: string; actor: string; follow_up_at: string | null; metadata?: { attachments?: UploadedLeadFile[]; direction?: string | null; duration_seconds?: number | null; started_at?: string | null; connected?: boolean; contact_name?: string | null; matched_phone?: string | null; dialled_number?: string | null; call_id?: string | number | null } | null };
+type Activity = { id: string; activity_type: string; note: string | null; created_at: string; actor: string; follow_up_at: string | null; metadata?: { attachments?: UploadedLeadFile[]; follow_up_note?: string | null; cancellation_note?: string | null; direction?: string | null; duration_seconds?: number | null; started_at?: string | null; connected?: boolean; contact_name?: string | null; matched_phone?: string | null; dialled_number?: string | null; call_id?: string | number | null } | null };
 type MeetingDetail = { id: string; kind: "Zoom" | "Google Meet"; topic: string; notes: string | null; startTime: string; durationMinutes: number; joinUrl: string; calendarUrl?: string | null; recordingUrl: string | null; transcriptText: string | null; transcriptUrl: string | null };
 type ProposalRow = { id: string; fileUrl: string; fileName: string; fileSize: number | null; details: string | null; approved: boolean; approvedAt: string | null; createdAt: string };
 type TranscriptRow = { id: string; altus_call_id: string; transcript_text: string; summary: string | null; key_points: string[]; action_items: string[]; sentiment: string | null; disposition: string | null; language: string | null; updated_at: string };
@@ -47,6 +47,13 @@ const ACT_META: Record<string, { icon: string; tone: Tone }> = {
   nature_of_business_added: { icon: "edit", tone: "slate" }, product_added: { icon: "layers", tone: "lav" }, product_updated: { icon: "layers", tone: "slate" },
 };
 const actMeta = (type: string) => ACT_META[type] ?? { icon: "info", tone: "slate" as Tone };
+/** The note a person actually typed, as opposed to the sentence the server composed around it. A
+ * follow-up or cancellation note is stored twice by updateLeadResolutionInline: the composed form in
+ * `note` ("Follow-up scheduled: ring him Monday") and the raw text in metadata. Preferring the raw text
+ * keeps the timeline from reading "Follow-up scheduled — Follow-up scheduled: ring him Monday". */
+const typedNote = (a: Activity) => (a.metadata?.follow_up_note || a.metadata?.cancellation_note || "").trim();
+/** What to show as the body of a timeline row. */
+const noteBody = (a: Activity) => typedNote(a) || (a.note ?? "");
 const actLabel = (type: string) => ({ call: "Logged call", note: "Note added", email: "Email sent", whatsapp_message: "WhatsApp message", lead_created: "Lead created", fresh_form_received: "New inbound lead", lead_released: "Released to pool", assigned: "Assigned", details_updated: "Details updated", stage_updated: "Stage updated", resolution_updated: "Resolution updated", follow_up_scheduled: "Follow-up scheduled", follow_up_rescheduled: "Follow-up rescheduled", google_meet_scheduled: "Google Meet scheduled", zoom_meeting_scheduled: "Zoom meeting scheduled", physical_meeting_invite_sent: "Physical meeting invite sent", proposal_sent: "Proposal sent", proposal_uploaded: "Proposal uploaded", transcript_attached: "Transcript attached", contact_added: "Contact added", contact_promoted: "Contact promoted", contact_updated: "Contact updated", nature_of_business_added: "Business details added", product_added: "Product added", product_updated: "Product updated" } as Record<string, string>)[type] ?? cap(type.replace(/_/g, " "));
 
 /** Long call notes/AI summaries clamp to 50 words with a "Read more" toggle — raw Altus Contacts
@@ -174,7 +181,9 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
     const r = await v2UpdateField([{ leadId: l.leadId, assignmentId: l.id }], "resolutionId", fuPrompt.res.id, { followUpAt, followUpNote: fuPrompt.note.trim() });
     setFuBusy(false);
     toast(r.message);
-    if (r.ok) ctx.patchRows([l.id], { resolutionId: fuPrompt.res.id, resolution: fuPrompt.res.name, bucket: fuPrompt.res.bucket, lastCalledAt: new Date().toISOString(), nextFollowUp: followUpAt });
+    // The save also writes a follow_up_scheduled activity carrying the note. Without this the Activity
+    // tab keeps the list it loaded before the save, so the note looks as though it was never stored.
+    if (r.ok) { ctx.patchRows([l.id], { resolutionId: fuPrompt.res.id, resolution: fuPrompt.res.name, bucket: fuPrompt.res.bucket, lastCalledAt: new Date().toISOString(), nextFollowUp: followUpAt }); setActivitiesNonce((n) => n + 1); }
     setFuPrompt(null);
   };
   const submitConversion = async () => {
@@ -184,7 +193,7 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
     const r = await v2UpdateField([{ leadId: l.leadId, assignmentId: l.id }], "resolutionId", convPrompt.res.id, { conversionAmount: convPrompt.amount });
     setConvBusy(false);
     toast(r.message);
-    if (r.ok) ctx.patchRows([l.id], { resolutionId: convPrompt.res.id, resolution: convPrompt.res.name, bucket: convPrompt.res.bucket, lastCalledAt: new Date().toISOString(), conversionAmount: amount });
+    if (r.ok) { ctx.patchRows([l.id], { resolutionId: convPrompt.res.id, resolution: convPrompt.res.name, bucket: convPrompt.res.bucket, lastCalledAt: new Date().toISOString(), conversionAmount: amount }); setActivitiesNonce((n) => n + 1); }
     setConvPrompt(null);
   };
   const submitCancelNote = async () => {
@@ -193,7 +202,7 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
     const r = await v2UpdateField([{ leadId: l.leadId, assignmentId: l.id }], "resolutionId", cancelPrompt.res.id, { followUpNote: cancelPrompt.note.trim() });
     setCancelBusy(false);
     toast(r.message);
-    if (r.ok) ctx.patchRows([l.id], { resolutionId: cancelPrompt.res.id, resolution: cancelPrompt.res.name, bucket: cancelPrompt.res.bucket, lastCalledAt: new Date().toISOString(), nextFollowUp: null });
+    if (r.ok) { ctx.patchRows([l.id], { resolutionId: cancelPrompt.res.id, resolution: cancelPrompt.res.name, bucket: cancelPrompt.res.bucket, lastCalledAt: new Date().toISOString(), nextFollowUp: null }); setActivitiesNonce((n) => n + 1); }
     setCancelPrompt(null);
   };
   // Overview's text fields are uncontrolled (save-on-blur) — dictation just appends into the live DOM value via
@@ -214,7 +223,9 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
     { title: "Business Details", fields: ["company", "designation", "departmentfunction", "decisionmakername"] },
     { title: "Introducer Details", fields: ["introducername", "introducercalldone", "introducercalldate", "introducerfeedback"] },
     { title: "Address", fields: ["addressline1", "addressline2", "addressline3", "addressline4", "nearbylandmark", "city", "pincode", "country", "state", "googlepinattachment"] },
-    { title: "Social Media", fields: ["instagramid", "linkedinid", "facebookid"] },
+    // Website belongs with the other "where can I find them online" fields. Without a home in any
+    // section it fell through to "Other Details" at the bottom of Overview instead.
+    { title: "Social Media", fields: ["instagramid", "linkedinid", "facebookid", "website"] },
     { title: "Statutory Details", fields: ["gstin", "bankname", "accountholdername", "accountnumber", "ifsccode", "cancelledcheque", "selfie", "pancopy", "kycidproof", "gstcertificate", "tdsrate"] },
   ];
   const normal = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -228,6 +239,9 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
     if (key === "leadacquisitiondate" || key === "leadno") return "";
     if (key.startsWith("addressline")) return key.slice(0, 12);
     if (key === "postalcode" || key === "zipcode") return "pincode";
+    // "Website", "Website URL", "Website Link", "Company Website", "Web" — one field under any of the
+    // labels an admin is likely to have typed in Lead Configuration.
+    if (key === "web" || key === "companywebsite" || key.startsWith("website")) return "website";
     if (key === "googlemap" || key === "googlemaps" || key === "maplink") return "googlepinattachment";
     return key;
   };
@@ -439,9 +453,9 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
           </div>
         </div>}
         {tab === "activity" && ctx.canEdit && <button type="button" className="btn sm" style={{ marginBottom: 10 }} disabled={syncingCalls} onClick={async () => { setSyncingCalls(true); try { const result = await v2SyncLeadCalls({ leadId: l.leadId, assignmentId: l.id }); toast(result.message); if (result.ok) setActivitiesNonce((n) => n + 1); } catch { toast("Unable to sync calls."); } finally { setSyncingCalls(false); } }}>{syncingCalls ? "Syncing calls…" : "Sync calls"}</button>}{tab === "notes" && ctx.canEdit && <div style={{ display: "flex", gap: 8, marginBottom: 10 }}><div style={{ position: "relative", flex: 1 }}><textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note…" style={{ width: "100%", height: 70, border: "1px solid var(--line)", borderRadius: 9, padding: "10px 34px 10px 10px" }} /><VoiceDictationButton onResult={(text) => setNote((cur) => (cur ? `${cur} ${text}` : text))} showLanguagePicker={false} className="absolute right-2 top-2" /></div><button className="btn red" onClick={async () => { const r = await v2AddNote({ leadId: l.leadId, assignmentId: l.id }, note); toast(r.message); if (r.ok) { setNote(""); setActivitiesNonce((n) => n + 1); setTab("activity"); } }}>Save note</button></div>}
-        {acts == null ? <div className="empty">Loading…</div> : (() => { const shown = acts.filter((a) => tab === "activity" || a.activity_type === "note"); const rows = showAllActs ? shown : shown.slice(0, 6); return <div className="tl-feed">
+        {acts == null ? <div className="empty">Loading…</div> : (() => { const shown = acts.filter((a) => tab === "activity" || a.activity_type === "note" || typedNote(a)); const rows = showAllActs ? shown : shown.slice(0, 6); return <div className="tl-feed">
           {rows.map((a) => { const meta = actMeta(a.activity_type); const callId = a.activity_type === "call" ? String(a.metadata?.call_id ?? "") : ""; const callTranscript = callId ? transcripts?.find((t) => t.altus_call_id === callId) : undefined; const summaryOpen = openSummaryFor === a.id; return <div key={a.id} className="tli"><span className="tbadge" style={{ background: TONES[meta.tone].mk }}><Icon n={meta.icon} s="s" /></span><div style={{ flex: 1 }}>
-            <div className="tli-main"><b>{actLabel(a.activity_type)}</b>{a.activity_type === "call" && contactForActivity(a) ? <> with <b>{contactForActivity(a)}</b></> : null}{a.note ? <> — <ClampedText text={a.note} /></> : null}</div>
+            <div className="tli-main"><b>{actLabel(a.activity_type)}</b>{a.activity_type === "call" && contactForActivity(a) ? <> with <b>{contactForActivity(a)}</b></> : null}{noteBody(a) ? <> — <ClampedText text={noteBody(a)} /></> : null}</div>
             <div className="tli-meta">{fdt(a.created_at)} · {a.actor}{a.follow_up_at ? ` · follow-up ${fdate(a.follow_up_at)}` : ""}</div>
             {callTranscript && <>
               <button type="button" className="btn ghost sm" style={{ marginTop: 6 }} onClick={() => setOpenSummaryFor(summaryOpen ? null : a.id)}><Icon n="spark" s="s" /> {summaryOpen ? "Hide AI summary" : "See AI summary"}</button>
@@ -455,7 +469,7 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
                 {callTranscript.action_items.length > 0 && <div style={{ fontSize: 12.5 }}><b>Action items:</b> {callTranscript.action_items.join(" · ")}</div>}
               </div>}
             </>}</div>
-            {a.note && <button type="button" className="ib" title="Add to calendar" onClick={() => setCalendarFor({ title: `${a.activity_type === "note" ? "Note" : "Follow-up"}: ${l.name}`, note: a.note ?? "", when: a.follow_up_at ? new Date(a.follow_up_at).toISOString().slice(0, 16) : "" })}><Icon n="cal" s="s" /></button>}
+            {noteBody(a) && <button type="button" className="ib" title="Add to calendar" onClick={() => setCalendarFor({ title: `${a.activity_type === "note" ? "Note" : "Follow-up"}: ${l.name}`, note: noteBody(a), when: a.follow_up_at ? new Date(a.follow_up_at).toISOString().slice(0, 16) : "" })}><Icon n="cal" s="s" /></button>}
           </div>; })}
           {shown.length > 6 && <button type="button" className="more" onClick={() => setShowAllActs((v) => !v)}>{showAllActs ? "Show less" : `View more activity (${shown.length - 6})`} <Icon n={showAllActs ? "chevu" : "chevd"} s="s" /></button>}
           {!shown.length && <div className="empty">No activity yet.</div>}

@@ -15,6 +15,7 @@ import { PersonTargetsModal } from "./dashboards";
 import { CreateAmbassadorAccountModal } from "@/components/ambassadors/create-ambassador-account-modal";
 import { AmbassadorAddModal } from "@/components/ambassadors/ambassador-add-modal";
 import { displayProductCode } from "@/app/lib/product-display";
+import type { WaSection } from "@/app/lib/whatsapp/types";
 import { APP_ROLES, ROLE_LABELS, type AppRole } from "@/app/lib/roles";
 import { toggleUserSuspension } from "@/app/dashboard/users/actions";
 import { UserModal } from "@/app/dashboard/users/user-modal";
@@ -32,6 +33,22 @@ import { Avatar, Icon, Pill, Popover, Win, cap, fdt, toneStyle, usePop, useToast
 // Self-contained BNI-style referral module (own Supabase tables, own CSS) — loaded only when its page is
 // actually opened, same lazy-loading pattern the module itself already uses for its own sub-views.
 const GiveAskApp = dynamic(() => import("@/components/give-ask/GiveAskApp").then((m) => m.GiveAskApp), { ssr: false });
+// WhatsApp Marketing — self-contained module under Marketing (own whatsapp_* tables, own /api/whatsapp
+// endpoints, own stylesheet). Lazy-loaded for the same reason Give & Ask is: a user who never opens it
+// downloads none of it, and /crm's own workspace payload stays untouched.
+const WhatsAppApp = dynamic(() => import("@/components/crm2/whatsapp/WhatsAppApp").then((m) => m.WhatsAppApp), { ssr: false });
+// Sidebar id -> section. The "wa-" prefix keeps these ids clear of Give & Ask's page id.
+const WA_SECTIONS: { id: string; label: string; icon: string }[] = [
+  { id: "wa-dashboard", label: "Dashboard", icon: "dash" },
+  { id: "wa-accounts", label: "WhatsApp Accounts", icon: "key" },
+  { id: "wa-chats", label: "Chats", icon: "wa" },
+  { id: "wa-campaigns", label: "Campaigns", icon: "megaphone" },
+  { id: "wa-scheduled", label: "Scheduled Campaigns", icon: "cal" },
+  { id: "wa-templates", label: "Templates", icon: "note" },
+  { id: "wa-consent", label: "Contacts & Consent", icon: "shield" },
+  { id: "wa-analytics", label: "Analytics", icon: "trend" },
+  { id: "wa-billing", label: "Billing", icon: "receipt" },
+];
 
 export type NavItem = { id: string; label: string; icon?: string; cnt?: number; group?: string };
 export function sidebar(ctx: Ctx, mod: string): NavItem[] {
@@ -40,7 +57,9 @@ export function sidebar(ctx: Ctx, mod: string): NavItem[] {
   const canCustomize = isAdmin || ws.roles.includes("sales_manager") || ws.roles.includes("sales_executive");
   const live = ws.rows.filter(M.isLive);
   if (mod === "dashboards") return dashesFor(ws.roles).map((d) => ({ id: d.id, label: d.label, icon: d.icon }));
-  if (mod === "marketing") return [{ id: "give-and-ask", label: "Give and Ask", icon: "users" }];
+  // Give and Ask stays exactly where it was; WhatsApp Marketing is added beside it as its own group,
+  // which the sidebar already renders as a collapsible section (see Nav in CrmApp.tsx).
+  if (mod === "marketing") return [{ id: "give-and-ask", label: "Give and Ask", icon: "users" }, ...WA_SECTIONS.map((s) => ({ ...s, group: "WhatsApp Marketing" }))];
   if (mod === "sales") return [
     { id: "leads", label: isMgr ? "Leads Master" : "My Leads", icon: "list", cnt: live.length },
     { id: "focus-leads", label: "Focused Leads", icon: "fire", cnt: live.filter((r) => r.focusedOn === indiaToday()).length },
@@ -252,6 +271,7 @@ export function PageBody({ mod, page }: { mod: string; page: string }) {
     if (page === "leads") return <LeadPage pid="amb-leads" rows={[...ws.rows.filter((r) => r.ambassador), ...ws.ambassadorManagedRows]} group="ambassador" />;
   }
   if (mod === "marketing" && page === "give-and-ask") return <GiveAskApp embedded />;
+  if (mod === "marketing" && page.startsWith("wa-")) return <WhatsAppApp section={page.slice(3) as WaSection} onGo={(s) => ctx.go({ module: "marketing", page: "wa-" + s })} />;
   if (mod === "admin" && page === "targets") return <TargetsSetup />;
   if (mod === "admin" && page === "users") return <AdminUsersPage />;
   if (mod === "admin" && page === "marketplace") return <AdminMarketplacePage />;
