@@ -308,7 +308,7 @@ export function TemplatesScreen({ state, account, reload }: WaScreenProps) {
       {state.canManageAccounts && <button type="button" className="btn sm" disabled={busy || !state.accountId} onClick={() => setComposing(true)}><Icon n="plus" s="s" /> New template</button>}
       <button type="button" className="btn red sm" disabled={busy} onClick={() => void sync()}><Icon n="refresh" s="s" /> {busy ? "Syncing…" : "Sync from Meta"}</button>
     </div>
-    {composing && state.accountId && <TemplateCompose accountId={state.accountId} onClose={() => setComposing(false)}
+    {composing && state.accountId && <TemplateCompose accountId={state.accountId} accountName={account?.name ?? ""} onClose={() => setComposing(false)}
       onCreated={async (message) => { setComposing(false); toast(message); await reload(); }} />}
     {state.templates.length === 0
       ? <div className="empty">No templates for this account yet. Use <b>Sync from Meta</b> to pull the ones already approved for this WABA, or <b>New template</b> to write one and submit it for review.</div>
@@ -335,8 +335,8 @@ const CREATE_CATEGORIES = [
   ["AUTHENTICATION", "Authentication — one-time passcodes"],
 ] as const;
 
-function TemplateCompose({ accountId, onClose, onCreated }: {
-  accountId: string; onClose: () => void; onCreated: (message: string) => Promise<void>;
+function TemplateCompose({ accountId, accountName, onClose, onCreated }: {
+  accountId: string; accountName: string; onClose: () => void; onCreated: (message: string) => Promise<void>;
 }) {
   const [name, setName] = useState("");
   const [language, setLanguage] = useState("en");
@@ -376,54 +376,77 @@ function TemplateCompose({ accountId, onClose, onCreated }: {
     await onCreated(r.message);
   };
 
-  return <Win title={<><Icon n="note" /> New template</>} onClose={onClose}><div className="win-b" style={{ display: "flex", flexDirection: "column", gap: 10, padding: 14 }}>
-    <div className="fgrid">
-      <div className="fld"><label>Name *</label>
-        <input value={name} autoFocus onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))} placeholder="order_confirmation" />
-        <span className="sample" style={{ marginTop: 4 }}>Lowercase, numbers and underscores. Cannot be changed later.</span></div>
-      <div className="fld"><label>Language *</label>
-        <select value={language} onChange={(e) => setLanguage(e.target.value)}>
-          {TEMPLATE_LANGUAGES.map(([c, l]) => <option key={c} value={c}>{l} ({c})</option>)}
-        </select></div>
+  const initials = (accountName.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("")) || "WA";
+  const now = new Date();
+  const timeLabel = `${String(now.getHours() % 12 || 12).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")} ${now.getHours() < 12 ? "AM" : "PM"}`;
+
+  return <Win title={<><Icon n="note" /> New template</>} onClose={onClose}><div className="win-b tpl-compose">
+    {/* Left: the fields, in the order Meta's own editor asks for them. */}
+    <div className="tpl-form">
+      <div className="fgrid">
+        <div className="fld"><label>Name *</label>
+          <input value={name} autoFocus onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))} placeholder="order_confirmation" />
+          <span className="sample" style={{ marginTop: 4 }}>Lowercase, numbers and underscores. Cannot be changed later.</span></div>
+        <div className="fld"><label>Language *</label>
+          <select value={language} onChange={(e) => setLanguage(e.target.value)}>
+            {TEMPLATE_LANGUAGES.map(([c, l]) => <option key={c} value={c}>{l} ({c})</option>)}
+          </select></div>
+      </div>
+      <div className="fld"><label>Category *</label>
+        <select value={category} onChange={(e) => setCategory(e.target.value)}>
+          {CREATE_CATEGORIES.map(([c, l]) => <option key={c} value={c}>{l}</option>)}
+        </select>
+        <span className="sample" style={{ marginTop: 4 }}>Meta may re-categorise it. Marketing costs more per conversation than Utility.</span></div>
+      <div className="fld"><label>Header (optional)</label>
+        <input value={header} onChange={(e) => setHeader(e.target.value)} maxLength={60} placeholder="Short bold line at the top" />
+        <span className="sample" style={{ marginTop: 4 }}>{header.length}/60 · text only, no variables.</span></div>
+      <div className="fld"><label>Body *</label>
+        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={5} maxLength={1024}
+          placeholder={"Hi {{1}}, your order {{2}} has shipped."}
+          style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "8px 10px", fontWeight: 600, fontSize: 12.5, fontFamily: "inherit", resize: "vertical" }} />
+        <span className="sample" style={{ marginTop: 4 }}>{body.length}/1024 · use &#123;&#123;1&#125;&#125;, &#123;&#123;2&#125;&#125;… for values filled in when sending.</span></div>
+      {slots.length > 0 && <div className="panel" style={{ flex: "none" }}>
+        <div className="panel-h"><span className="lbl">Example values — required by Meta</span></div>
+        <div className="fgrid" style={{ padding: 10 }}>{slots.map((n) => <div key={n} className="fld">
+          <label>Example for &#123;&#123;{n}&#125;&#125;</label>
+          <input value={samples[n] ?? ""} onChange={(e) => setSamples({ ...samples, [n]: e.target.value })} placeholder={n === "1" ? "Rahul" : "ORD-1234"} />
+        </div>)}</div></div>}
+      <div className="fld"><label>Footer (optional)</label>
+        <input value={footer} onChange={(e) => setFooter(e.target.value)} maxLength={60} placeholder="Reply STOP to unsubscribe" />
+        <span className="sample" style={{ marginTop: 4 }}>{footer.length}/60 · no variables.</span></div>
+      <div className="sample" style={{ whiteSpace: "normal", display: "block" }}>
+        Submitting sends this to Meta for review. It arrives as <b>Pending</b> and cannot be used in a
+        campaign or a chat until Meta approves it, which usually takes a few minutes.
+      </div>
+      {(error || problem) && <div className="sample" style={{ whiteSpace: "normal", display: "block", color: error ? "#B00020" : undefined }}>{error || problem}</div>}
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: "auto", paddingTop: 4 }}>
+        <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+        <button className="btn red" disabled={busy || !!problem} onClick={() => void submit()}>
+          <Icon n="send" s="s" /> {busy ? "Submitting…" : "Submit to Meta"}</button>
+      </div>
     </div>
-    <div className="fld"><label>Category *</label>
-      <select value={category} onChange={(e) => setCategory(e.target.value)}>
-        {CREATE_CATEGORIES.map(([c, l]) => <option key={c} value={c}>{l}</option>)}
-      </select>
-      <span className="sample" style={{ marginTop: 4 }}>Meta may re-categorise it. Marketing costs more per conversation than Utility.</span></div>
-    <div className="fld"><label>Header (optional)</label>
-      <input value={header} onChange={(e) => setHeader(e.target.value)} maxLength={60} placeholder="Short bold line at the top" />
-      <span className="sample" style={{ marginTop: 4 }}>{header.length}/60 · text only, no variables.</span></div>
-    <div className="fld"><label>Body *</label>
-      <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={5} maxLength={1024}
-        placeholder={"Hi {{1}}, your order {{2}} has shipped."}
-        style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "8px 10px", fontWeight: 600, fontSize: 12.5, fontFamily: "inherit", resize: "vertical" }} />
-      <span className="sample" style={{ marginTop: 4 }}>{body.length}/1024 · use &#123;&#123;1&#125;&#125;, &#123;&#123;2&#125;&#125;… for values filled in when sending.</span></div>
-    {slots.length > 0 && <div className="panel" style={{ flex: "none" }}>
-      <div className="panel-h"><span className="lbl">Example values — required by Meta</span></div>
-      <div className="fgrid" style={{ padding: 10 }}>{slots.map((n) => <div key={n} className="fld">
-        <label>Example for &#123;&#123;{n}&#125;&#125;</label>
-        <input value={samples[n] ?? ""} onChange={(e) => setSamples({ ...samples, [n]: e.target.value })} placeholder={n === "1" ? "Rahul" : "ORD-1234"} />
-      </div>)}</div></div>}
-    <div className="fld"><label>Footer (optional)</label>
-      <input value={footer} onChange={(e) => setFooter(e.target.value)} maxLength={60} placeholder="Reply STOP to unsubscribe" />
-      <span className="sample" style={{ marginTop: 4 }}>{footer.length}/60 · no variables.</span></div>
-    <div className="panel" style={{ flex: "none" }}><div className="panel-h"><span className="lbl">Preview</span></div>
-      <div style={{ padding: 12, background: "#F5F5F7" }}>
-        <span className="wa-b out" style={{ display: "inline-block", maxWidth: "100%", whiteSpace: "pre-wrap" }}>
-          {header.trim() && <b style={{ display: "block", marginBottom: 4 }}>{header}</b>}
-          {preview || "—"}
-          {footer.trim() && <span style={{ display: "block", marginTop: 6, fontSize: 11, color: "var(--muted)" }}>{footer}</span>}
-        </span></div></div>
-    <div className="sample" style={{ whiteSpace: "normal", display: "block" }}>
-      Submitting sends this to Meta for review. It arrives as <b>Pending</b> and cannot be used in a
-      campaign or a chat until Meta approves it, which usually takes a few minutes.
-    </div>
-    {(error || problem) && <div className="sample" style={{ whiteSpace: "normal", display: "block", color: error ? "#B00020" : undefined }}>{error || problem}</div>}
-    <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-      <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-      <button className="btn red" disabled={busy || !!problem} onClick={() => void submit()}>
-        <Icon n="send" s="s" /> {busy ? "Submitting…" : "Submit to Meta"}</button>
+
+    {/* Right: a phone mock, same idea as Meta's own template editor — shows the message as a customer
+       would actually see it, not just a styled card. */}
+    <div className="tpl-preview-pane">
+      <span className="lbl">Preview</span>
+      <div className="tpl-phone"><div className="tpl-screen">
+        <div className="tpl-bar">
+          <span className="av">{initials}</span>
+          <span style={{ minWidth: 0 }}>
+            <span className="nm" style={{ display: "block" }}>{accountName || "Your business"}</span>
+            <span className="sub">Business</span>
+          </span>
+        </div>
+        <div className="tpl-body">
+          <div className="tpl-msg">
+            {header.trim() && <b className="tpl-hdr">{header}</b>}
+            {preview.trim() ? preview : <span className="tpl-empty">Your message appears here as you type.</span>}
+            {footer.trim() && <span className="tpl-ftr">{footer}</span>}
+            <span className="tpl-time">{timeLabel}</span>
+          </div>
+        </div>
+      </div></div>
     </div>
   </div></Win>;
 }

@@ -117,6 +117,10 @@ export function ChatsScreen({ state, account, reload, refresh }: WaScreenProps) 
 
   const sendText = async () => {
     if (!open || !state.accountId || !draft.trim()) return;
+    // The window can close while a reply sits half-typed - do not throw the draft away, offer the
+    // template picker instead. The server enforces the same rule regardless (send.ts), this just
+    // avoids a round trip that would only come back as a 409.
+    if (!windowOpen) { toast("Outside Meta's 24-hour window - send an approved template instead."); setPicking(true); return; }
     setSending("Sending…");
     const r = await waSendChatMessage({ accountId: state.accountId, conversationId: open.id, body: draft.trim() });
     setSending("");
@@ -185,19 +189,19 @@ export function ChatsScreen({ state, account, reload, refresh }: WaScreenProps) 
           {messages.map((m, i) => <Bubble key={m.id} m={m} showDay={i === 0 || fdate(messages[i - 1].createdAt) !== fdate(m.createdAt)} />)}
           <div ref={endRef} />
         </div>
-        {windowOpen ? <div className="wa-comp">
+        <div className="wa-comp">
           <input ref={fileRef} type="file" hidden accept="image/jpeg,image/png,video/mp4,audio/mpeg,audio/aac,audio/ogg,application/pdf,.doc,.docx,.xls,.xlsx,text/plain" onChange={(e) => void attach(e.target.files?.[0] ?? null)} />
-          <button className="sb" disabled={!!sending} title="Attach an image, PDF, video or audio file" onClick={() => fileRef.current?.click()}><Icon n="upload" s="s" /></button>
+          <button className="sb" disabled={!!sending || !windowOpen} title={windowOpen ? "Attach an image, PDF, video or audio file" : "Attachments need an open 24-hour window"} onClick={() => fileRef.current?.click()}><Icon n="upload" s="s" /></button>
           <input type="text" value={draft} disabled={!!sending} onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && draft.trim()) { e.preventDefault(); void sendText(); } }}
-            placeholder={sending || "Type a message…"} />
+            placeholder={sending || (windowOpen ? "Type a message…" : "Type a message - outside the window this sends as a template")} />
           <button className="btn sm" disabled={!!sending || !approved.length} title={approved.length ? "Send an approved template instead" : "No approved template on this account"} onClick={() => setPicking(true)}><Icon n="note" s="s" /></button>
-          <button className="btn red sm" disabled={!draft.trim() || !!sending} onClick={() => void sendText()}><Icon n="send" s="s" /> {sending ? "…" : "Send"}</button>
-        </div> : <div className="wa-comp" style={{ gap: 8 }}>
+          <button className="btn red sm" disabled={!draft.trim() || !!sending} onClick={() => void sendText()}><Icon n="send" s="s" /> {sending ? "…" : windowOpen ? "Send" : "Send template"}</button>
+        </div>
+        {!windowOpen && <div className="wa-comp" style={{ gap: 8, borderTop: "none", paddingTop: 0 }}>
           <span style={{ flex: 1, fontSize: 11.5, color: "var(--muted)", padding: "0 4px" }}>
-            {open.name || open.phone} last wrote {since(open.lastMessageAt) || "a while ago"}. Outside Meta&apos;s 24-hour window only an approved template may be sent.
+            {open.name || open.phone} last wrote {since(open.lastMessageAt) || "a while ago"}. Outside Meta&apos;s 24-hour window only an approved template may be sent - typing above opens the template picker.
           </span>
-          <button className="btn red sm" disabled={!approved.length} title={approved.length ? undefined : "Sync or get a template approved first"} onClick={() => setPicking(true)}><Icon n="note" s="s" /> Send template</button>
         </div>}
       </>}
     </div>
