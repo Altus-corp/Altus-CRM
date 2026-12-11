@@ -20,7 +20,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const userIds = authData.users.map((user) => user.id);
   const [{ data: profiles }, { data: userRoles }] = await Promise.all([
     userIds.length
-      ? admin.from("profiles").select("id, first_name, last_name, full_name, phone, is_suspended").in("id", userIds)
+      ? admin.from("profiles").select("id, first_name, last_name, full_name, phone, is_suspended, tpin_hash").in("id", userIds)
       : Promise.resolve({ data: [] }),
     userIds.length
       ? admin.from("user_roles").select("user_id, role").in("user_id", userIds)
@@ -47,6 +47,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       phone: profile?.phone ?? "—",
       roles: rolesByUserId.get(user.id) ?? [],
       isSuspended: profile?.is_suspended ?? false,
+      hasTpin: Boolean(profile?.tpin_hash),
     };
   });
   const transferUsers = users

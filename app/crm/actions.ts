@@ -299,7 +299,7 @@ export async function v2ListUsers(): Promise<{ users: V2ManagedUser[]; transferU
   if (authError) throw new Error("Unable to load users.");
   const userIds = authData.users.map((u) => u.id);
   const [{ data: profiles }, { data: userRoles }, { data: relManagers }] = await Promise.all([
-    userIds.length ? admin.from("profiles").select("id, first_name, last_name, full_name, phone, is_suspended").in("id", userIds) : Promise.resolve({ data: [] }),
+    userIds.length ? admin.from("profiles").select("id, first_name, last_name, full_name, phone, is_suspended, tpin_hash").in("id", userIds) : Promise.resolve({ data: [] }),
     userIds.length ? admin.from("user_roles").select("user_id, role").in("user_id", userIds) : Promise.resolve({ data: [] }),
     // Which CRM sales person is the relationship manager for an Ambassador — same table the "Ambassador Accounts"/"My Ambassador" reads use.
     userIds.length ? admin.from("ambassador_relationship_managers").select("ambassador_id, crm_user_id").in("ambassador_id", userIds) : Promise.resolve({ data: [] }),
@@ -313,7 +313,7 @@ export async function v2ListUsers(): Promise<{ users: V2ManagedUser[]; transferU
   const users: ManagedUser[] = authData.users.map((user) => {
     const profile = profileById.get(user.id);
     const name = [profile?.first_name, profile?.last_name].filter(Boolean).join(" ") || profile?.full_name || user.email || "Unnamed user";
-    return { id: user.id, name, firstName: profile?.first_name ?? "", lastName: profile?.last_name ?? "", email: user.email ?? "—", phone: profile?.phone ?? "—", roles: rolesByUserId.get(user.id) ?? [], isSuspended: profile?.is_suspended ?? false };
+    return { id: user.id, name, firstName: profile?.first_name ?? "", lastName: profile?.last_name ?? "", email: user.email ?? "—", phone: profile?.phone ?? "—", roles: rolesByUserId.get(user.id) ?? [], isSuspended: profile?.is_suspended ?? false, hasTpin: Boolean(profile?.tpin_hash) };
   });
   const nameById = new Map(users.map((u) => [u.id, u.name]));
   const usersOut: V2ManagedUser[] = users.map((u) => {

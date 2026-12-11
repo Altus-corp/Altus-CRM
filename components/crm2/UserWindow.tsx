@@ -10,9 +10,12 @@ import { PasswordField } from "@/components/auth/password-field";
 import { Avatar, Win } from "./ui";
 
 export function UserWindow({ user, onClose }: { user: V2ManagedUser; onClose: () => void }) {
-  const [passwordMode, setPasswordMode] = useState<"none" | "manual" | "generated">("none");
+  const [modes, setModes] = useState<{ password: "none" | "manual" | "generated"; tpin: "none" | "manual" | "generated" | "remove" }>({ password: "none", tpin: "none" });
+  const passwordMode = modes.password, tpinMode = modes.tpin;
+  const setPasswordMode = (password: typeof modes.password) => setModes((m) => ({ ...m, password }));
+  const setTpinMode = (tpin: typeof modes.tpin) => setModes((m) => ({ ...m, tpin }));
   const [state, action, isPending] = useActionState<UpdateUserState, FormData>(updateUser, {});
-  useEffect(() => { if (state.success) setPasswordMode("none"); }, [state.success]);
+  useEffect(() => { if (state.success) setModes({ password: "none", tpin: "none" }); }, [state.success]);
 
   return <Win onClose={onClose} drawer title={<span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><Avatar name={user.name} /><span>{user.name}<div style={{ color: "var(--muted)", fontSize: 12, fontWeight: 400 }}>{user.email}</div></span></span>}>
     <div style={{ padding: 18, maxWidth: 640 }}>
@@ -34,6 +37,26 @@ export function UserWindow({ user, onClose }: { user: V2ManagedUser; onClose: ()
           </div>
           {passwordMode === "manual" && <div style={{ marginTop: 10, maxWidth: 320 }}><PasswordField name="password" required minLength={12} autoComplete="new-password" placeholder="Enter new password" /></div>}
           {passwordMode !== "none" && <p style={{ marginTop: 8, fontSize: 11.5, color: "var(--muted)" }}>Minimum 12 characters: upper/lowercase, number, and symbol. The new credentials will be emailed, and this user will be signed out of any session still using the old password.</p>}
+        </div>
+        <div style={{ marginTop: 16 }}>
+          <div className="lbl" style={{ marginBottom: 8 }}>WhatsApp bot TPIN{user.hasTpin ? " (currently set)" : " (not set)"}</div>
+          <input type="hidden" name="tpinMode" value={tpinMode} />
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {(["none", "manual", "generated", "remove"] as const)
+              .filter((mode) => mode !== "remove" || user.hasTpin)
+              .map((mode) => <button type="button" key={mode} className="pill"
+                style={tpinMode === mode ? { background: "var(--red)", color: "#fff", borderColor: "var(--red)" } : { border: "1px solid var(--line)" }}
+                onClick={() => setTpinMode(mode)}>
+                {mode === "none" ? "Keep current" : mode === "manual" ? "Set manually" : mode === "generated" ? "Generate automatically" : "Remove access"}
+              </button>)}
+          </div>
+          {tpinMode === "manual" && <div style={{ marginTop: 10, maxWidth: 160 }}>
+            <input name="tpin" inputMode="numeric" pattern="\d{4,6}" maxLength={6} required placeholder="4-6 digits" style={{ width: "100%" }} />
+          </div>}
+          {(tpinMode === "manual" || tpinMode === "generated") && <p style={{ marginTop: 8, fontSize: 11.5, color: "var(--muted)" }}>
+            This PIN is what this person types into WhatsApp after &quot;Hey Bot&quot; to prove who they are — it is shown once after saving, never emailed, and is unrelated to their account password.
+          </p>}
+          {tpinMode === "remove" && <p style={{ marginTop: 8, fontSize: 11.5, color: "var(--muted)" }}>This person will no longer be able to use the WhatsApp bot until a new TPIN is set.</p>}
         </div>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 20, borderTop: "1px solid var(--line)", paddingTop: 14 }}>
           <button type="button" className="btn" onClick={onClose}>Cancel</button>

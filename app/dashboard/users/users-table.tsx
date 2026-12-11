@@ -17,6 +17,7 @@ export type ManagedUser = {
   phone: string;
   roles: AppRole[];
   isSuspended: boolean;
+  hasTpin: boolean;
 };
 
 export function UsersTable({ users, transferUsers, transferAmbassadors, initialQuery = "" }: { users: ManagedUser[]; transferUsers: { id: string; name: string }[]; transferAmbassadors: { id: string; name: string }[]; initialQuery?: string }) {

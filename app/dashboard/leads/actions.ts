@@ -3353,7 +3353,7 @@ export async function createLeadActivity(formData: FormData) {
   revalidatePath("/dashboard/leads");
   revalidatePath("/dashboard/team-leads");
 }
-export async function createLeadNote(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>) {
+export async function createLeadNote(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>, actorSource?: string) {
   const leadId = String(formData.get("leadId") ?? "");
   const assignmentId = String(formData.get("assignmentId") ?? "");
   const note = String(formData.get("note") ?? "").trim();
@@ -3366,7 +3366,7 @@ export async function createLeadNote(formData: FormData, presetUser?: Awaited<Re
     activity_type: "note",
     note,
     created_by: userId,
-    source: presetUser ? "mobile" : null,
+    source: actorSource ?? (presetUser ? "mobile" : null),
   });
   if (error) throw new Error(error.message);
   revalidatePath("/dashboard/leads");
@@ -4788,7 +4788,7 @@ export async function updateLeadProductInline(formData: FormData) {
   revalidatePath("/dashboard/uncategorized-leads");
 }
 
-export async function updateLeadStageInline(formData: FormData) {
+export async function updateLeadStageInline(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>) {
   const leadId = String(formData.get("leadId") ?? "");
   const assignmentId = String(formData.get("assignmentId") ?? "");
   const stageId = String(formData.get("stageId") ?? "");
@@ -4796,6 +4796,7 @@ export async function updateLeadStageInline(formData: FormData) {
   const { supabase, lead, userId } = await getEditableLead(
     leadId,
     assignmentId,
+    presetUser,
   );
   const { data: stage, error: stageError } = await supabase
     .from("lead_stages")
@@ -4836,7 +4837,7 @@ export async function updateLeadStageInline(formData: FormData) {
 // sub-dropdowns, not a generic per-column value. Each sub-value is stored as its own scalar custom_data key
 // (bant_b/bant_a/bant_n/bant_t), not nested under one "bant" object, because the workspace loader drops any
 // custom_data value that isn't a plain scalar when it builds a lead's editable field map.
-export async function updateLeadBantField(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>) {
+export async function updateLeadBantField(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>, actorSource?: string) {
   const leadId = String(formData.get("leadId") ?? "");
   const assignmentId = String(formData.get("assignmentId") ?? "");
   const field = String(formData.get("field") ?? "") as BantField;
@@ -4885,14 +4886,14 @@ export async function updateLeadBantField(formData: FormData, presetUser?: Await
       note: `BANT ${label} changed from ${from || "—"} to ${value || "—"}.`,
       metadata: { changes: [{ label: `BANT ${label}`, from, to: value }] },
       created_by: userId,
-      source: presetUser ? "mobile" : null,
+      source: actorSource ?? (presetUser ? "mobile" : null),
     });
     if (activityError) throw new Error(activityError.message);
   }
   revalidatePath("/dashboard/leads");
 }
 
-export async function updateLeadResolutionInline(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>) {
+export async function updateLeadResolutionInline(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>, actorSource?: string) {
   const leadId = String(formData.get("leadId") ?? "");
   const assignmentId = String(formData.get("assignmentId") ?? "");
   const resolutionId = String(formData.get("resolutionId") ?? "");
@@ -5157,7 +5158,7 @@ export async function updateLeadResolutionInline(formData: FormData, presetUser?
         ...(isCancelled && followUpNote ? { cancellation_note: followUpNote } : {}),
       },
       created_by: userId,
-      source: presetUser ? "mobile" : null,
+      source: actorSource ?? (presetUser ? "mobile" : null),
     });
   if (activityError) throw new Error(activityError.message);
   if (releasesAssignment) {
@@ -5170,7 +5171,7 @@ export async function updateLeadResolutionInline(formData: FormData, presetUser?
         note: releasesForRingingStreak ? "Released to Admin's unassigned pool after 5 consecutive Ringing resolutions." : releasesForStallStreak ? "Released to Admin's unassigned pool after 10 consecutive No Busy/Call Back/Call for Next resolutions." : `Released to Admin's unassigned pool after ${resolutionName}.`,
         metadata: { resolution_id: resolutionId, released_by: userId, released_for_ringing_streak: releasesForRingingStreak, released_for_stall_streak: releasesForStallStreak },
         created_by: userId,
-        source: presetUser ? "mobile" : null,
+        source: actorSource ?? (presetUser ? "mobile" : null),
       });
     if (releaseActivityError) throw new Error(releaseActivityError.message);
   }
@@ -5202,7 +5203,7 @@ export async function updateLeadResolutionInline(formData: FormData, presetUser?
         follow_up_at: followUpDate.toISOString(),
         metadata: followUpNote ? { follow_up_note: followUpNote } : {},
         created_by: userId,
-        source: presetUser ? "mobile" : null,
+        source: actorSource ?? (presetUser ? "mobile" : null),
       });
     if (followUpActivityError) throw new Error(followUpActivityError.message);
   }

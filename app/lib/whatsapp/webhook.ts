@@ -17,6 +17,7 @@ import { WA, appSecret } from "./config";
 import { priceFor, recordSpend } from "./billing";
 import { isOptInText, isOptOutText, recordConsent } from "./consent";
 import { ensureConversation, touchInbound } from "./conversations";
+import { handleStaffBotMessage } from "./staff-bot";
 import { waDb } from "./db";
 import type { WaAccountRow } from "./guard";
 
@@ -150,9 +151,13 @@ async function handleInbound(account: WaAccountRow, m: InMessage, profileName: s
     const { data: seen } = await db.from(WA.messages).select("id").eq("whatsapp_account_id", account.id).eq("wamid", wamid).maybeSingle();
     if (seen) return false;                 // already stored — a retry
   }
+  const body = textOf(m);
+  // A recognized staff member managing their leads is a different conversation from a customer's, and
+  // must never appear in Chats next to one — this check runs before anything below is written, and a
+  // "handled" result here skips customer storage for this message entirely (staff-bot.ts).
+  if (await handleStaffBotMessage(account, from, body)) return true;
   const conversation = await ensureConversation(account.id, from, profileName);
   const at = ts(m.timestamp);
-  const body = textOf(m);
   const found = mediaPart(m);
 
   // Inbound media is referenced by Meta's own id and streamed on demand (app/api/whatsapp/media/[id]).

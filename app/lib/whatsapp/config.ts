@@ -15,6 +15,7 @@ export const WA = {
   rateCard: "whatsapp_rate_card",
   webhookEvents: "whatsapp_webhook_events",
   media: "whatsapp_media",
+  botSessions: "whatsapp_bot_sessions",
 } as const;
 
 /** Graph API version — pinned through env so a Meta deprecation is a config change, not a code change. */

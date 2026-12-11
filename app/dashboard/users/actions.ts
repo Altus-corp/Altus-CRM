@@ -7,6 +7,7 @@ import { sendAccountCredentials } from "@/app/lib/email";
 import { APP_ROLES, type AppRole } from "@/app/lib/roles";
 import { createAdminClient } from "@/app/lib/supabase/admin";
 import { indiaToday } from "@/app/lib/lead-event-schedule";
+import { generateTpin, hashTpin, isValidTpin } from "@/app/lib/tpin";
 
 export type CreateUserState = {
   error?: string;
@@ -275,12 +276,16 @@ export async function updateUser(
   const phone = String(formData.get("phone") ?? "").trim();
   const passwordMode = String(formData.get("passwordMode") ?? "none");
   const manualPassword = String(formData.get("password") ?? "");
+  const tpinMode = String(formData.get("tpinMode") ?? "none");
+  const manualTpin = String(formData.get("tpin") ?? "").trim();
 
   if (!isValidUserId(userId)) return { error: "Invalid user." };
   if (!firstName || !lastName || !email || !phone) return { error: "Complete all required fields." };
   if (!/^\S+@\S+\.\S+$/.test(email)) return { error: "Enter a valid email address." };
   if (!/^[+\d][\d\s()-]{6,19}$/.test(phone)) return { error: "Enter a valid phone number with country code." };
   if (!["none", "manual", "generated"].includes(passwordMode)) return { error: "Choose a valid password option." };
+  if (!["none", "manual", "generated", "remove"].includes(tpinMode)) return { error: "Choose a valid TPIN option." };
+  if (tpinMode === "manual" && !isValidTpin(manualTpin)) return { error: "The WhatsApp TPIN must be 4 to 6 digits." };
 
   const admin = createAdminClient();
   const { data: target, error: targetError } = await admin.auth.admin.getUserById(userId);
@@ -292,6 +297,9 @@ export async function updateUser(
   if (changingPassword && !isValidPassword(password)) {
     return { error: "Use at least 12 characters, including uppercase, lowercase, a number, and a symbol." };
   }
+
+  const changingTpin = tpinMode === "manual" || tpinMode === "generated";
+  const newTpin = tpinMode === "generated" ? generateTpin() : manualTpin;
 
   const passwordChangedAt = new Date().toISOString();
   const { error: authUpdateError } = await admin.auth.admin.updateUserById(userId, {
@@ -309,6 +317,10 @@ export async function updateUser(
       full_name: fullName,
       phone,
       ...(changingPassword ? { password_changed_at: passwordChangedAt } : {}),
+      ...(changingTpin
+        ? { tpin_hash: hashTpin(newTpin), tpin_set_at: passwordChangedAt, tpin_failed_attempts: 0, tpin_locked_until: null }
+        : {}),
+      ...(tpinMode === "remove" ? { tpin_hash: null, tpin_set_at: null, tpin_failed_attempts: 0, tpin_locked_until: null } : {}),
     })
     .eq("id", userId);
   if (profileError) return { error: "The account was updated, but the profile record could not be saved. Please retry." };
@@ -322,7 +334,14 @@ export async function updateUser(
   }
 
   revalidatePath("/dashboard/users");
-  return { success: changingPassword ? `${fullName}'s details were saved and a new password was set. Their new credentials were emailed, and any session signed in with the old password will be signed out.` : `${fullName}'s details were saved.` };
+  const parts: string[] = [`${fullName}'s details were saved.`];
+  if (changingPassword) parts.push("A new password was set, their new credentials were emailed, and any session signed in with the old password will be signed out.");
+  // The TPIN is shown here, once, rather than emailed — it is a short PIN for a WhatsApp conversation,
+  // not an account credential, and the admin setting it is almost always about to read it out or
+  // message it to that person directly.
+  if (changingTpin) parts.push(`Their new WhatsApp bot TPIN is ${newTpin} — share it with them now; it cannot be shown again.`);
+  if (tpinMode === "remove") parts.push("Their WhatsApp bot access was removed.");
+  return { success: parts.join(" ") };
 }
 
 export async function updateUserRoles(
