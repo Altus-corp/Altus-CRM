@@ -152,13 +152,15 @@ async function handleInbound(account: WaAccountRow, m: InMessage, profileName: s
     if (seen) return false;                 // already stored — a retry
   }
   const body = textOf(m);
+  // Computed before the staff-bot check (not just before storage) so the bot can see an inbound photo
+  // too — needed for its visiting-card lead-creation flow.
+  const found = mediaPart(m);
   // A recognized staff member managing their leads is a different conversation from a customer's, and
   // must never appear in Chats next to one — this check runs before anything below is written, and a
   // "handled" result here skips customer storage for this message entirely (staff-bot.ts).
-  if (await handleStaffBotMessage(account, from, body)) return true;
+  if (await handleStaffBotMessage(account, from, body, found?.kind === "image" && found.part.id ? { mediaId: found.part.id, mimeType: found.part.mime_type ?? "" } : undefined)) return true;
   const conversation = await ensureConversation(account.id, from, profileName);
   const at = ts(m.timestamp);
-  const found = mediaPart(m);
 
   // Inbound media is referenced by Meta's own id and streamed on demand (app/api/whatsapp/media/[id]).
   // cdn_url stays empty: the CRM's CDN holds files the CRM uploaded, and copying every inbound image into

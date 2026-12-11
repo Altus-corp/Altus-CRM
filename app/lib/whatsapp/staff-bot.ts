@@ -24,11 +24,16 @@ import { indiaToday } from "@/app/lib/lead-event-schedule";
 import { ROLE_LABELS, type AppRole } from "@/app/lib/roles";
 import { getSalesManagerTeamMemberIds } from "@/app/lib/sales-manager-team";
 import { isValidTpin, verifyTpin } from "@/app/lib/tpin";
+import { scanVisitingCardImages, type ScannedCardFields } from "@/app/lib/visiting-card";
 import { accountCredentials } from "./accounts";
 import { WA } from "./config";
 import { waDb } from "./db";
 import type { WaAccountRow } from "./guard";
 import { sendText } from "./meta-client";
+import { readInboundMedia } from "./send";
+
+/** An inbound photo, as handed over by webhook.ts — just enough to download it from Meta on demand. */
+export type InboundMedia = { mediaId: string; mimeType: string };
 
 const WAKE_PHRASE = "hey bot";
 const MAX_PIN_ATTEMPTS = 5;
@@ -225,6 +230,47 @@ async function activeLeadProducts(): Promise<ProductOption[]> {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Downloads a photo the staff member just sent (Meta only gives a media id, never the bytes directly)
+ * and turns it into the data URL app/lib/visiting-card.ts's OCR expects — same shape the browser's own
+ * card scan already builds client-side from a <canvas>. */
+async function downloadMediaAsDataUrl(account: WaAccountRow, media: InboundMedia): Promise<string> {
+  const file = await readInboundMedia(account, media.mediaId);
+  const base64 = Buffer.from(file.body).toString("base64");
+  return `data:${file.mime || media.mimeType || "image/jpeg"};base64,${base64}`;
+}
+
+function cardConfirmText(f: ScannedCardFields): string {
+  return [
+    "Here's what I read off the card:",
+    `Name: ${[f.firstName, f.lastName].filter(Boolean).join(" ") || "—"}`,
+    `Phone: ${f.phone || "—"}`,
+    `Email: ${f.email || "—"}`,
+    `Company: ${f.company || "—"}`,
+    "",
+    "Reply \"yes\" if this is correct. Otherwise, copy the lines above, fix whichever are wrong, and send them back in the same Name/Phone/Email/Company format — you only need to include the lines you're changing.",
+  ].join("\n");
+}
+
+/** Reads any "Label: value" lines out of a free-form reply and merges them onto the existing (OCR-read)
+ * fields — so correcting just the phone number, say, doesn't require retyping the name too. Returns
+ * null when the message matched no recognizable field at all, so the caller can ask again rather than
+ * silently discard a correction that wasn't understood. */
+function parseCorrectedCardFields(text: string, existing: ScannedCardFields): ScannedCardFields | null {
+  const next = { ...existing };
+  let matchedAny = false;
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.trim().match(/^(name|phone|email|company)\s*[:\-]\s*(.*)$/i);
+    if (!m) continue;
+    const value = m[2].trim();
+    matchedAny = true;
+    if (m[1].toLowerCase() === "name") { const [f, ...rest] = value.split(/\s+/).filter(Boolean); next.firstName = f ?? ""; next.lastName = rest.join(" "); }
+    else if (m[1].toLowerCase() === "phone") next.phone = value;
+    else if (m[1].toLowerCase() === "email") next.email = value.toLowerCase();
+    else next.company = value;
+  }
+  return matchedAny ? next : null;
+}
+
 /** Drives the real updateLeadResolutionInline by calling it and reacting to its own thrown error
  * messages, rather than re-deriving its business rules here (follow-up/conversion-amount/cancellation-
  * note requirements, streak-release logic) — so this can never drift out of sync with the real rules. */
@@ -283,7 +329,7 @@ async function sendMenu(account: WaAccountRow, phone: string, profile: { first_n
 
 /** Entry point from webhook.ts. Returns true when this message belonged to the bot (and must NOT also
  * be stored as a customer chat message); false means "not bot territory, handle normally". */
-export async function handleStaffBotMessage(account: WaAccountRow, phone: string, rawBody: string): Promise<boolean> {
+export async function handleStaffBotMessage(account: WaAccountRow, phone: string, rawBody: string, media?: InboundMedia): Promise<boolean> {
   const body = rawBody.trim();
   const lower = body.toLowerCase();
   let session = await getSession(account.id, phone);
@@ -369,8 +415,8 @@ export async function handleStaffBotMessage(account: WaAccountRow, phone: string
       return true;
     }
     if (lower === "4" || lower.includes("add") || lower.includes("new lead")) {
-      await setState(account.id, phone, "new_lead_name", {});
-      await reply(account, phone, "What's the lead's name? (e.g. Priya Shah). Reply \"cancel\" to go back.");
+      await setState(account.id, phone, "new_lead_method", {});
+      await reply(account, phone, "How would you like to add this lead?\n1) Type details manually\n2) Scan a visiting card\n\nReply with a number, or \"cancel\".");
       return true;
     }
     await reply(account, phone, `Sorry, I didn't understand that.\n\n${MENU_TEXT}`);
@@ -524,6 +570,82 @@ export async function handleStaffBotMessage(account: WaAccountRow, phone: string
     return true;
   }
 
+  // --- Adding a new lead: manual, or scanned off a visiting card ---------------------------------------
+  if (session.state === "new_lead_method") {
+    if (lower === "cancel" || lower === "menu") { await setState(account.id, phone, "menu", {}); await sendMenu(account, phone, (await getProfile(profileId)) ?? {}, await getRoles(profileId)); return true; }
+    if (lower === "1" || lower.includes("manual")) {
+      await setState(account.id, phone, "new_lead_name", {});
+      await reply(account, phone, "What's the lead's name? (e.g. Priya Shah). Reply \"cancel\" to go back.");
+      return true;
+    }
+    if (lower === "2" || lower.includes("card") || lower.includes("scan")) {
+      await setState(account.id, phone, "new_lead_card_front", {});
+      await reply(account, phone, "Send a photo of the FRONT of the visiting card. Reply \"cancel\" to go back.");
+      return true;
+    }
+    await reply(account, phone, "Reply 1 for manual entry, 2 to scan a visiting card, or \"cancel\".");
+    return true;
+  }
+
+  // --- Visiting card: front photo -> back photo (optional) -> OCR -> confirm/correct -------------------
+  if (session.state === "new_lead_card_front") {
+    if (lower === "cancel" || lower === "menu") { await setState(account.id, phone, "menu", {}); await sendMenu(account, phone, (await getProfile(profileId)) ?? {}, await getRoles(profileId)); return true; }
+    if (!media || !media.mimeType.startsWith("image/")) { await reply(account, phone, "Send a photo of the front of the card, or \"cancel\"."); return true; }
+    let dataUrl: string;
+    try { dataUrl = await downloadMediaAsDataUrl(account, media); }
+    catch { await reply(account, phone, "Couldn't download that photo. Try sending it again, or \"cancel\"."); return true; }
+    await setState(account.id, phone, "new_lead_card_back", { cardFront: dataUrl });
+    await reply(account, phone, "Got it. Now send a photo of the BACK of the card, or reply \"skip\" if there isn't one.");
+    return true;
+  }
+
+  if (session.state === "new_lead_card_back") {
+    if (lower === "cancel" || lower === "menu") { await setState(account.id, phone, "menu", {}); await sendMenu(account, phone, (await getProfile(profileId)) ?? {}, await getRoles(profileId)); return true; }
+    const cardFront = session.context.cardFront as string | undefined;
+    if (!cardFront) { await endSession(account.id, phone); return true; }
+    const images = [cardFront];
+    if (lower !== "skip" && lower !== "none" && lower !== "no") {
+      if (!media || !media.mimeType.startsWith("image/")) { await reply(account, phone, "Send a photo of the back of the card, or reply \"skip\" if there isn't one."); return true; }
+      let backDataUrl: string;
+      try { backDataUrl = await downloadMediaAsDataUrl(account, media); }
+      catch { await reply(account, phone, "Couldn't download that photo. Try sending it again, or \"skip\"."); return true; }
+      images.push(backDataUrl);
+    }
+    await reply(account, phone, "Reading the card…");
+    const result = await scanVisitingCardImages(images);
+    if (!result.ok) {
+      await setState(account.id, phone, "new_lead_method", {});
+      await reply(account, phone, `❌ ${result.message}\n\nHow would you like to add this lead?\n1) Type details manually\n2) Scan a visiting card\n\nReply with a number, or "cancel".`);
+      return true;
+    }
+    await setState(account.id, phone, "new_lead_card_confirm", { cardFields: result.fields });
+    await reply(account, phone, cardConfirmText(result.fields));
+    return true;
+  }
+
+  if (session.state === "new_lead_card_confirm") {
+    if (lower === "cancel" || lower === "menu") { await setState(account.id, phone, "menu", {}); await sendMenu(account, phone, (await getProfile(profileId)) ?? {}, await getRoles(profileId)); return true; }
+    const existing = (session.context.cardFields as ScannedCardFields | undefined) ?? { firstName: "", lastName: "", email: "", phone: "", company: "" };
+    let fields = existing;
+    if (!["yes", "y", "correct", "ok", "okay"].includes(lower)) {
+      const corrected = parseCorrectedCardFields(body, existing);
+      if (!corrected) {
+        await reply(account, phone, "I couldn't read that. Reply \"yes\" to accept as-is, or send corrected lines like:\nName: Priya Shah\nPhone: 98765 43210\nEmail: priya@example.com\nCompany: Acme Pvt Ltd");
+        return true;
+      }
+      fields = corrected;
+    }
+    if (!fields.firstName) { await reply(account, phone, "A name is required. Send a corrected \"Name: ...\" line, or \"cancel\"."); return true; }
+    const products = await activeLeadProducts();
+    if (!products.length) { await setState(account.id, phone, "menu", {}); await reply(account, phone, "No active products are set up yet. Ask an admin to add one first.\n\n" + MENU_TEXT); return true; }
+    await setState(account.id, phone, "new_lead_product", {
+      newLead: { firstName: fields.firstName, lastName: fields.lastName, phone: fields.phone, email: fields.email, company: fields.company },
+      products,
+    });
+    await reply(account, phone, `Which product?\n${products.map((p, i) => `${i + 1}) ${p.code} — ${p.name}`).join("\n")}\n\nReply with a number, or "cancel".`);
+    return true;
+  }
+
   // --- Adding a new lead: name -> phone -> email -> product -------------------------------------------
   if (session.state === "new_lead_name") {
     if (lower === "cancel" || lower === "menu") { await setState(account.id, phone, "menu", {}); await sendMenu(account, phone, (await getProfile(profileId)) ?? {}, await getRoles(profileId)); return true; }
@@ -555,7 +677,7 @@ export async function handleStaffBotMessage(account: WaAccountRow, phone: string
   }
 
   if (session.state === "new_lead_product") {
-    const newLead = session.context.newLead as { firstName: string; lastName: string; phone: string; email: string } | undefined;
+    const newLead = session.context.newLead as { firstName: string; lastName: string; phone: string; email: string; company?: string } | undefined;
     const products = (session.context.products as ProductOption[] | undefined) ?? [];
     if (lower === "cancel" || lower === "menu") { await setState(account.id, phone, "menu", {}); await sendMenu(account, phone, (await getProfile(profileId)) ?? {}, await getRoles(profileId)); return true; }
     if (!newLead) { await endSession(account.id, phone); return true; }
@@ -570,6 +692,7 @@ export async function handleStaffBotMessage(account: WaAccountRow, phone: string
     if (newLead.lastName) form.set("lastName", newLead.lastName);
     if (newLead.phone) form.set("phone", newLead.phone);
     if (newLead.email) form.set("email", newLead.email);
+    if (newLead.company) form.set("companyName", newLead.company);
     form.set("productId", product.id);
     const result = await createManualLead(form, presetUser);
     await setState(account.id, phone, "menu", {});
