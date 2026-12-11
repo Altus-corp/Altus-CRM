@@ -142,21 +142,36 @@ async function listLeads(profileId: string, roles: AppRole[], onlyToday: boolean
 }
 
 /** By phone (any substring of digits), lead number, or name — scoped to the same visibility as the lists
- * above, so a search can never surface a lead this person couldn't already see in Lead Master. */
+ * above, so a search can never surface a lead this person couldn't already see in Lead Master.
+ *
+ * lead_number is a bigint column (20261028_add_system_lead_number.sql) — Postgres has no ilike
+ * operator for bigint, and asking PostgREST to run one fails the WHOLE .or() filter, silently
+ * returning zero rows for every search, name included. So a lead-number match is a separate exact
+ * eq() query, never part of the ilike filter. Likewise, first_name/last_name are separate columns, so
+ * a full name like "Kunal Kothari" is matched word by word against either column, not as one string
+ * against each — a single whole-string compare would never match a first+last name pair. */
 async function searchLeads(profileId: string, roles: AppRole[], term: string): Promise<LeadOption[]> {
   const digits = term.replace(/\D/g, "");
-  const clean = term.trim().replace(/[%,]/g, "");
-  if (!clean && !digits) return [];
-  const filters = digits.length >= 5
-    ? `phone.ilike.%${digits}%`
-    : [`lead_number.ilike.%${clean}%`, `first_name.ilike.%${clean}%`, `last_name.ilike.%${clean}%`].join(",");
-  const { data: candidateLeads } = await db().from("leads").select("id").or(filters).limit(SEARCH_CANDIDATE_LIMIT);
-  const leadIds = (candidateLeads ?? []).map((l) => l.id as string);
-  if (!leadIds.length) return [];
+  const words = term.trim().replace(/[%,()]/g, "").split(/\s+/).filter((w) => w.length >= 2);
+  if (!words.length && digits.length < 5 && !/^\d+$/.test(term.trim())) return [];
+
+  const leadIds = new Set<string>();
+  if (/^\d+$/.test(term.trim())) {
+    const { data } = await db().from("leads").select("id").eq("lead_number", Number(term.trim())).limit(1);
+    (data ?? []).forEach((l) => leadIds.add(l.id as string));
+  }
+  const orParts: string[] = [];
+  if (digits.length >= 5) orParts.push(`phone.ilike.%${digits}%`);
+  for (const w of words) orParts.push(`first_name.ilike.%${w}%`, `last_name.ilike.%${w}%`);
+  if (orParts.length) {
+    const { data } = await db().from("leads").select("id").or(orParts.join(",")).limit(SEARCH_CANDIDATE_LIMIT);
+    (data ?? []).forEach((l) => leadIds.add(l.id as string));
+  }
+  if (!leadIds.size) return [];
   const ids = await visibleAssigneeIds(profileId, roles);
   let q = db().from("lead_product_assignments")
     .select("id, lead_id, product_id, focused_on, next_follow_up_at, lead:leads(lead_number,first_name,last_name,phone), product:lead_products(code), stage:lead_stages(name)")
-    .eq("is_active", true).eq("is_closed", false).in("lead_id", leadIds);
+    .eq("is_active", true).eq("is_closed", false).in("lead_id", [...leadIds]);
   if (ids) q = q.in("assigned_to", ids);
   const { data } = await q.limit(LEAD_LIST_LIMIT);
   return ((data as AssignmentRow[]) ?? []).map((r) => ({ leadId: r.lead_id, assignmentId: r.id, productId: r.product_id, label: optionLabel(r) }));
