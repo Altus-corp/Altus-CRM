@@ -2283,8 +2283,9 @@ export async function syncAltusCorpQualifiedLeads(actorUserId?: string): Promise
 
 export async function createManualLead(
   formData: FormData,
+  presetUser?: Awaited<ReturnType<typeof requireUser>>,
 ): Promise<{ ok: boolean; message: string }> {
-  const user = await requireUser();
+  const user = presetUser ?? await requireUser();
   if (
     !user.roles.some((role) =>
       ["admin", "sales_executive", "sales_manager", "consultant", "ambassador"].includes(

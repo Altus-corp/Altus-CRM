@@ -18,7 +18,7 @@ import "server-only";
 // getEditableLead's authorization (role, direct assignee, sales-manager team, ambassador channel
 // partner), and if those business rules ever change, the bot changes with them automatically instead of
 // silently drifting out of sync with a second, reimplemented copy of the same logic.
-import { createLeadNote, updateLeadResolutionInline } from "@/app/dashboard/leads/actions";
+import { createLeadNote, createManualLead, updateLeadResolutionInline } from "@/app/dashboard/leads/actions";
 import type { requireUser } from "@/app/lib/auth";
 import { indiaToday } from "@/app/lib/lead-event-schedule";
 import { ROLE_LABELS, type AppRole } from "@/app/lib/roles";
@@ -47,6 +47,7 @@ type BotSessionRow = {
 
 type LeadOption = { leadId: string; assignmentId: string; productId: string; label: string };
 type ResolutionOption = { id: string; name: string };
+type ProductOption = { id: string; code: string; name: string };
 type PresetUser = Awaited<ReturnType<typeof requireUser>>;
 
 const db = () => waDb();
@@ -200,6 +201,15 @@ async function resolutionOptionsFor(productId: string): Promise<ResolutionOption
   return (all as ResolutionOption[] | null) ?? [];
 }
 
+/** Products a new lead can be created against — AMBASSADOR is excluded because createManualLead
+ * itself refuses it (that product has its own, more involved creation flow). */
+async function activeLeadProducts(): Promise<ProductOption[]> {
+  const { data } = await db().from("lead_products").select("id,code,name").eq("is_active", true).neq("code", "AMBASSADOR").order("code");
+  return (data as ProductOption[] | null) ?? [];
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 /** Drives the real updateLeadResolutionInline by calling it and reacting to its own thrown error
  * messages, rather than re-deriving its business rules here (follow-up/conversion-amount/cancellation-
  * note requirements, streak-release logic) — so this can never drift out of sync with the real rules. */
@@ -246,6 +256,7 @@ const MENU_TEXT = [
   "1) Focused leads (today)",
   "2) Lead Master (all my leads)",
   "3) Search a lead",
+  "4) Add a new lead",
   "",
   "Reply with a number, or \"logout\" to end this session.",
 ].join("\n");
@@ -340,6 +351,11 @@ export async function handleStaffBotMessage(account: WaAccountRow, phone: string
     if (lower === "3" || lower.includes("search")) {
       await setState(account.id, phone, "awaiting_search", {});
       await reply(account, phone, "Type a phone number, lead number, or name to search for.");
+      return true;
+    }
+    if (lower === "4" || lower.includes("add") || lower.includes("new lead")) {
+      await setState(account.id, phone, "new_lead_name", {});
+      await reply(account, phone, "What's the lead's name? (e.g. Priya Shah). Reply \"cancel\" to go back.");
       return true;
     }
     await reply(account, phone, `Sorry, I didn't understand that.\n\n${MENU_TEXT}`);
@@ -490,6 +506,59 @@ export async function handleStaffBotMessage(account: WaAccountRow, phone: string
     };
     await setState(account.id, phone, "resolution_extra", { lead: chosen, resolution, pendingField: result.pendingField, extra });
     await reply(account, phone, prompts[result.pendingField]);
+    return true;
+  }
+
+  // --- Adding a new lead: name -> phone -> email -> product -------------------------------------------
+  if (session.state === "new_lead_name") {
+    if (lower === "cancel" || lower === "menu") { await setState(account.id, phone, "menu", {}); await sendMenu(account, phone, (await getProfile(profileId)) ?? {}, await getRoles(profileId)); return true; }
+    const [firstName_, ...rest] = body.split(/\s+/);
+    if (!firstName_ || firstName_.length > 120 || rest.join(" ").length > 120) { await reply(account, phone, "Enter a name (first and, optionally, last), or \"cancel\"."); return true; }
+    await setState(account.id, phone, "new_lead_phone", { newLead: { firstName: firstName_, lastName: rest.join(" ") } });
+    await reply(account, phone, "Phone number? Reply \"skip\" if there isn't one, or \"cancel\".");
+    return true;
+  }
+
+  if (session.state === "new_lead_phone") {
+    const newLead = (session.context.newLead as { firstName: string; lastName: string } | undefined) ?? { firstName: "", lastName: "" };
+    if (lower === "cancel" || lower === "menu") { await setState(account.id, phone, "menu", {}); await sendMenu(account, phone, (await getProfile(profileId)) ?? {}, await getRoles(profileId)); return true; }
+    if (lower !== "skip" && body.length > 30) { await reply(account, phone, "That phone number looks too long. Try again, \"skip\", or \"cancel\"."); return true; }
+    await setState(account.id, phone, "new_lead_email", { newLead: { ...newLead, phone: lower === "skip" ? "" : body } });
+    await reply(account, phone, "Email address? Reply \"skip\" if there isn't one, or \"cancel\".");
+    return true;
+  }
+
+  if (session.state === "new_lead_email") {
+    const newLead = (session.context.newLead as { firstName: string; lastName: string; phone: string } | undefined) ?? { firstName: "", lastName: "", phone: "" };
+    if (lower === "cancel" || lower === "menu") { await setState(account.id, phone, "menu", {}); await sendMenu(account, phone, (await getProfile(profileId)) ?? {}, await getRoles(profileId)); return true; }
+    if (lower !== "skip" && !EMAIL_RE.test(body)) { await reply(account, phone, "Enter a valid email, \"skip\", or \"cancel\"."); return true; }
+    const products = await activeLeadProducts();
+    if (!products.length) { await setState(account.id, phone, "menu", {}); await reply(account, phone, "No active products are set up yet. Ask an admin to add one first.\n\n" + MENU_TEXT); return true; }
+    await setState(account.id, phone, "new_lead_product", { newLead: { ...newLead, email: lower === "skip" ? "" : body.toLowerCase() }, products });
+    await reply(account, phone, `Which product?\n${products.map((p, i) => `${i + 1}) ${p.code} — ${p.name}`).join("\n")}\n\nReply with a number, or "cancel".`);
+    return true;
+  }
+
+  if (session.state === "new_lead_product") {
+    const newLead = session.context.newLead as { firstName: string; lastName: string; phone: string; email: string } | undefined;
+    const products = (session.context.products as ProductOption[] | undefined) ?? [];
+    if (lower === "cancel" || lower === "menu") { await setState(account.id, phone, "menu", {}); await sendMenu(account, phone, (await getProfile(profileId)) ?? {}, await getRoles(profileId)); return true; }
+    if (!newLead) { await endSession(account.id, phone); return true; }
+    const idx = Number(lower);
+    const product = Number.isInteger(idx) ? products[idx - 1] : undefined;
+    if (!product) { await reply(account, phone, `Reply with a number from the list (1-${products.length}), or "cancel".`); return true; }
+    const roles = await getRoles(profileId);
+    const profile = await getProfile(profileId);
+    const presetUser = buildPresetUser(profileId, roles, firstName(profile));
+    const form = new FormData();
+    form.set("firstName", newLead.firstName);
+    if (newLead.lastName) form.set("lastName", newLead.lastName);
+    if (newLead.phone) form.set("phone", newLead.phone);
+    if (newLead.email) form.set("email", newLead.email);
+    form.set("productId", product.id);
+    const result = await createManualLead(form, presetUser);
+    await setState(account.id, phone, "menu", {});
+    await reply(account, phone, `${result.ok ? "✅" : "❌"} ${result.message}\n\n${MENU_TEXT}`);
     return true;
   }
 
