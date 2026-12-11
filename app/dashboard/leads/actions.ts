@@ -4980,8 +4980,6 @@ export async function updateLeadResolutionInline(formData: FormData, presetUser?
     normalizedResolution === "next month";
   if (requiresFollowUp && !followUpDate)
     throw new Error("Choose a follow-up date and time.");
-  if (requiresFollowUp && !followUpNote)
-    throw new Error("Add a follow-up note.");
   const isInviteAgain = normalizedResolution === "invite again" && Boolean(followUpDate);
   // "Cancelled" / "Meeting Cancelled" clears the pending follow-up date (nothing is scheduled
   // anymore) and requires a note explaining why, same spot where that note is captured for other

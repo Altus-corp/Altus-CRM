@@ -176,7 +176,7 @@ export function useLeadEditor(ctx: Ctx, toast: (m: string) => void) {
     await editor(rows, col, value);
   };
   const submit = async () => {
-    if (!fuPrompt || !fuPrompt.when || !fuPrompt.note.trim()) return;
+    if (!fuPrompt || !fuPrompt.when) return;
     setBusy(true);
     await editor(fuPrompt.rows, { k: "resolution", label: "Activity Resolutions" }, fuPrompt.res.id, { followUpAt: new Date(fuPrompt.when).toISOString(), followUpNote: fuPrompt.note.trim() });
     setBusy(false);
@@ -199,10 +199,10 @@ export function useLeadEditor(ctx: Ctx, toast: (m: string) => void) {
   };
   const modal = <>
     {fuPrompt && <Win small title={fuPrompt.res.name} onClose={() => setFuPrompt(null)}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={{ color: "var(--muted)", fontSize: 12.5 }}>&quot;{fuPrompt.res.name}&quot; needs a follow-up date and a note before it can be saved.</div>
+      <div style={{ color: "var(--muted)", fontSize: 12.5 }}>&quot;{fuPrompt.res.name}&quot; needs a follow-up date before it can be saved. A note is optional.</div>
       <div className="fld"><label>Follow-up date &amp; time</label><input type="datetime-local" value={fuPrompt.when} onChange={(e) => setFuPrompt((p) => (p ? { ...p, when: e.target.value } : p))} /></div>
-      <div className="fld"><label>Note</label><input value={fuPrompt.note} onChange={(e) => setFuPrompt((p) => (p ? { ...p, note: e.target.value } : p))} placeholder="What happened?" /></div>
-      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="btn" onClick={() => setFuPrompt(null)}>Cancel</button><button type="button" className="btn red" disabled={busy || !fuPrompt.when || !fuPrompt.note.trim()} onClick={submit}>{busy ? "Saving…" : "Save"}</button></div>
+      <div className="fld"><label>Note (optional)</label><input value={fuPrompt.note} onChange={(e) => setFuPrompt((p) => (p ? { ...p, note: e.target.value } : p))} placeholder="What happened?" /></div>
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="btn" onClick={() => setFuPrompt(null)}>Cancel</button><button type="button" className="btn red" disabled={busy || !fuPrompt.when} onClick={submit}>{busy ? "Saving…" : "Save"}</button></div>
     </div></Win>}
     {convPrompt && <Win small title={convPrompt.res.name} onClose={() => setConvPrompt(null)}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ color: "var(--muted)", fontSize: 12.5 }}>&quot;{convPrompt.res.name}&quot; needs the conversion amount before it can be saved.</div>

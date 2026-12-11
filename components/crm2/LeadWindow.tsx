@@ -19,6 +19,7 @@ import { LEAD_ADDRESS_COUNTRIES, leadAddressFieldKeyForColumn, locationCities, l
 import { computedFieldValue, daysSince, missingFields, personName } from "@/app/lib/crm2/metrics";
 import type { LeadRow, ResolutionDef } from "@/app/lib/crm2/types";
 import { v2AddAttachment, v2AddDecisionMakerContact, v2AddNote, v2AddProduct, v2ChangeLeadType, v2CreateProposal, v2GrantActivityHistoryAccess, v2LeadChannelPartners, v2LeadProductAssignments, v2RemoveProduct, v2LogProposalWhatsAppShare, v2RequestActivityHistoryAccess, v2SetLeadPhoto, v2SetProposalApproval, v2SyncLeadCalls, v2UpdateBant, v2UpdateField } from "@/app/crm/actions";
+import { addNatureOfBusinessOption } from "@/app/dashboard/leads/actions";
 import { useCrm } from "./context";
 import { assignableOpts, canAssignOwner, dialLead } from "./leads";
 import { ProposalEmailModal } from "./ProposalEmailModal";
@@ -110,6 +111,32 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
   const [convBusy, setConvBusy] = useState(false);
   const [cancelPrompt, setCancelPrompt] = useState<{ res: ResolutionDef; note: string } | null>(null);
   const [cancelBusy, setCancelBusy] = useState(false);
+  // "Other"/"Others" on a dropdown column (used for Nature of Business) offers a text box instead of
+  // silently saving the literal word "Other" — same behaviour as the Leads table's inline editor.
+  const [customOptionFor, setCustomOptionFor] = useState<string | null>(null);
+  const [customOptionValue, setCustomOptionValue] = useState("");
+  const [customOptionBusy, setCustomOptionBusy] = useState(false);
+  const [customOptionError, setCustomOptionError] = useState("");
+  const isOtherOptionValue = (option: string) => ["other", "others"].includes(option.trim().toLowerCase().replace(/[^a-z0-9]+/g, ""));
+  const submitCustomOption = async (fieldKey: string) => {
+    const value = customOptionValue.trim();
+    if (!value) { setCustomOptionError("Enter a Nature of Business value."); return; }
+    setCustomOptionBusy(true); setCustomOptionError("");
+    const formData = new FormData();
+    formData.set("leadId", l.leadId);
+    formData.set("assignmentId", l.id);
+    formData.set("fieldKey", fieldKey);
+    formData.set("value", value);
+    // Writes custom_data itself (and, the first time, appends to the column's option list so the
+    // value is there for everyone from now on) — unlike save()/onSave, which go through v2UpdateField.
+    const result = await addNatureOfBusinessOption(formData);
+    setCustomOptionBusy(false);
+    if (!result.ok || !result.value) { setCustomOptionError(result.message); return; }
+    ctx.patchRows([l.id], { custom: { ...l.custom, [fieldKey]: result.value } });
+    setActivitiesNonce((n) => n + 1);
+    setCustomOptionFor(null);
+    setCustomOptionValue("");
+  };
   useEffect(() => { if (draft || (tab !== "activity" && tab !== "notes" && tab !== "attachments" && tab !== "calls")) return; let live = true; fetch(`/api/leads/${l.leadId}/activities?assignmentId=${l.id}`).then((r) => r.json()).then((j) => live && setActsFor({ key: actKey, data: j.ok ? j.activities : [], restriction: j.ok ? (j.restriction ?? null) : null })).catch(() => live && setActsFor({ key: actKey, data: [], restriction: null })); return () => { live = false; }; }, [draft, tab, l.leadId, l.id, actKey, activitiesNonce]);
   // Altus Contacts calls aren't pushed into the CRM by a webhook — they're pulled on demand, matched by this
   // lead's phone number so a call placed by ANY user (not just whoever opens this lead) still shows up here.
@@ -175,7 +202,7 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
   };
   const cancelDecisionMaker = () => { if (dmPrompt) { const el = bantRefs.current[dmPrompt.field]; if (el) el.value = dmPrompt.prevValue; } setDmPrompt(null); };
   const submitFollowUp = async () => {
-    if (!fuPrompt || !fuPrompt.when || !fuPrompt.note.trim()) return;
+    if (!fuPrompt || !fuPrompt.when) return;
     setFuBusy(true);
     const followUpAt = new Date(fuPrompt.when).toISOString();
     const r = await v2UpdateField([{ leadId: l.leadId, assignmentId: l.id }], "resolutionId", fuPrompt.res.id, { followUpAt, followUpNote: fuPrompt.note.trim() });
@@ -325,7 +352,27 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
       // not raw text.
       return /^\/api\/ambassador-documents\//.test(val) ? <div key={c.key} className="fld"><label>{c.label}</label><a className="btn sm" href={val} target="_blank" rel="noopener noreferrer"><Icon n="file" s="s" /> View document</a></div>
       : <div key={c.key} className={`fld ${isMiss ? "miss" : ""}`} style={{ order: section.fields.indexOf(customKey(c)) }}><label>{c.label}{isMiss ? " · missing" : ""}</label>
-        {c.fieldType === "dropdown" ? <select disabled={disabled} value={val} onChange={(e) => onSave(e.target.value)}><option value="">Select</option>{val && !(addressOptions ?? c.options).includes(val) && <option value={val}>{val}</option>}{(addressOptions ?? c.options).map((o) => <option key={o} value={o}>{o}</option>)}</select>
+        {c.fieldType === "dropdown" ? (() => {
+          const options = addressOptions ?? c.options ?? [];
+          const isNatureOfBusinessCol = c.label.trim().toLowerCase().replace(/[^a-z0-9]+/g, "") === "natureofbusiness";
+          const canAddCustomOption = !draft && !addressOptions && isNatureOfBusinessCol && options.some(isOtherOptionValue);
+          const isAddingCustomOption = canAddCustomOption && customOptionFor === c.key;
+          const otherOptionLabel = options.find(isOtherOptionValue);
+          const selectValue = isAddingCustomOption ? otherOptionLabel ?? val : val;
+          return <>
+            <select disabled={disabled} value={selectValue} onChange={(e) => {
+              const next = e.target.value;
+              if (canAddCustomOption && isOtherOptionValue(next)) { setCustomOptionFor(c.key); setCustomOptionValue(""); setCustomOptionError(""); }
+              else { if (customOptionFor === c.key) setCustomOptionFor(null); onSave(next); }
+            }}><option value="">Select</option>{val && !options.includes(val) && <option value={val}>{val}</option>}{options.map((o) => <option key={o} value={o}>{o}</option>)}</select>
+            {isAddingCustomOption && <div style={{ marginTop: 6, display: "flex", gap: 6 }}>
+              <input autoFocus value={customOptionValue} disabled={customOptionBusy} onChange={(e) => setCustomOptionValue(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submitCustomOption(c.key); } }} placeholder={`Enter ${c.label.toLowerCase()}`} style={{ flex: 1 }} />
+              <button type="button" className="btn red sm" disabled={customOptionBusy || !customOptionValue.trim()} onClick={() => submitCustomOption(c.key)}>{customOptionBusy ? "Adding…" : "Add"}</button>
+              <button type="button" className="btn sm" disabled={customOptionBusy} onClick={() => { setCustomOptionFor(null); setCustomOptionError(""); }}>Cancel</button>
+            </div>}
+            {isAddingCustomOption && customOptionError && <div style={{ color: "#d90000", fontSize: 11, marginTop: 4, fontWeight: 600 }}>{customOptionError}</div>}
+          </>;
+        })()
           : c.fieldType === "checkbox" ? <label style={{ marginTop: 4, display: "inline-flex", alignItems: "center", gap: 8 }}><input type="checkbox" disabled={disabled} defaultChecked={val === "true"} onChange={(e) => onSave(e.target.checked ? "true" : "false")} /> Yes</label>
           : c.fieldType === "textarea" || c.fieldType === "long_text" ? <div style={{ position: "relative" }}><textarea ref={(el) => { fieldRefs.current[c.key] = el; }} defaultValue={val} readOnly={disabled} placeholder={isMiss ? "Needed from follow-up" : "—"} style={{ width: "100%", minHeight: 70, paddingRight: disabled ? undefined : 32 }} onBlur={(e) => onSave(e.target.value)} />{!disabled && <VoiceDictationButton onResult={dictateInto(c.key)} showLanguagePicker={false} className="absolute right-2 top-2" />}</div>
           : c.fieldType === "date" || c.fieldType === "number" ? <input type={c.fieldType} defaultValue={c.fieldType === "date" ? (Number.isNaN(new Date(val).getTime()) ? "" : new Date(val).toISOString().slice(0, 10)) : val} readOnly={disabled} placeholder={isMiss ? "Needed from follow-up" : "—"} onBlur={(e) => onSave(e.target.value)} />
@@ -597,10 +644,10 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="btn" onClick={cancelDecisionMaker}>Cancel</button><button type="button" className="btn red" disabled={dmBusy || !dmForm.firstName.trim()} onClick={submitDecisionMaker}>{dmBusy ? "Saving…" : "Save"}</button></div>
     </div></Win>}
     {fuPrompt && <Win small title={fuPrompt.res.name} onClose={() => setFuPrompt(null)}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={{ color: "var(--muted)", fontSize: 12.5 }}>&quot;{fuPrompt.res.name}&quot; needs a follow-up date and a note before it can be saved.</div>
+      <div style={{ color: "var(--muted)", fontSize: 12.5 }}>&quot;{fuPrompt.res.name}&quot; needs a follow-up date before it can be saved. A note is optional.</div>
       <div className="fld"><label>Follow-up date &amp; time</label><input type="datetime-local" value={fuPrompt.when} onChange={(e) => setFuPrompt((p) => (p ? { ...p, when: e.target.value } : p))} /></div>
-      <div className="fld"><label>Note</label><input value={fuPrompt.note} onChange={(e) => setFuPrompt((p) => (p ? { ...p, note: e.target.value } : p))} placeholder="What happened?" /></div>
-      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="btn" onClick={() => setFuPrompt(null)}>Cancel</button><button type="button" className="btn red" disabled={fuBusy || !fuPrompt.when || !fuPrompt.note.trim()} onClick={submitFollowUp}>{fuBusy ? "Saving…" : "Save"}</button></div>
+      <div className="fld"><label>Note (optional)</label><input value={fuPrompt.note} onChange={(e) => setFuPrompt((p) => (p ? { ...p, note: e.target.value } : p))} placeholder="What happened?" /></div>
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button type="button" className="btn" onClick={() => setFuPrompt(null)}>Cancel</button><button type="button" className="btn red" disabled={fuBusy || !fuPrompt.when} onClick={submitFollowUp}>{fuBusy ? "Saving…" : "Save"}</button></div>
     </div></Win>}
     {convPrompt && <Win small title={convPrompt.res.name} onClose={() => setConvPrompt(null)}><div className="win-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ color: "var(--muted)", fontSize: 12.5 }}>&quot;{convPrompt.res.name}&quot; needs the conversion amount before it can be saved.</div>
