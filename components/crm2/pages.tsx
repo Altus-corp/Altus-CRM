@@ -479,6 +479,7 @@ function ColoursPage() {
  * (its own database and sign-in), so this page only ever sets a link, never LMS data. */
 function LmsAccessPage() {
   const toast = useToast();
+  const { refresh } = useCrm();
   const [data, setData] = useState<Awaited<ReturnType<typeof v2LmsModuleSettings>> | null>(null);
   const [roles, setRoles] = useState<AppRole[]>([]);
   const [url, setUrl] = useState("");
@@ -493,7 +494,10 @@ function LmsAccessPage() {
     const form = new FormData();
     roles.forEach((r) => form.append("role", r));
     form.set("url", url);
-    v2SaveLmsModuleSettings(form).then((r) => { setBusy(false); toast(r.message); if (r.ok) setGen((g) => g + 1); });
+    // The sidebar reads ws.lms from the Workspace this whole app was loaded with, resolved once at
+    // load time — saving here alone wouldn't move it, so the global workspace is reloaded too (not
+    // just this page's own local copy), the same way every other save in this file does.
+    v2SaveLmsModuleSettings(form).then(async (r) => { setBusy(false); toast(r.message); if (r.ok) { setGen((g) => g + 1); await refresh(); } });
   };
   return <div className="card grow"><div className="card-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 14, maxWidth: 520 }}>
     <div className="fld"><label>LMS URL</label><input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://learn.altuscorp.in" /></div>

@@ -1,0 +1,152 @@
+@import "tailwindcss";
+
+/*
+ * Altus LMS design tokens (blueprint 01 §3). Values mirror the Altus CRM v2 so the two
+ * products look like one family. Components use these tokens only, never raw hex values.
+ * Contrast pairs are checked by tests/unit/design-tokens.test.ts.
+ */
+@theme {
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --color-brand: #c8102e;
+  --color-brand-hover: #a00d25;
+  --color-brand-50: #fdecef;
+  --color-brand-100: #f9d3da;
+
+  --color-ink: #141414;
+  --color-ink-2: #3b3b3b;
+  /* CRM muted is #6b7280 (4.48:1 on the grey page, just under AA). One step darker passes
+     AA on every surface and is visually identical. */
+  --color-muted: #6a7080;
+  /* Placeholders, disabled text and decoration only: fails AA as body text. */
+  --color-faint: #9ca3af;
+  --color-line: #e7e7ea;
+  --color-line-2: #f0f0f2;
+  --color-page: #f6f6f7;
+  --color-card: #ffffff;
+  --color-hover: #fafafb;
+  --color-thead: #fbfbfc;
+  --color-selected: #fff6f7;
+
+  /* Status tones: ok = on time / done, warn = amber, bad = late / blocked,
+     info = opened / meeting, new = new lead, pend = call back, neutral = counts. */
+  --color-ok-bg: #e4f4ec;
+  --color-ok-line: #c4e6d4;
+  --color-ok-ink: #1d6146;
+  --color-ok-dot: #3fa77a;
+  --color-warn-bg: #fcf5d9;
+  --color-warn-line: #f1e3a6;
+  --color-warn-ink: #6e5604;
+  --color-warn-dot: #c9a227;
+  --color-bad-bg: #fbe8ec;
+  --color-bad-line: #f3ccd5;
+  --color-bad-ink: #8e2a40;
+  --color-bad-dot: #d9677e;
+  --color-info-bg: #e8f2fb;
+  --color-info-line: #cde1f4;
+  --color-info-ink: #1f4f7a;
+  --color-info-dot: #4f93d2;
+  --color-new-bg: #f1edfb;
+  --color-new-line: #dcd3f4;
+  --color-new-ink: #4b3a8f;
+  --color-new-dot: #7e6bc9;
+  --color-pend-bg: #fdeee4;
+  --color-pend-line: #f7d6c0;
+  --color-pend-ink: #8a4317;
+  --color-pend-dot: #e08a4f;
+  --color-neutral-bg: #eef1f5;
+  --color-neutral-line: #d5dbe4;
+  --color-neutral-ink: #3e4a5c;
+  --color-neutral-dot: #8592a6;
+
+  /* Contact icons (wireframe cover): phone red, video blue, WhatsApp green, email grey.
+     WhatsApp green is one step darker than the mint dot (#3fa77a, 2.99:1 on white) so the
+     icon meets the 3:1 non-text contrast minimum. */
+  --color-contact-phone: #c8102e;
+  --color-contact-video: #4f93d2;
+  --color-contact-whatsapp: #2e8a62;
+  --color-contact-email: #6b7280;
+
+  --font-sans: Arial, Helvetica, sans-serif;
+
+  --text-label: 10px;
+  --text-label--letter-spacing: 0.08em;
+  --text-cell: 12.4px;
+  --text-btn: 12.3px;
+  --text-body: 13px;
+  --text-heading: 14px;
+  --text-title: 17px;
+  --text-kpi: 22px;
+
+  --radius-card: 10px;
+  --radius-control: 8px;
+  --radius-small: 7px;
+  --radius-icon: 9px;
+  --radius-window: 14px;
+  --radius-sheet: 18px;
+
+  --shadow-card: 0 1px 2px rgb(16 16 20 / 0.05), 0 1px 1px rgb(16 16 20 / 0.03);
+  --shadow-overlay: 0 18px 48px rgb(16 16 20 / 0.18), 0 2px 8px rgb(16 16 20 / 0.08);
+
+  --breakpoint-md: 768px;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--color-page);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: 1.45;
+  }
+  @media (max-width: 767px) {
+    body {
+      font-size: 13.5px;
+    }
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+  ::placeholder {
+    color: var(--color-faint);
+  }
+  dialog::backdrop {
+    background: rgb(20 20 20 / 0.32);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Export → PDF uses the browser's print dialog (05 §3): only the report prints. */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+  html,
+  body {
+    background: #fff;
+  }
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  main {
+    padding: 0 !important;
+  }
+  section {
+    break-inside: avoid;
+  }
+}
