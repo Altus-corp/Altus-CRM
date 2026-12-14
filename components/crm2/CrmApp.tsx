@@ -42,7 +42,7 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
   // "Assigned to" stays read-only for them regardless — canAssignOwner (components/crm2/leads.tsx) is still
   // admin/sales-manager only.
   const canEdit = ws.roles.some((r) => r === "admin" || r === "sales_manager" || r === "sales_executive" || r === "consultant" || r === "ambassador");
-  const mods = modulesFor(ws.roles);
+  const mods = modulesFor(ws.roles, ws.lms);
 
   const go = useCallback((r: Partial<Route> & { module: string }) => {
     const mod = r.module; const first = mod === "dashboards" ? DEFAULT_DASH[role] ?? dashesFor(ws.roles)[0]?.id ?? "ai" : r.page ?? "";

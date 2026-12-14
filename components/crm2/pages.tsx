@@ -6,7 +6,7 @@ import { ACTIVITY_TARGET_GROUPS, BUCKETS, BUCKET, TONES, dashesFor, primaryRole,
 import { indiaToday } from "@/app/lib/lead-event-schedule";
 import * as M from "@/app/lib/crm2/metrics";
 import type { LeadRow, Workspace } from "@/app/lib/crm2/types";
-import { v2ListMarketplace, v2ListUsers, v2SaveBucket, v2SaveHygieneRule, v2SaveTarget } from "@/app/crm/actions";
+import { v2ListMarketplace, v2ListUsers, v2LmsModuleSettings, v2SaveBucket, v2SaveHygieneRule, v2SaveLmsModuleSettings, v2SaveTarget } from "@/app/crm/actions";
 import { LeadsManagementApi } from "@/components/marketplace/leads-management-api";
 import { AdminTeamsPage } from "./teams-board";
 import { ReportingSetupPage } from "./reporting-setup-board";
@@ -81,7 +81,7 @@ export function sidebar(ctx: Ctx, mod: string): NavItem[] {
   ];
   if (mod === "ambassadors") return [{ id: "dashboard", label: "Dashboard", icon: "home" }, { id: "mine", label: "My Ambassador", icon: "user", cnt: live.filter((r) => r.product === "AMBASSADOR").length }, { id: "accounts", label: "Ambassador Accounts", icon: "key", cnt: live.filter((r) => r.product === "AMBASSADOR" && !r.ambassadorHasAccount).length }, ...(isAdmin ? [{ id: "all", label: "All Ambassadors", icon: "users", cnt: M.ambassadorIds(ws).length }] : []), { id: "leads", label: "Ambassador Leads", icon: "list", cnt: ws.rows.filter((r) => r.ambassador).length + ws.ambassadorManagedRows.length }, { id: "targets", label: "Targets & Actuals", icon: "target" }, { id: "classic-ambassadors", label: "Ambassador workspace (classic)", icon: "ext" }];
   if (mod === "admin") return [{ id: "targets", label: "Targets Setup", icon: "target" }, { id: "users", label: "Users", icon: "user" }, { id: "team", label: "Teams", icon: "users" }, { id: "marketplace", label: "CRM Marketplace · API", icon: "key" }, { id: "reporting", label: "Reporting Setup", icon: "mail" }];
-  if (mod === "control") return [{ id: "buckets", label: "Stage Buckets", icon: "funnel" }, { id: "hygiene", label: "Hygiene Rules", icon: "db" }, { id: "colours", label: "Colour Legend", icon: "palette" }, { id: "leadcfg", label: "Lead Configuration", icon: "sliders" }, { id: "columns", label: "Columns management", icon: "cols" }, { id: "products", label: "Product management", icon: "layers" }, { id: "dropdowns", label: "Dropdown management", icon: "list" }, { id: "classic-smtp", label: "Email (SMTP)", icon: "mail" }];
+  if (mod === "control") return [{ id: "buckets", label: "Stage Buckets", icon: "funnel" }, { id: "hygiene", label: "Hygiene Rules", icon: "db" }, { id: "colours", label: "Colour Legend", icon: "palette" }, { id: "leadcfg", label: "Lead Configuration", icon: "sliders" }, { id: "columns", label: "Columns management", icon: "cols" }, { id: "products", label: "Product management", icon: "layers" }, { id: "dropdowns", label: "Dropdown management", icon: "list" }, { id: "classic-smtp", label: "Email (SMTP)", icon: "mail" }, { id: "lms-access", label: "LMS Access", icon: "cap" }];
   return [{ id: "overview", label: "Overview", icon: "info" }];
 }
 const CLASSIC: Record<string, [string, string]> = {
@@ -284,6 +284,7 @@ export function PageBody({ mod, page }: { mod: string; page: string }) {
   if (mod === "control" && page === "columns") return <AdminColumnsPage />;
   if (mod === "control" && page === "products") return <AdminProductsPage />;
   if (mod === "control" && page === "dropdowns") return <AdminDropdownsPage />;
+  if (mod === "control" && page === "lms-access") return <LmsAccessPage />;
   return <Center tone="lav" icon="info" title="Coming soon" text="This module's slot is reserved in the top bar, so the layout will not change when it ships." />;
 }
 const Center = ({ tone, icon, title, text, children }: { tone: Tone; icon: string; title: string; text: string; children?: ReactNode }) => <div className="soonbox"><div className="tile" style={{ ...toneStyle(tone), padding: 28, alignItems: "center", gap: 10, textAlign: "center" }}><Icon n={icon} s="l" /><span className="tv">{title}</span><span className="ts">{text}</span>{children}</div></div>;
@@ -472,4 +473,36 @@ function ColoursPage() {
   return <div className="card grow"><div className="card-b" style={{ padding: 14 }}><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(250px,1fr))", gap: 10 }}>{(Object.keys(TONES) as Tone[]).map((k) => <div key={k} className="tile" style={toneStyle(k)}><span className="tl1"><i style={{ width: 12, height: 12, borderRadius: 4, background: TONES[k].mk, display: "inline-block" }} />{TONES[k].name}</span><span className="tv" style={{ fontSize: 15 }}>{TONES[k].means}</span></div>)}</div>
     <h4 style={{ margin: "18px 0 8px" }}>Priority stages</h4><div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{BUCKETS.map((b) => <Pill key={b.key} tone={b.tone}>{b.label}</Pill>)}</div>
     <h4 style={{ margin: "18px 0 8px" }}>Chrome</h4><p style={{ color: "var(--muted)" }}>Altus red = active / primary actions · black = text · grey = secondary · white = surfaces. Pastels are only used for meaning.</p></div></div>;
+}
+
+/** Who sees the "LMS" sidebar entry and where it links — the LMS itself is a separate standalone app
+ * (its own database and sign-in), so this page only ever sets a link, never LMS data. */
+function LmsAccessPage() {
+  const toast = useToast();
+  const [data, setData] = useState<Awaited<ReturnType<typeof v2LmsModuleSettings>> | null>(null);
+  const [roles, setRoles] = useState<AppRole[]>([]);
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [gen, setGen] = useState(0);
+  useEffect(() => { let live = true; v2LmsModuleSettings().then((d) => { if (!live) return; setData(d); setRoles(d.enabledRoles); setUrl(d.url); }); return () => { live = false; }; }, [gen]);
+  if (!data) return <div className="card grow"><div className="card-b" style={{ padding: 14 }}>Loading…</div></div>;
+  if (!data.ready) return <div className="card grow"><div className="card-b" style={{ padding: 14 }}>LMS access is not set up yet. Run 20261214_add_lms_module_settings.sql in the Supabase SQL Editor.</div></div>;
+  const toggle = (r: AppRole) => setRoles((rs) => (rs.includes(r) ? rs.filter((x) => x !== r) : [...rs, r]));
+  const save = () => {
+    setBusy(true);
+    const form = new FormData();
+    roles.forEach((r) => form.append("role", r));
+    form.set("url", url);
+    v2SaveLmsModuleSettings(form).then((r) => { setBusy(false); toast(r.message); if (r.ok) setGen((g) => g + 1); });
+  };
+  return <div className="card grow"><div className="card-b" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 14, maxWidth: 520 }}>
+    <div className="fld"><label>LMS URL</label><input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://learn.altuscorp.in" /></div>
+    <div>
+      <label style={{ display: "block", marginBottom: 6 }}>Who sees the LMS entry in the sidebar</label>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        {APP_ROLES.map((r) => <label key={r} style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><input type="checkbox" checked={roles.includes(r)} onChange={() => toggle(r)} /> {ROLE_LABELS[r]}</label>)}
+      </div>
+    </div>
+    <div><button type="button" className="btn red" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button></div>
+  </div></div>;
 }

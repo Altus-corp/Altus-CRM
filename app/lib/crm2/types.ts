@@ -99,4 +99,7 @@ export type Workspace = {
    * last) and never stores a value for it directly — editing it is a no-op there, so v2 must not offer to either. */
   columns: { key: string; label: string; source: string; fieldType: string; options: string[]; computedFrom: string[] }[];
   warnings: string[];
+  /** The LMS module link (lms_module_settings), already resolved for this viewer's roles — the sidebar
+   * only needs to know whether to show it and where it points, not the admin-only settings row itself. */
+  lms: { visible: boolean; url: string };
 };

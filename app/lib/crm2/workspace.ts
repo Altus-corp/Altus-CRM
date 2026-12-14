@@ -294,5 +294,11 @@ export async function loadWorkspace(user: User): Promise<Workspace> {
   const ambProduct = products.find((p) => p.code.toUpperCase() === "AMBASSADOR");
   const ambAppointed: SimpleEv[] = asg.data.filter((a) => ambProduct && s(a.product_id) === ambProduct.id && a.latest_resolution_id && resById.get(s(a.latest_resolution_id))?.bucket === "closing" && a.assigned_to).map((a) => ({ u: s(a.assigned_to), t: s(a.updated_at), leadId: s((a.lead as Raw)?.id), name: leadName((a.lead as Raw) ?? {}) }));
 
-  return { generatedAt: new Date().toISOString(), me: user.userId, roles: user.roles, displayName: user.displayName, scope, people, photos, products, resolutions, rows, ambassadorManagedRows, unassignedRows, ambassadorOwner, myAgreementLink, calls: callEv, meetings, references, ambAppointed, ambLeads, ambassadorTargetLeads, targets, hygiene, columns, warnings };
+  // Resolved here, not left to the client, so the sidebar never needs a second round-trip just to
+  // decide whether to show the LMS link — a missing row (migration not yet run) just hides it.
+  const { data: lmsSettings } = await db.from("lms_module_settings").select("enabled_roles, url").eq("id", 1).maybeSingle();
+  const lmsEnabledRoles = (lmsSettings?.enabled_roles ?? []) as AppRole[];
+  const lms = { visible: Boolean(lmsSettings?.url) && user.roles.some((r) => lmsEnabledRoles.includes(r)), url: lmsSettings?.url ?? "" };
+
+  return { generatedAt: new Date().toISOString(), me: user.userId, roles: user.roles, displayName: user.displayName, scope, people, photos, products, resolutions, rows, ambassadorManagedRows, unassignedRows, ambassadorOwner, myAgreementLink, calls: callEv, meetings, references, ambAppointed, ambLeads, ambassadorTargetLeads, targets, hygiene, columns, warnings, lms };
 }

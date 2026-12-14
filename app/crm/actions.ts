@@ -7,7 +7,7 @@ import { createClient } from "@/app/lib/supabase/server";
 import { createAdminClient } from "@/app/lib/supabase/admin";
 import { createSmtpTransport, getUserSmtpPassword, getUserSmtpSettings } from "@/app/lib/smtp-settings";
 import { buildDailyReportHtml, getReportingSetup, saveReportingSetup, type ReportingSetup } from "@/app/lib/reporting-setup";
-import type { AppRole } from "@/app/lib/roles";
+import { APP_ROLES, type AppRole } from "@/app/lib/roles";
 import {
   addProductToLeadDetails,
   claimUnassignedLeadAssignment,
@@ -458,6 +458,28 @@ export async function v2LeadDropdowns() {
   if (dropdownRowsError || optionRowsError) return { ready: false, products: products ?? [], stages: stages ?? [], dropdowns: [] };
   const dropdowns = (dropdownRows ?? []).map((d) => ({ ...d, options: (optionRows ?? []).filter((o) => o.dropdown_id === d.id) }));
   return { ready: true, products: products ?? [], stages: stages ?? [], dropdowns };
+}
+
+/* ---------- LMS module access — which roles see the "LMS" sidebar entry, and where it links; the LMS
+ * itself is a separate standalone app (its own database/auth), so this is only the CRM's own setting
+ * for the link, never LMS data. ---------- */
+export async function v2LmsModuleSettings() {
+  await requireAdmin();
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("lms_module_settings").select("enabled_roles, url").eq("id", 1).maybeSingle();
+  if (error || !data) return { ready: false, enabledRoles: [] as AppRole[], url: "" };
+  return { ready: true, enabledRoles: (data.enabled_roles ?? []) as AppRole[], url: data.url ?? "" };
+}
+
+export async function v2SaveLmsModuleSettings(formData: FormData): Promise<ActionResult> {
+  const admin = await requireAdmin();
+  const roles = formData.getAll("role").map(String).filter((r): r is AppRole => (APP_ROLES as readonly string[]).includes(r));
+  const url = String(formData.get("url") ?? "").trim().slice(0, 500);
+  if (url && !/^https:\/\//i.test(url)) return { ok: false, message: "The LMS URL must start with https://." };
+  const supabase = await createClient();
+  const { error } = await supabase.from("lms_module_settings").update({ enabled_roles: roles, url, updated_at: new Date().toISOString(), updated_by: admin.userId }).eq("id", 1);
+  if (error) return { ok: false, message: error.message };
+  return { ok: true, message: "LMS access saved." };
 }
 
 /* ---------- Channel Partner (Ambassador multi-select) — reads for the ChannelPartnerSelect widget embedded in LeadWindow; saving goes through the existing saveLeadChannelPartners action, used unchanged ---------- */
