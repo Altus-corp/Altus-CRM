@@ -1,6 +1,6 @@
 import "server-only";
 
-type ZoomMeetingResponse = { id: number | string; join_url: string; start_url?: string };
+type ZoomMeetingResponse = { id: number | string; join_url: string; start_url?: string; password?: string };
 
 function zoomConfig() {
   const accountId = process.env.ZOOM_ACCOUNT_ID;

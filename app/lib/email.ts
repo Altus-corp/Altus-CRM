@@ -106,14 +106,59 @@ Enter this code on the Altus CRM password reset page. It expires automatically. 
   await transporter.sendMail({ from: smtp.from, to: email, subject, text });
 }
 
-export async function sendLeadMeetingInvitation({ email, name, topic, agenda, startTime, duration, joinUrl }: { email: string | string[]; name: string; topic: string; agenda: string; startTime: string; duration: number; joinUrl: string }) {
+export async function sendLeadMeetingInvitation({
+  email,
+  name,
+  topic,
+  agenda,
+  startTime,
+  duration,
+  joinUrl,
+  meetingId,
+  password,
+  attachments,
+}: {
+  email: string | string[];
+  name: string;
+  topic: string;
+  agenda: string;
+  startTime: string;
+  duration: number;
+  joinUrl: string;
+  meetingId?: string | null;
+  password?: string | null;
+  attachments?: { filename: string; path: string }[];
+}) {
   const smtp = getSmtpConfig();
   const transporter = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.port === 465, auth: { user: smtp.user, pass: smtp.pass } });
+  const html = altusEmailLayout({
+    preheader: `You're invited to a Zoom meeting with Altus Corp: ${topic}`,
+    bodyHtml: `
+      <p style="margin:0 0 16px;">Dear ${name},</p>
+      <p style="margin:0 0 16px;">Thank you for your time. We're pleased to confirm the following meeting with the Altus Corp team.</p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fafafa;border:1px solid #eee;border-radius:8px;margin:0 0 20px;">
+        <tr><td style="padding:14px 18px;font-size:14px;color:#555;width:110px;">Meeting</td><td style="padding:14px 18px;font-size:14px;color:#1f2430;font-weight:600;">${topic}</td></tr>
+        <tr><td style="padding:0 18px 14px;font-size:14px;color:#555;">Date &amp; Time</td><td style="padding:0 18px 14px;font-size:14px;color:#1f2430;">${startTime} IST</td></tr>
+        <tr><td style="padding:0 18px 14px;font-size:14px;color:#555;">Duration</td><td style="padding:0 18px 14px;font-size:14px;color:#1f2430;">${duration} minutes</td></tr>
+        ${meetingId ? `<tr><td style="padding:0 18px 14px;font-size:14px;color:#555;">Meeting ID</td><td style="padding:0 18px 14px;font-size:14px;color:#1f2430;">${meetingId}</td></tr>` : ""}
+        ${password ? `<tr><td style="padding:0 18px 14px;font-size:14px;color:#555;">Passcode</td><td style="padding:0 18px 14px;font-size:14px;color:#1f2430;">${password}</td></tr>` : ""}
+        ${agenda ? `<tr><td style="padding:0 18px 14px;font-size:14px;color:#555;">Agenda</td><td style="padding:0 18px 14px;font-size:14px;color:#1f2430;">${agenda}</td></tr>` : ""}
+      </table>
+      <div style="text-align:center;margin:0 0 24px;">
+        <a href="${joinUrl}" style="display:inline-block;background:#C8102E;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 28px;border-radius:6px;">Join Zoom Meeting</a>
+      </div>
+      <p style="margin:0 0 8px;font-size:13px;color:#777;">Or copy this link into your browser:<br /><a href="${joinUrl}" style="color:#C8102E;">${joinUrl}</a></p>
+      <p style="margin:24px 0 0;">We look forward to speaking with you.</p>
+      <p style="margin:16px 0 0;">Warm regards,<br /><strong>Team Altus Corp</strong></p>
+    `,
+  });
   await transporter.sendMail({
     from: smtp.from,
     to: email,
-    subject: `Zoom meeting: ${topic}`,
-    text: `Hello ${name},\n\nYou are invited to a Zoom meeting.\n\nTitle: ${topic}\nDescription: ${agenda || "—"}\nTime: ${startTime}\nDuration: ${duration} minutes\n\nJoin Zoom Meeting: ${joinUrl}\n`,
+    subject: `Meeting Confirmation: ${topic} — Altus Corp`,
+    text: `Dear ${name},\n\nThank you for your time. We're pleased to confirm the following meeting with the Altus Corp team.\n\nMeeting: ${topic}\nDate & Time: ${startTime} IST\nDuration: ${duration} minutes\n${meetingId ? `Meeting ID: ${meetingId}\n` : ""}${password ? `Passcode: ${password}\n` : ""}${agenda ? `Agenda: ${agenda}\n` : ""}\nJoin Zoom Meeting: ${joinUrl}\n\nWe look forward to speaking with you.\n\nWarm regards,\nTeam Altus Corp\n`,
+    html,
+    attachments,
   });
 }
 
@@ -171,6 +216,7 @@ export async function sendLeadGoogleMeetInvitation({
   startTime,
   duration,
   meetUrl,
+  attachments,
 }: {
   email: string | string[];
   name: string;
@@ -179,6 +225,7 @@ export async function sendLeadGoogleMeetInvitation({
   startTime: string;
   duration: number;
   meetUrl: string;
+  attachments?: { filename: string; path: string }[];
 }) {
   const smtp = getSmtpConfig();
   const transporter = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.port === 465, auth: { user: smtp.user, pass: smtp.pass } });
@@ -207,6 +254,7 @@ export async function sendLeadGoogleMeetInvitation({
     subject: `Meeting Confirmation: ${topic} — Altus Corp`,
     text: `Dear ${name},\n\nThank you for your time. We're pleased to confirm the following meeting with the Altus Corp team.\n\nMeeting: ${topic}\nDate & Time: ${startTime} IST\nDuration: ${duration} minutes\n${description ? `Agenda: ${description}\n` : ""}\nJoin Google Meet: ${meetUrl}\n\nWe look forward to speaking with you.\n\nWarm regards,\nTeam Altus Corp\n`,
     html,
+    attachments,
   });
 }
 

@@ -10,6 +10,7 @@ import { sendLeadMeetingInvitation, sendLeadGoogleMeetInvitation, sendPhysicalMe
 import { sendEmailWithUserSmtp } from "@/app/lib/smtp-settings";
 import type { MessageTemplate } from "@/app/lib/message-templates";
 import { createZoomMeeting } from "@/app/lib/zoom";
+import { validateCdnAttachment } from "@/app/lib/cdn-attachment";
 import { createGoogleMeetEvent } from "@/app/lib/google-calendar";
 import { altusContactsRequest } from "@/app/lib/altus-contacts";
 import {
@@ -3494,18 +3495,6 @@ export async function createLeadNoteWithAttachment(formData: FormData): Promise<
   }
 }
 
-function validateCdnAttachment(url: string, name: string, mime: string, size: number) {
-  const base = process.env.CDN_PUBLIC_BASE_URL?.replace(/\/+$/, "");
-  if (!base) throw new Error("CDN attachments are not configured yet.");
-  const baseUrl = new URL(base);
-  const uploadedUrl = new URL(url);
-  if (uploadedUrl.origin !== baseUrl.origin || !uploadedUrl.pathname.startsWith(`${baseUrl.pathname}/`))
-    throw new Error("The file must be uploaded through the approved CDN.");
-  if (!name || !mime || !Number.isFinite(size) || size < 1 || size > 100 * 1024 * 1024)
-    throw new Error("The file information is invalid.");
-  return uploadedUrl.toString();
-}
-
 /** A proposal document (quote/agreement) attached to a lead, with an admin-only approval gate before it can be
  * sent to the client — distinct from a plain note attachment because of that approval + send workflow. */
 export async function createLeadProposal(formData: FormData): Promise<{ ok: boolean; message: string }> {
@@ -5349,6 +5338,22 @@ export async function scheduleLeadZoomMeeting(
       ok: false,
       message: "Enter valid email addresses (up to 20), separated by commas.",
     };
+  const attachmentRaw = String(formData.get("attachment") ?? "").trim();
+  let attachment: { url: string; name: string; mime: string; size: number } | null = null;
+  if (attachmentRaw) {
+    let parsed: { url?: unknown; name?: unknown; mime?: unknown; size?: unknown };
+    try {
+      parsed = JSON.parse(attachmentRaw);
+    } catch {
+      return { ok: false, message: "Invalid attachment." };
+    }
+    try {
+      const url = validateCdnAttachment(String(parsed.url ?? ""), String(parsed.name ?? ""), String(parsed.mime ?? ""), Number(parsed.size ?? 0));
+      attachment = { url, name: String(parsed.name ?? "attachment").slice(0, 180), mime: String(parsed.mime ?? "").slice(0, 120), size: Math.floor(Number(parsed.size ?? 0)) };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "Invalid attachment." };
+    }
+  }
 
   const { supabase, lead, userId } = await getEditableLead(
     leadId,
@@ -5372,6 +5377,13 @@ export async function scheduleLeadZoomMeeting(
       message:
         "Zoom host is not configured. Add ZOOM_HOST_EMAIL to .env.local.",
     };
+  const salesPersonIds = [...new Set([userId, lead.assigned_to].filter((id): id is string => Boolean(id)))];
+  const salesPersonAuthResults = await Promise.all(
+    salesPersonIds.map((id) => supabase.auth.admin.getUserById(id)),
+  );
+  const salesPersonEmails = salesPersonAuthResults
+    .map((result) => result.data.user?.email)
+    .filter((email): email is string => Boolean(email));
 
   try {
     const meeting = await createZoomMeeting({
@@ -5393,13 +5405,14 @@ export async function scheduleLeadZoomMeeting(
         duration_minutes: duration,
         join_url: meeting.join_url,
         start_url: meeting.start_url ?? null,
+        password: meeting.password ?? null,
       });
     if (saveError) throw new Error(saveError.message);
     const name =
       [leadDetails.first_name, leadDetails.last_name]
         .filter(Boolean)
         .join(" ") || "there";
-    const allInviteEmails = [...new Set([leadDetails.email, ...extraEmails])];
+    const allInviteEmails = [...new Set([leadDetails.email, ...salesPersonEmails, ...extraEmails])];
     let inviteMessage = "Invitation email sent.";
     try {
       await sendLeadMeetingInvitation({
@@ -5412,6 +5425,9 @@ export async function scheduleLeadZoomMeeting(
         }),
         duration,
         joinUrl: meeting.join_url,
+        meetingId: String(meeting.id),
+        password: meeting.password ?? null,
+        attachments: attachment ? [{ filename: attachment.name, path: attachment.url }] : undefined,
       });
     } catch {
       inviteMessage =
@@ -5423,7 +5439,7 @@ export async function scheduleLeadZoomMeeting(
         lead_id: lead.lead_id,
         lead_product_assignment_id: assignmentId,
         activity_type: "zoom_meeting_scheduled",
-        note: `Zoom meeting scheduled: ${topic}. ${inviteMessage} Recipients: ${allInviteEmails.join(", ")}.`,
+        note: `Zoom meeting scheduled: ${topic}. ${inviteMessage} Recipients: ${allInviteEmails.join(", ")}.${attachment ? ` Attachment: ${attachment.name}.` : ""}`,
         metadata: {
           zoom_meeting_id: String(meeting.id),
           join_url: meeting.join_url,
@@ -5433,6 +5449,16 @@ export async function scheduleLeadZoomMeeting(
         created_by: userId,
       });
     if (activityError) throw new Error(activityError.message);
+    if (attachment) {
+      await supabase.from("lead_activities").insert({
+        lead_id: lead.lead_id,
+        lead_product_assignment_id: assignmentId,
+        activity_type: "note",
+        note: `Attachment sent with Zoom meeting invitation: ${topic}.`,
+        metadata: { attachments: [{ url: attachment.url, name: attachment.name }] },
+        created_by: userId,
+      });
+    }
     await applyMeetingScheduledResolution(supabase, {
       leadId: lead.lead_id,
       assignmentId,
@@ -5492,6 +5518,22 @@ export async function scheduleLeadGoogleMeet(
       ok: false,
       message: "Enter valid email addresses (up to 20), separated by commas.",
     };
+  const attachmentRaw = String(formData.get("attachment") ?? "").trim();
+  let attachment: { url: string; name: string; mime: string; size: number } | null = null;
+  if (attachmentRaw) {
+    let parsed: { url?: unknown; name?: unknown; mime?: unknown; size?: unknown };
+    try {
+      parsed = JSON.parse(attachmentRaw);
+    } catch {
+      return { ok: false, message: "Invalid attachment." };
+    }
+    try {
+      const url = validateCdnAttachment(String(parsed.url ?? ""), String(parsed.name ?? ""), String(parsed.mime ?? ""), Number(parsed.size ?? 0));
+      attachment = { url, name: String(parsed.name ?? "attachment").slice(0, 180), mime: String(parsed.mime ?? "").slice(0, 120), size: Math.floor(Number(parsed.size ?? 0)) };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "Invalid attachment." };
+    }
+  }
   const { supabase, lead, userId } = await getEditableLead(
     leadId,
     assignmentId,
@@ -5542,7 +5584,7 @@ export async function scheduleLeadGoogleMeet(
       [leadDetails.first_name, leadDetails.last_name]
         .filter(Boolean)
         .join(" ") || "there";
-    const clientInviteEmails = [...new Set([leadDetails.email, ...extraEmails])];
+    const clientInviteEmails = [...new Set([leadDetails.email, ...salesPersonEmails, ...extraEmails])];
     let inviteMessage = "Calendar invitation sent.";
     try {
       await sendLeadGoogleMeetInvitation({
@@ -5555,6 +5597,7 @@ export async function scheduleLeadGoogleMeet(
         }),
         duration,
         meetUrl: meeting.meetUrl,
+        attachments: attachment ? [{ filename: attachment.name, path: attachment.url }] : undefined,
       });
     } catch {
       inviteMessage =
@@ -5566,7 +5609,7 @@ export async function scheduleLeadGoogleMeet(
         lead_id: lead.lead_id,
         lead_product_assignment_id: assignmentId,
         activity_type: "google_meet_scheduled",
-        note: `Google Meet scheduled: ${topic}. ${inviteMessage} Recipients: ${allAttendeeEmails.join(", ")}.`,
+        note: `Google Meet scheduled: ${topic}. ${inviteMessage} Recipients: ${clientInviteEmails.join(", ")}.${attachment ? ` Attachment: ${attachment.name}.` : ""}`,
         metadata: {
           google_event_id: meeting.eventId,
           meet_url: meeting.meetUrl,
@@ -5576,6 +5619,16 @@ export async function scheduleLeadGoogleMeet(
         created_by: userId,
       });
     if (activityError) throw new Error(activityError.message);
+    if (attachment) {
+      await supabase.from("lead_activities").insert({
+        lead_id: lead.lead_id,
+        lead_product_assignment_id: assignmentId,
+        activity_type: "note",
+        note: `Attachment sent with Google Meet invitation: ${topic}.`,
+        metadata: { attachments: [{ url: attachment.url, name: attachment.name }] },
+        created_by: userId,
+      });
+    }
     await applyMeetingScheduledResolution(supabase, {
       leadId: lead.lead_id,
       assignmentId,
