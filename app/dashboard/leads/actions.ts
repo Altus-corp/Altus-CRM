@@ -5416,6 +5416,7 @@ export async function scheduleLeadZoomMeeting(
     let inviteMessage = "Invitation email sent.";
     try {
       await sendLeadMeetingInvitation({
+        userId,
         email: allInviteEmails,
         name,
         topic,
@@ -5429,9 +5430,8 @@ export async function scheduleLeadZoomMeeting(
         password: meeting.password ?? null,
         attachments: attachment ? [{ filename: attachment.name, path: attachment.url }] : undefined,
       });
-    } catch {
-      inviteMessage =
-        "Meeting created, but the invitation email could not be sent. Check SMTP configuration.";
+    } catch (error) {
+      inviteMessage = `Meeting created, but ${error instanceof Error ? error.message : "the invitation email could not be sent."}`;
     }
     const { error: activityError } = await supabase
       .from("lead_activities")
@@ -5588,6 +5588,7 @@ export async function scheduleLeadGoogleMeet(
     let inviteMessage = "Calendar invitation sent.";
     try {
       await sendLeadGoogleMeetInvitation({
+        userId,
         email: clientInviteEmails,
         name: clientName,
         topic,
@@ -5599,9 +5600,8 @@ export async function scheduleLeadGoogleMeet(
         meetUrl: meeting.meetUrl,
         attachments: attachment ? [{ filename: attachment.name, path: attachment.url }] : undefined,
       });
-    } catch {
-      inviteMessage =
-        "Meeting created, but the professional invitation email could not be sent. Check SMTP configuration.";
+    } catch (error) {
+      inviteMessage = `Meeting created, but ${error instanceof Error ? error.message : "the invitation email could not be sent."}`;
     }
     const { error: activityError } = await supabase
       .from("lead_activities")

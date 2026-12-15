@@ -1,5 +1,6 @@
 import "server-only";
 import nodemailer from "nodemailer";
+import { sendEmailWithUserSmtp } from "@/app/lib/smtp-settings";
 
 type AccountCredentials = {
   email: string;
@@ -107,6 +108,7 @@ Enter this code on the Altus CRM password reset page. It expires automatically. 
 }
 
 export async function sendLeadMeetingInvitation({
+  userId,
   email,
   name,
   topic,
@@ -118,6 +120,7 @@ export async function sendLeadMeetingInvitation({
   password,
   attachments,
 }: {
+  userId: string;
   email: string | string[];
   name: string;
   topic: string;
@@ -129,8 +132,6 @@ export async function sendLeadMeetingInvitation({
   password?: string | null;
   attachments?: { filename: string; path: string }[];
 }) {
-  const smtp = getSmtpConfig();
-  const transporter = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.port === 465, auth: { user: smtp.user, pass: smtp.pass } });
   const html = altusEmailLayout({
     preheader: `You're invited to a Zoom meeting with Altus Corp: ${topic}`,
     bodyHtml: `
@@ -152,8 +153,7 @@ export async function sendLeadMeetingInvitation({
       <p style="margin:16px 0 0;">Warm regards,<br /><strong>Team Altus Corp</strong></p>
     `,
   });
-  await transporter.sendMail({
-    from: smtp.from,
+  await sendEmailWithUserSmtp(userId, {
     to: email,
     subject: `Meeting Confirmation: ${topic} — Altus Corp`,
     text: `Dear ${name},\n\nThank you for your time. We're pleased to confirm the following meeting with the Altus Corp team.\n\nMeeting: ${topic}\nDate & Time: ${startTime} IST\nDuration: ${duration} minutes\n${meetingId ? `Meeting ID: ${meetingId}\n` : ""}${password ? `Passcode: ${password}\n` : ""}${agenda ? `Agenda: ${agenda}\n` : ""}\nJoin Zoom Meeting: ${joinUrl}\n\nWe look forward to speaking with you.\n\nWarm regards,\nTeam Altus Corp\n`,
@@ -209,6 +209,7 @@ function altusEmailLayout({ preheader, bodyHtml }: { preheader: string; bodyHtml
 }
 
 export async function sendLeadGoogleMeetInvitation({
+  userId,
   email,
   name,
   topic,
@@ -218,6 +219,7 @@ export async function sendLeadGoogleMeetInvitation({
   meetUrl,
   attachments,
 }: {
+  userId: string;
   email: string | string[];
   name: string;
   topic: string;
@@ -227,8 +229,6 @@ export async function sendLeadGoogleMeetInvitation({
   meetUrl: string;
   attachments?: { filename: string; path: string }[];
 }) {
-  const smtp = getSmtpConfig();
-  const transporter = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.port === 465, auth: { user: smtp.user, pass: smtp.pass } });
   const html = altusEmailLayout({
     preheader: `You're invited to a Google Meet with Altus Corp: ${topic}`,
     bodyHtml: `
@@ -248,8 +248,7 @@ export async function sendLeadGoogleMeetInvitation({
       <p style="margin:16px 0 0;">Warm regards,<br /><strong>Team Altus Corp</strong></p>
     `,
   });
-  await transporter.sendMail({
-    from: smtp.from,
+  await sendEmailWithUserSmtp(userId, {
     to: email,
     subject: `Meeting Confirmation: ${topic} — Altus Corp`,
     text: `Dear ${name},\n\nThank you for your time. We're pleased to confirm the following meeting with the Altus Corp team.\n\nMeeting: ${topic}\nDate & Time: ${startTime} IST\nDuration: ${duration} minutes\n${description ? `Agenda: ${description}\n` : ""}\nJoin Google Meet: ${meetUrl}\n\nWe look forward to speaking with you.\n\nWarm regards,\nTeam Altus Corp\n`,
