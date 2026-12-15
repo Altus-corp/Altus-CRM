@@ -44,6 +44,27 @@ export async function createZoomMeeting(input: { hostEmail: string; topic: strin
   return body;
 }
 
+export async function updateZoomMeeting(input: { meetingId: string; topic: string; agenda: string; startTime: string; duration: number }) {
+  const token = await getZoomAccessToken();
+  const response = await fetch(`https://api.zoom.us/v2/meetings/${encodeURIComponent(input.meetingId)}`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      topic: input.topic,
+      agenda: input.agenda,
+      start_time: input.startTime,
+      duration: input.duration,
+      timezone: "Asia/Kolkata",
+    }),
+    cache: "no-store",
+  });
+  // Zoom returns 204 No Content on success, so there is no body to parse here.
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({})) as { message?: string };
+    throw new Error(body.message || "Zoom could not reschedule the meeting.");
+  }
+}
+
 export async function downloadZoomTranscript(meetingId: string) {
   const token = await getZoomAccessToken();
   const response = await fetch(`https://api.zoom.us/v2/meetings/${encodeURIComponent(meetingId)}/transcript`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });

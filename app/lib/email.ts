@@ -119,6 +119,7 @@ export async function sendLeadMeetingInvitation({
   meetingId,
   password,
   attachments,
+  rescheduled,
 }: {
   userId: string;
   email: string | string[];
@@ -131,12 +132,16 @@ export async function sendLeadMeetingInvitation({
   meetingId?: string | null;
   password?: string | null;
   attachments?: { filename: string; path: string }[];
+  rescheduled?: boolean;
 }) {
+  const intro = rescheduled
+    ? "Please note that the time for the following meeting has been updated. Here are the latest details."
+    : "Thank you for your time. We're pleased to confirm the following meeting with the Altus Corp team.";
   const html = altusEmailLayout({
-    preheader: `You're invited to a Zoom meeting with Altus Corp: ${topic}`,
+    preheader: `${rescheduled ? "Updated: your" : "You're invited to a"} Zoom meeting with Altus Corp: ${topic}`,
     bodyHtml: `
       <p style="margin:0 0 16px;">Dear ${name},</p>
-      <p style="margin:0 0 16px;">Thank you for your time. We're pleased to confirm the following meeting with the Altus Corp team.</p>
+      <p style="margin:0 0 16px;">${intro}</p>
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fafafa;border:1px solid #eee;border-radius:8px;margin:0 0 20px;">
         <tr><td style="padding:14px 18px;font-size:14px;color:#555;width:110px;">Meeting</td><td style="padding:14px 18px;font-size:14px;color:#1f2430;font-weight:600;">${topic}</td></tr>
         <tr><td style="padding:0 18px 14px;font-size:14px;color:#555;">Date &amp; Time</td><td style="padding:0 18px 14px;font-size:14px;color:#1f2430;">${startTime} IST</td></tr>
@@ -155,8 +160,8 @@ export async function sendLeadMeetingInvitation({
   });
   await sendEmailWithUserSmtp(userId, {
     to: email,
-    subject: `Meeting Confirmation: ${topic} — Altus Corp`,
-    text: `Dear ${name},\n\nThank you for your time. We're pleased to confirm the following meeting with the Altus Corp team.\n\nMeeting: ${topic}\nDate & Time: ${startTime} IST\nDuration: ${duration} minutes\n${meetingId ? `Meeting ID: ${meetingId}\n` : ""}${password ? `Passcode: ${password}\n` : ""}${agenda ? `Agenda: ${agenda}\n` : ""}\nJoin Zoom Meeting: ${joinUrl}\n\nWe look forward to speaking with you.\n\nWarm regards,\nTeam Altus Corp\n`,
+    subject: `${rescheduled ? "Meeting Rescheduled" : "Meeting Confirmation"}: ${topic} — Altus Corp`,
+    text: `Dear ${name},\n\n${intro}\n\nMeeting: ${topic}\nDate & Time: ${startTime} IST\nDuration: ${duration} minutes\n${meetingId ? `Meeting ID: ${meetingId}\n` : ""}${password ? `Passcode: ${password}\n` : ""}${agenda ? `Agenda: ${agenda}\n` : ""}\nJoin Zoom Meeting: ${joinUrl}\n\nWe look forward to speaking with you.\n\nWarm regards,\nTeam Altus Corp\n`,
     html,
     attachments,
   });
@@ -218,6 +223,7 @@ export async function sendLeadGoogleMeetInvitation({
   duration,
   meetUrl,
   attachments,
+  rescheduled,
 }: {
   userId: string;
   email: string | string[];
@@ -228,12 +234,16 @@ export async function sendLeadGoogleMeetInvitation({
   duration: number;
   meetUrl: string;
   attachments?: { filename: string; path: string }[];
+  rescheduled?: boolean;
 }) {
+  const intro = rescheduled
+    ? "Please note that the time for the following meeting has been updated. Here are the latest details."
+    : "Thank you for your time. We're pleased to confirm the following meeting with the Altus Corp team.";
   const html = altusEmailLayout({
-    preheader: `You're invited to a Google Meet with Altus Corp: ${topic}`,
+    preheader: `${rescheduled ? "Updated: your" : "You're invited to a"} Google Meet with Altus Corp: ${topic}`,
     bodyHtml: `
       <p style="margin:0 0 16px;">Dear ${name},</p>
-      <p style="margin:0 0 16px;">Thank you for your time. We're pleased to confirm the following meeting with the Altus Corp team.</p>
+      <p style="margin:0 0 16px;">${intro}</p>
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fafafa;border:1px solid #eee;border-radius:8px;margin:0 0 20px;">
         <tr><td style="padding:14px 18px;font-size:14px;color:#555;width:110px;">Meeting</td><td style="padding:14px 18px;font-size:14px;color:#1f2430;font-weight:600;">${topic}</td></tr>
         <tr><td style="padding:0 18px 14px;font-size:14px;color:#555;">Date &amp; Time</td><td style="padding:0 18px 14px;font-size:14px;color:#1f2430;">${startTime} IST</td></tr>
@@ -250,8 +260,8 @@ export async function sendLeadGoogleMeetInvitation({
   });
   await sendEmailWithUserSmtp(userId, {
     to: email,
-    subject: `Meeting Confirmation: ${topic} — Altus Corp`,
-    text: `Dear ${name},\n\nThank you for your time. We're pleased to confirm the following meeting with the Altus Corp team.\n\nMeeting: ${topic}\nDate & Time: ${startTime} IST\nDuration: ${duration} minutes\n${description ? `Agenda: ${description}\n` : ""}\nJoin Google Meet: ${meetUrl}\n\nWe look forward to speaking with you.\n\nWarm regards,\nTeam Altus Corp\n`,
+    subject: `${rescheduled ? "Meeting Rescheduled" : "Meeting Confirmation"}: ${topic} — Altus Corp`,
+    text: `Dear ${name},\n\n${intro}\n\nMeeting: ${topic}\nDate & Time: ${startTime} IST\nDuration: ${duration} minutes\n${description ? `Agenda: ${description}\n` : ""}\nJoin Google Meet: ${meetUrl}\n\nWe look forward to speaking with you.\n\nWarm regards,\nTeam Altus Corp\n`,
     html,
     attachments,
   });

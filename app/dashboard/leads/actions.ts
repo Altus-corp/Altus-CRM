@@ -9,9 +9,9 @@ import { createAdminClient } from "@/app/lib/supabase/admin";
 import { sendLeadMeetingInvitation, sendLeadGoogleMeetInvitation, sendPhysicalMeetingInviteEmail } from "@/app/lib/email";
 import { sendEmailWithUserSmtp } from "@/app/lib/smtp-settings";
 import type { MessageTemplate } from "@/app/lib/message-templates";
-import { createZoomMeeting } from "@/app/lib/zoom";
+import { createZoomMeeting, updateZoomMeeting } from "@/app/lib/zoom";
 import { validateCdnAttachment } from "@/app/lib/cdn-attachment";
-import { createGoogleMeetEvent } from "@/app/lib/google-calendar";
+import { createGoogleMeetEvent, updateGoogleMeetEvent } from "@/app/lib/google-calendar";
 import { altusContactsRequest } from "@/app/lib/altus-contacts";
 import {
   callHasPhone,
@@ -5653,6 +5653,234 @@ export async function scheduleLeadGoogleMeet(
           ? error.message
           : "Unable to schedule Google Meet.",
     };
+  }
+}
+
+export async function rescheduleLeadZoomMeeting(
+  formData: FormData,
+): Promise<{ ok: boolean; message: string }> {
+  const meetingRowId = String(formData.get("meetingId") ?? "");
+  const leadId = String(formData.get("leadId") ?? "");
+  const assignmentId = String(formData.get("assignmentId") ?? "");
+  const topic = String(formData.get("topic") ?? "").trim();
+  const agenda = String(formData.get("agenda") ?? "").trim();
+  const startTime = String(formData.get("startTime") ?? "");
+  const duration = Number(formData.get("duration") ?? 0);
+  const startDate = parseIstDateTimeLocal(startTime);
+  const extraEmails = [...new Set(
+    String(formData.get("extraEmails") ?? "")
+      .split(/[,\s]+/)
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean),
+  )];
+  if (
+    !meetingRowId ||
+    !leadId ||
+    !topic ||
+    topic.length > 200 ||
+    agenda.length > 2000 ||
+    !startTime ||
+    Number.isNaN(startDate.getTime()) ||
+    !Number.isInteger(duration) ||
+    duration < 5 ||
+    duration > 480
+  )
+    return {
+      ok: false,
+      message:
+        "Enter a title, valid meeting time, and duration between 5 and 480 minutes.",
+    };
+  if (extraEmails.length > 20 || extraEmails.some((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))
+    return {
+      ok: false,
+      message: "Enter valid email addresses (up to 20), separated by commas.",
+    };
+
+  const { supabase, lead, userId } = await getEditableLead(leadId, assignmentId);
+  const [{ data: leadDetails, error: leadError }, { data: existingMeeting, error: meetingError }] = await Promise.all([
+    supabase.from("leads").select("first_name, last_name, email").eq("id", leadId).single(),
+    supabase.from("lead_zoom_meetings").select("zoom_meeting_id, join_url, password").eq("id", meetingRowId).eq("lead_id", leadId).single(),
+  ]);
+  if (leadError || !leadDetails?.email)
+    return { ok: false, message: "This lead needs an email address before sending a Zoom invitation." };
+  if (meetingError || !existingMeeting)
+    return { ok: false, message: "This meeting is no longer available." };
+  const salesPersonIds = [...new Set([userId, lead.assigned_to].filter((id): id is string => Boolean(id)))];
+  const salesPersonAuthResults = await Promise.all(salesPersonIds.map((id) => supabase.auth.admin.getUserById(id)));
+  const salesPersonEmails = salesPersonAuthResults.map((result) => result.data.user?.email).filter((email): email is string => Boolean(email));
+
+  try {
+    await updateZoomMeeting({
+      meetingId: existingMeeting.zoom_meeting_id,
+      topic,
+      agenda,
+      startTime: startDate.toISOString(),
+      duration,
+    });
+    const { error: saveError } = await supabase
+      .from("lead_zoom_meetings")
+      .update({ topic, agenda: agenda || null, start_time: startDate.toISOString(), duration_minutes: duration })
+      .eq("id", meetingRowId);
+    if (saveError) throw new Error(saveError.message);
+    const name = [leadDetails.first_name, leadDetails.last_name].filter(Boolean).join(" ") || "there";
+    const allInviteEmails = [...new Set([leadDetails.email, ...salesPersonEmails, ...extraEmails])];
+    let inviteMessage = "Reschedule email sent.";
+    try {
+      await sendLeadMeetingInvitation({
+        userId,
+        email: allInviteEmails,
+        name,
+        topic,
+        agenda,
+        startTime: startDate.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }),
+        duration,
+        joinUrl: existingMeeting.join_url,
+        meetingId: existingMeeting.zoom_meeting_id,
+        password: existingMeeting.password ?? null,
+        rescheduled: true,
+      });
+    } catch (error) {
+      inviteMessage = `Meeting rescheduled, but ${error instanceof Error ? error.message : "the notification email could not be sent."}`;
+    }
+    await supabase.from("lead_activities").insert({
+      lead_id: lead.lead_id,
+      lead_product_assignment_id: assignmentId,
+      activity_type: "zoom_meeting_scheduled",
+      note: `Zoom meeting rescheduled: ${topic}. ${inviteMessage} Recipients: ${allInviteEmails.join(", ")}.`,
+      metadata: {
+        zoom_meeting_id: existingMeeting.zoom_meeting_id,
+        join_url: existingMeeting.join_url,
+        start_time: startDate.toISOString(),
+        duration_minutes: duration,
+      },
+      created_by: userId,
+    });
+    await applyMeetingScheduledResolution(supabase, {
+      leadId: lead.lead_id,
+      assignmentId,
+      productId: lead.product_id,
+      userId,
+      meetingAt: startDate,
+      via: "Zoom meeting",
+    });
+    revalidatePath("/dashboard/leads");
+    return { ok: true, message: inviteMessage };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "Unable to reschedule the Zoom meeting." };
+  }
+}
+
+export async function rescheduleLeadGoogleMeet(
+  formData: FormData,
+): Promise<{ ok: boolean; message: string }> {
+  const meetingRowId = String(formData.get("meetingId") ?? "");
+  const leadId = String(formData.get("leadId") ?? "");
+  const assignmentId = String(formData.get("assignmentId") ?? "");
+  const topic = String(formData.get("topic") ?? "").trim();
+  const description = String(formData.get("description") ?? "").trim();
+  const startTime = String(formData.get("startTime") ?? "");
+  const duration = Number(formData.get("duration") ?? 0);
+  const startDate = parseIstDateTimeLocal(startTime);
+  const extraEmails = [...new Set(
+    String(formData.get("extraEmails") ?? "")
+      .split(/[,\s]+/)
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean),
+  )];
+  if (
+    !meetingRowId ||
+    !leadId ||
+    !assignmentId ||
+    !topic ||
+    topic.length > 200 ||
+    description.length > 2000 ||
+    !startTime ||
+    Number.isNaN(startDate.getTime()) ||
+    !Number.isInteger(duration) ||
+    duration < 5 ||
+    duration > 480
+  )
+    return {
+      ok: false,
+      message:
+        "Enter a title, valid meeting time, and duration between 5 and 480 minutes.",
+    };
+  if (extraEmails.length > 20 || extraEmails.some((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))
+    return {
+      ok: false,
+      message: "Enter valid email addresses (up to 20), separated by commas.",
+    };
+
+  const { supabase, lead, userId } = await getEditableLead(leadId, assignmentId);
+  const [{ data: leadDetails, error: leadError }, { data: existingMeeting, error: meetingError }] = await Promise.all([
+    supabase.from("leads").select("first_name, last_name, email").eq("id", leadId).single(),
+    supabase.from("lead_google_meetings").select("google_event_id, meet_url").eq("id", meetingRowId).eq("lead_id", leadId).single(),
+  ]);
+  if (leadError || !leadDetails?.email)
+    return { ok: false, message: "This lead needs an email address before sending a Google Calendar invitation." };
+  if (meetingError || !existingMeeting)
+    return { ok: false, message: "This meeting is no longer available." };
+  const salesPersonIds = [...new Set([userId, lead.assigned_to].filter((id): id is string => Boolean(id)))];
+  const salesPersonAuthResults = await Promise.all(salesPersonIds.map((id) => supabase.auth.admin.getUserById(id)));
+  const salesPersonEmails = salesPersonAuthResults.map((result) => result.data.user?.email).filter((email): email is string => Boolean(email));
+
+  try {
+    await updateGoogleMeetEvent({
+      eventId: existingMeeting.google_event_id,
+      topic,
+      description,
+      startTime: startDate.toISOString(),
+      duration,
+      meetUrl: existingMeeting.meet_url,
+    });
+    const { error: saveError } = await supabase
+      .from("lead_google_meetings")
+      .update({ topic, description: description || null, start_time: startDate.toISOString(), duration_minutes: duration })
+      .eq("id", meetingRowId);
+    if (saveError) throw new Error(saveError.message);
+    const clientName = [leadDetails.first_name, leadDetails.last_name].filter(Boolean).join(" ") || "there";
+    const clientInviteEmails = [...new Set([leadDetails.email, ...salesPersonEmails, ...extraEmails])];
+    let inviteMessage = "Reschedule email sent.";
+    try {
+      await sendLeadGoogleMeetInvitation({
+        userId,
+        email: clientInviteEmails,
+        name: clientName,
+        topic,
+        description,
+        startTime: startDate.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }),
+        duration,
+        meetUrl: existingMeeting.meet_url,
+        rescheduled: true,
+      });
+    } catch (error) {
+      inviteMessage = `Meeting rescheduled, but ${error instanceof Error ? error.message : "the notification email could not be sent."}`;
+    }
+    await supabase.from("lead_activities").insert({
+      lead_id: lead.lead_id,
+      lead_product_assignment_id: assignmentId,
+      activity_type: "google_meet_scheduled",
+      note: `Google Meet rescheduled: ${topic}. ${inviteMessage} Recipients: ${clientInviteEmails.join(", ")}.`,
+      metadata: {
+        google_event_id: existingMeeting.google_event_id,
+        meet_url: existingMeeting.meet_url,
+        start_time: startDate.toISOString(),
+        duration_minutes: duration,
+      },
+      created_by: userId,
+    });
+    await applyMeetingScheduledResolution(supabase, {
+      leadId: lead.lead_id,
+      assignmentId,
+      productId: lead.product_id,
+      userId,
+      meetingAt: startDate,
+      via: "Google Meet",
+    });
+    revalidatePath("/dashboard/leads");
+    return { ok: true, message: inviteMessage };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "Unable to reschedule the Google Meet." };
   }
 }
 

@@ -83,7 +83,7 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
   const [syncingCalls, setSyncingCalls] = useState(false);
   const [showAllActs, setShowAllActs] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false); // new lead screen's Overview: collapses every section but the first behind one "More"
-  const [meetingsFor, setMeetingsFor] = useState<{ key: string; data: MeetingDetail[] } | null>(null); const meetingDetails = meetingsFor?.key === actKey ? meetingsFor.data : null; const [meetingsNonce, setMeetingsNonce] = useState(0); const [transcriptFor, setTranscriptFor] = useState<MeetingDetail | null>(null); const [detailsFor, setDetailsFor] = useState<MeetingDetail | null>(null);
+  const [meetingsFor, setMeetingsFor] = useState<{ key: string; data: MeetingDetail[] } | null>(null); const meetingDetails = meetingsFor?.key === actKey ? meetingsFor.data : null; const [meetingsNonce, setMeetingsNonce] = useState(0); const [transcriptFor, setTranscriptFor] = useState<MeetingDetail | null>(null); const [detailsFor, setDetailsFor] = useState<MeetingDetail | null>(null); const [rescheduleFor, setRescheduleFor] = useState<MeetingDetail | null>(null);
   const [attFile, setAttFile] = useState<File | null>(null); const [attNote, setAttNote] = useState(""); const [attBusy, setAttBusy] = useState(false);
   const [propsFor, setPropsFor] = useState<{ key: string; data: ProposalRow[] } | null>(null); const proposals = propsFor?.key === actKey ? propsFor.data : null; const [propsNonce, setPropsNonce] = useState(0);
   const [propFile, setPropFile] = useState<File | null>(null); const [propDetails, setPropDetails] = useState(""); const [propBusy, setPropBusy] = useState(false);
@@ -546,6 +546,7 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
           {m.recordingUrl ? <a className="btn" href={m.recordingUrl} target="_blank" rel="noopener noreferrer"><Icon n="play" s="s" /> Watch recording</a> : !upcoming && <span style={{ color: "var(--muted)", fontSize: 12.5, alignSelf: "center" }}>Recording not available yet</span>}
           {m.transcriptText ? <button type="button" className="btn" onClick={() => setTranscriptFor(m)}><Icon n="note" s="s" /> View transcript</button> : m.transcriptUrl ? <a className="btn" href={m.transcriptUrl} target="_blank" rel="noopener noreferrer"><Icon n="note" s="s" /> View transcript</a> : !upcoming && <span style={{ color: "var(--muted)", fontSize: 12.5, alignSelf: "center" }}>Transcript not available yet</span>}
           <button type="button" className="btn" onClick={() => setDetailsFor(m)}><Icon n="info" s="s" /> Show details</button>
+          {upcoming && ctx.canEdit && <button type="button" className="btn" onClick={() => setRescheduleFor(m)}><Icon n="cal" s="s" /> Reschedule</button>}
         </div>
       </div>; })}{meetingDetails !== null && !meetingDetails.length && <div className="empty">No meetings. Schedule a Zoom or Google Meet from the header above.</div>}</div>}
       {tab === "contacts" && <ContactsTab leadId={l.leadId} assignmentId={l.id} ws={ws} readOnly={!ctx.canEdit} />}
@@ -668,6 +669,12 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
     </div></Win>}
     {gmeetOpen &&<GoogleMeetModal leadId={l.leadId} assignmentId={l.id} leadName={l.name} onClose={() => setGmeetOpen(false)} onScheduled={() => { ctx.refresh(); setMeetingsNonce((n) => n + 1); }} />}
     {zoomOpen && <ZoomMeetingModal leadId={l.leadId} assignmentId={l.id} leadName={l.name} onClose={() => setZoomOpen(false)} onScheduled={() => { ctx.refresh(); setMeetingsNonce((n) => n + 1); }} />}
+    {rescheduleFor && rescheduleFor.kind === "Google Meet" && <GoogleMeetModal leadId={l.leadId} assignmentId={l.id} leadName={l.name}
+      existingMeeting={{ id: rescheduleFor.id, topic: rescheduleFor.topic, description: rescheduleFor.notes, startTime: rescheduleFor.startTime, durationMinutes: rescheduleFor.durationMinutes }}
+      onClose={() => setRescheduleFor(null)} onScheduled={() => { ctx.refresh(); setMeetingsNonce((n) => n + 1); }} />}
+    {rescheduleFor && rescheduleFor.kind === "Zoom" && <ZoomMeetingModal leadId={l.leadId} assignmentId={l.id} leadName={l.name}
+      existingMeeting={{ id: rescheduleFor.id, topic: rescheduleFor.topic, agenda: rescheduleFor.notes, startTime: rescheduleFor.startTime, durationMinutes: rescheduleFor.durationMinutes }}
+      onClose={() => setRescheduleFor(null)} onScheduled={() => { ctx.refresh(); setMeetingsNonce((n) => n + 1); }} />}
     </>}
   </Win>;
 }

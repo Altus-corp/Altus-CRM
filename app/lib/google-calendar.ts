@@ -72,6 +72,24 @@ export async function createGoogleMeetEvent(input: { topic: string; description:
   return { eventId: result.id, meetUrl, calendarUrl: result.htmlLink ?? null, autoRecordingAccepted };
 }
 
+export async function updateGoogleMeetEvent(input: { eventId: string; topic: string; description: string; startTime: string; duration: number; meetUrl: string }) {
+  const accessToken = await getGoogleCalendarAccessToken();
+  const endTime = new Date(new Date(input.startTime).getTime() + input.duration * 60_000).toISOString();
+  const response = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(input.eventId)}?sendUpdates=all`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      summary: input.topic,
+      description: `${input.description}\n\nJoin with Google Meet: ${input.meetUrl}`.trim(),
+      start: { dateTime: input.startTime, timeZone: "Asia/Kolkata" },
+      end: { dateTime: endTime, timeZone: "Asia/Kolkata" },
+    }),
+    cache: "no-store",
+  });
+  const result = await response.json() as GoogleEventResponse;
+  if (!response.ok || !result.id) throw new Error(result.error?.message || "Google Calendar could not reschedule the Meet.");
+}
+
 export async function getGoogleMeetArtifacts(eventId: string) {
   const accessToken = await getGoogleCalendarAccessToken();
   const response = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`, {

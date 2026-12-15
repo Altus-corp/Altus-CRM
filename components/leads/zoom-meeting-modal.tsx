@@ -3,14 +3,26 @@
 import { useState, useTransition, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { CalendarDays, Video, X } from "lucide-react";
-import { scheduleLeadZoomMeeting } from "@/app/dashboard/leads/actions";
+import { scheduleLeadZoomMeeting, rescheduleLeadZoomMeeting } from "@/app/dashboard/leads/actions";
 import { uploadLeadAttachment, type UploadedLeadFile } from "@/app/lib/lead-attachments-client";
 
-export function ZoomMeetingModal({ leadId, assignmentId, leadName, onClose, onScheduled }: { leadId: string; assignmentId: string; leadName: string; onClose: () => void; onScheduled: () => void }) {
-  const [topic, setTopic] = useState(`Meeting with ${leadName}`);
-  const [agenda, setAgenda] = useState("");
-  const [startTime, setStartTime] = useState("");
-  const [duration, setDuration] = useState("30");
+function toIstDateTimeLocal(iso: string) {
+  return new Date(new Date(iso).getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 16);
+}
+
+export function ZoomMeetingModal({ leadId, assignmentId, leadName, existingMeeting, onClose, onScheduled }: {
+  leadId: string;
+  assignmentId: string;
+  leadName: string;
+  existingMeeting?: { id: string; topic: string; agenda: string | null; startTime: string; durationMinutes: number };
+  onClose: () => void;
+  onScheduled: () => void;
+}) {
+  const isEditing = Boolean(existingMeeting);
+  const [topic, setTopic] = useState(existingMeeting?.topic ?? `Meeting with ${leadName}`);
+  const [agenda, setAgenda] = useState(existingMeeting?.agenda ?? "");
+  const [startTime, setStartTime] = useState(existingMeeting ? toIstDateTimeLocal(existingMeeting.startTime) : "");
+  const [duration, setDuration] = useState(String(existingMeeting?.durationMinutes ?? 30));
   const [extraEmails, setExtraEmails] = useState("");
   const [attachment, setAttachment] = useState<UploadedLeadFile | null>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -32,8 +44,8 @@ export function ZoomMeetingModal({ leadId, assignmentId, leadName, onClose, onSc
     event.preventDefault();
     startTransition(async () => {
       const formData = new FormData();
-      formData.set("leadId", leadId); formData.set("assignmentId", assignmentId); formData.set("topic", topic); formData.set("agenda", agenda); formData.set("startTime", startTime); formData.set("duration", duration); formData.set("extraEmails", extraEmails); if (attachment) formData.set("attachment", JSON.stringify(attachment));
-      const result = await scheduleLeadZoomMeeting(formData);
+      formData.set("leadId", leadId); formData.set("assignmentId", assignmentId); formData.set("topic", topic); formData.set("agenda", agenda); formData.set("startTime", startTime); formData.set("duration", duration); formData.set("extraEmails", extraEmails); if (attachment) formData.set("attachment", JSON.stringify(attachment)); if (existingMeeting) formData.set("meetingId", existingMeeting.id);
+      const result = existingMeeting ? await rescheduleLeadZoomMeeting(formData) : await scheduleLeadZoomMeeting(formData);
       setMessage(result.message);
       if (result.ok) { onScheduled(); window.setTimeout(onClose, 900); }
     });
@@ -45,8 +57,8 @@ export function ZoomMeetingModal({ leadId, assignmentId, leadName, onClose, onSc
         <div className="flex items-start justify-between gap-3 px-5 pt-5">
           <div>
             <p className="text-[10px] font-extrabold tracking-[0.13em] text-red-600">VIDEO MEETING</p>
-            <h2 id="zoom-meeting-title" className="mt-1 text-xl font-extrabold text-slate-900">Schedule Zoom meeting</h2>
-            <p className="mt-1 text-sm text-slate-500">The invite and Zoom link will be emailed to this lead.</p>
+            <h2 id="zoom-meeting-title" className="mt-1 text-xl font-extrabold text-slate-900">{isEditing ? "Reschedule Zoom meeting" : "Schedule Zoom meeting"}</h2>
+            <p className="mt-1 text-sm text-slate-500">{isEditing ? "The client and CRM team will be notified of the change." : "The invite and Zoom link will be emailed to this lead."}</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button>
         </div>
@@ -82,7 +94,7 @@ export function ZoomMeetingModal({ leadId, assignmentId, leadName, onClose, onSc
         </div>
         <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-4">
           <button type="button" onClick={onClose} disabled={isPending} className="h-9 rounded-lg border border-slate-200 px-4 text-sm font-bold text-slate-600">Cancel</button>
-          <button type="submit" disabled={isPending || isUploading} className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#d90000] px-4 text-sm font-extrabold text-white disabled:opacity-50"><Video className="h-4 w-4" />{isPending ? "Creating..." : "Create and send invite"}</button>
+          <button type="submit" disabled={isPending || isUploading} className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#d90000] px-4 text-sm font-extrabold text-white disabled:opacity-50"><Video className="h-4 w-4" />{isPending ? (isEditing ? "Saving..." : "Creating...") : isEditing ? "Save changes" : "Create and send invite"}</button>
         </div>
       </form>
     </div>,
