@@ -31,13 +31,13 @@ import {
   updateLeadStageInline,
 } from "@/app/dashboard/leads/actions";
 import type { ManagedUser } from "@/app/dashboard/users/users-table";
-import type { ApiActivityLog } from "@/components/marketplace/leads-management-api";
 import { saveTeam } from "@/app/dashboard/team/actions";
 import { createOwnAmbassador } from "@/app/dashboard/my-ambassador/actions";
 import { attendanceAvailability, attendanceForEmail, getWmsAttendance } from "@/app/lib/wms-attendance";
 import { withoutDuplicateSystemColumns } from "@/app/lib/lead-shared-config";
 import { loadWorkspace } from "@/app/lib/crm2/workspace";
 import { getSalesManagerTeamMemberIds } from "@/app/lib/sales-manager-team";
+import { loadMarketplaceAdminData } from "@/app/lib/marketplace-admin";
 
 type Target = { leadId: string; assignmentId: string };
 export type ActionResult = { ok: boolean; message: string; done?: number };
@@ -329,12 +329,7 @@ export async function v2ListUsers(): Promise<{ users: V2ManagedUser[]; transferU
 /* ---------- Admin Panel · CRM Marketplace (same read as app/dashboard/crm-market-place/page.tsx) ---------- */
 export async function v2ListMarketplace() {
   await requireAdmin();
-  const admin = createAdminClient();
-  const [{ data: apiKeys, error: apiKeysError }, { data: activityLogs, error: activityLogsError }] = await Promise.all([
-    admin.from("crm_marketplace_api_keys").select("id, name, key_prefix, key_last4, subscriptions, is_active, created_at, last_used_at").order("created_at", { ascending: false }),
-    admin.from("crm_marketplace_api_activity_logs").select("id, api_key_name, method, action, service, success, status_code, lead_id, created_at, lead:leads(lead_number, first_name, last_name)").order("created_at", { ascending: false }).limit(100),
-  ]);
-  return { apiKeys: apiKeys ?? [], databaseReady: !apiKeysError, apiActivityLogs: (activityLogs ?? []) as unknown as ApiActivityLog[], auditReady: !activityLogsError };
+  return loadMarketplaceAdminData();
 }
 
 /* ---------- Admin Panel · Teams (same read as app/dashboard/team/page.tsx; writes go through the existing saveTeam action) ---------- */

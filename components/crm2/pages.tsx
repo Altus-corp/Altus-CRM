@@ -450,7 +450,7 @@ function AdminMarketplacePage() {
   if (!data) return <div className="empty">Loading…</div>;
   return <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
     <div style={{ display: "flex", justifyContent: "flex-end" }}><button className="btn" onClick={() => setGen((g) => g + 1)} title="Reload — a created/paused/edited key doesn't appear here until you refresh"><Icon n="refresh" s="s" /> Refresh</button></div>
-    <LeadsManagementApi apiKeys={data.apiKeys} databaseReady={data.databaseReady} apiActivityLogs={data.apiActivityLogs} auditReady={data.auditReady} />
+    <LeadsManagementApi apiKeys={data.apiKeys} databaseReady={data.databaseReady} apiActivityLogs={data.apiActivityLogs} auditReady={data.auditReady} crmUsers={data.crmUsers} />
   </div>;
 }
 type BRow = { id: string; name: string; bucket: BucketKey; leads: number };

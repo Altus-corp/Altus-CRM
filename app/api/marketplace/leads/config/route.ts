@@ -84,9 +84,12 @@ export async function GET(request: NextRequest) {
   await supabase.from("crm_marketplace_api_keys").update({ last_used_at: new Date().toISOString() }).eq("id", key.id);
   await recordApiActivity(supabase, key, true, 200, { service_count: allowedServices.length, product_count: products?.length ?? 0, stage_count: stages?.length ?? 0 });
 
+  const capabilities = ["read_leads", "create_lead", "update_lead", "assign_lead", "manage_contacts", "manage_notes"];
+
   return json({
     ok: true,
     services: allowedServices,
+    capabilities,
     products: (products ?? []).map((product) => ({
       code: product.code,
       name: product.name,

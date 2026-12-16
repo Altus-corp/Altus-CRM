@@ -321,6 +321,9 @@ html, body { overflow-x: hidden; max-width: 100vw; }
 /* ---- "New lead screen" (v2) — a pure visual skin toggled per-browser; same data/tabs/actions as classic ---- */
 .crm2 .btn.on{background:#fce8eb;border-color:#eaaab5;color:#b00020}
 .crm2 .lead-layout.v2{background:#f5f6f8}
+.crm2 .lw-breadcrumb{padding:12px 18px;font-size:13px;font-weight:600;color:var(--faint);background:#fff;border-bottom:1px solid var(--line)}
+.crm2 .lw-breadcrumb span{margin:0 4px;color:var(--line)}
+.crm2 .lw-breadcrumb b{font-weight:800;color:var(--ink)}
 .crm2 .lead-layout.v2 .lead-profile{background:#fff;padding:0;display:flex;flex-direction:column;gap:0}
 .crm2 .lp-nav{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
 .crm2 .lp-nav-g{display:flex;align-items:center;gap:4px}
@@ -332,8 +335,9 @@ html, body { overflow-x: hidden; max-width: 100vw; }
 .crm2 .lp-pills{display:flex;justify-content:center;gap:6px;margin-top:10px;flex-wrap:wrap}
 /* Quick-action icons — each in its own brand colour, like the reference layout's action row. */
 .crm2 .lp-actions{display:flex;justify-content:center;gap:10px;margin-top:16px}
-.crm2 .lp-action{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;transition:transform .12s,filter .12s}
+.crm2 .lp-action{width:46px;height:auto;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:9px 0 7px;flex:none;transition:transform .12s,filter .12s}
 .crm2 .lp-action .ic{width:16px;height:16px}
+.crm2 .lp-action-label{font-size:9.5px;font-weight:700;color:var(--muted);line-height:1}
 .crm2 .lp-action:hover{transform:translateY(-1px);filter:brightness(.95)}
 .crm2 .lp-action[aria-disabled="true"]{opacity:.4;pointer-events:none}
 .crm2 .lp-action.call{background:#E6F0FF;color:#2563EB}
@@ -342,6 +346,8 @@ html, body { overflow-x: hidden; max-width: 100vw; }
 .crm2 .lp-action.gmeet{background:#E3F6E9;color:#129E5C}
 .crm2 .lp-action.zoom{background:#E4EFFF;color:#2D8CFF}
 .crm2 .lp-section-title{text-align:left;font-size:10.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:var(--faint);margin:18px 0 10px}
+.crm2 .lp-collapsible{display:flex;width:100%;align-items:center;justify-content:space-between;gap:6px;background:none;border:0;cursor:pointer}
+.crm2 .lp-collapsible .ic{width:12px;height:12px;color:var(--faint)}
 .crm2 .lp-row{display:flex;align-items:center;gap:10px;font-size:12.8px;color:var(--ink);padding:6px 0;text-align:left}
 .crm2 .lp-row .ic{width:15px;height:15px;color:var(--muted);flex:none}
 .crm2 .lp-row a{color:var(--ink)}
@@ -349,8 +355,9 @@ html, body { overflow-x: hidden; max-width: 100vw; }
 .crm2 .lead-layout.v2 .lead-profile-section{padding:0 18px 18px}
 .crm2 .lead-layout.v2 .lead-profile-section h3{font-size:10.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:var(--faint);border-bottom:0;margin:18px 0 8px;padding:0}
 .crm2 .lead-layout.v2 .lead-profile-section + .lead-profile-section{margin-top:0}
-.crm2 .lead-layout.v2 .tabs{background:#fff;border-bottom:1px solid var(--line);padding:0 18px;gap:4px}
-.crm2 .lead-layout.v2 .tab{padding:14px 14px 12px;border-radius:0;font-size:12.5px}
+.crm2 .lead-layout.v2 .tabs{background:#fff;border-bottom:1px solid var(--line);padding:0 18px;gap:4px;overflow-x:auto}
+.crm2 .lead-layout.v2 .tab{display:inline-flex;align-items:center;gap:6px;padding:14px 14px 12px;border-radius:0;font-size:12.5px;white-space:nowrap}
+.crm2 .lead-layout.v2 .tab .ic{width:14px;height:14px}
 .crm2 .lead-layout.v2 .tab.on{border-bottom-width:3px}
 .crm2 .lead-layout.v2 .win-b{background:#f5f6f8}
 /* No right rail in the new lead screen's Overview tab (Product/Channel Partner/Agreement moved elsewhere) —

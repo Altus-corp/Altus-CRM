@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { CalendarDays, Clock3, Mail, MapPin, MessageCircle, Pencil, PhoneCall, UserRound, Video, X } from "lucide-react";
+import { Activity as ActivityIcon, CalendarDays, ChevronUp, FileText, Mail, MapPin, MessageCircle, Pencil, PhoneCall, StickyNote, UserRound, Users, Video, X } from "lucide-react";
 import { formatCrmDate } from "@/app/lib/date";
 import { displayProductCode } from "@/app/lib/product-display";
 import { isChannelPartnerColumn, isSeniorAmbassadorColumn } from "@/app/lib/channel-partner";
@@ -47,6 +47,7 @@ export function LeadDetailPanel({ lead, columns, assignedNames, onClose, supplem
   const [isDialling, setIsDialling] = useState(false);
   const [dialMessage, setDialMessage] = useState("");
   const [leaving, setLeaving] = useState(false);
+  const [isContactDetailsOpen, setIsContactDetailsOpen] = useState(true);
   const name = [lead.first_name, lead.last_name].filter(Boolean).join(" ") || "Unnamed lead";
   const phoneDigits = lead.phone?.replace(/\D/g, "") ?? "";
   const detailAssignments = lead.detail_product_assignments ?? lead.product_assignments;
@@ -108,27 +109,96 @@ export function LeadDetailPanel({ lead, columns, assignedNames, onClose, supplem
     finally { setIsDialling(false); }
   }
 
+  const tabMeta: Record<Tab, { label: string; icon: typeof ActivityIcon }> = {
+    activity: { label: "Activity", icon: ActivityIcon },
+    details: { label: "Overview", icon: UserRound },
+    notes: { label: "Notes", icon: StickyNote },
+    "follow-up": { label: "Follow-up", icon: CalendarDays },
+    transcript: { label: "Intelligence", icon: FileText },
+    contacts: { label: "Add Contact", icon: Users },
+  };
+
   return <div className={`fixed inset-0 z-[70] flex justify-end bg-slate-950/20 transition-opacity duration-200 ${leaving ? "opacity-0" : "opacity-100"}`} role="dialog" aria-modal="true" aria-label={`Lead details for ${name}`}>
-    <aside className={`h-full w-full max-w-none overflow-y-auto bg-[#fbfcfe] shadow-[-14px_0_35px_rgba(15,23,42,0.16)] transition-transform duration-200 ease-out ${leaving ? "translate-x-full" : "translate-x-0"}`}>
-      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white px-5 pb-0 pt-4">
-        <div className="flex items-start justify-between gap-4"><div><p className="text-[10px] font-extrabold tracking-[0.14em] text-red-600">LEAD DETAIL</p><div className="mt-1 flex flex-wrap items-center gap-3"><h2 className="text-[25px] font-extrabold tracking-[-0.04em] text-slate-900">{name}</h2>{!readOnly && <>{lead.phone && <button type="button" onClick={startDial} disabled={isDialling} title={dialMessage || "Call with Altus Contacts"} className="text-red-400 hover:text-red-600 disabled:opacity-50">{isDialling ? <span className="text-xs font-extrabold">...</span> : <PhoneCall className="h-4 w-4" />}</button>}{lead.email && <button type="button" onClick={() => setShowEmailModal(true)} title="Send email" className="text-slate-500 hover:text-slate-700"><Mail className="h-4 w-4" /></button>}{phoneDigits && <button type="button" onClick={() => setShowWhatsappModal(true)} title="Send WhatsApp message" className="text-emerald-500 hover:text-emerald-700"><MessageCircle className="h-4 w-4" /></button>}<button type="button" onClick={() => setShowZoomModal(true)} title="Schedule Zoom meeting" className="text-slate-400 hover:text-red-600"><Video className="h-4 w-4" /></button><button type="button" onClick={() => setShowGoogleMeetModal(true)} title="Schedule Google Meet" className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-600 hover:bg-blue-50">G</button><button type="button" onClick={() => setTab("follow-up")} title="Set follow-up date" className="text-slate-400 hover:text-red-600"><CalendarDays className="h-4 w-4" /></button></>}</div>{readOnly && <p className="mt-1 text-[10px] font-bold text-slate-500">Viewing a team member&apos;s lead. Editing is disabled.</p>}{dialMessage && <p className={`mt-1 text-[10px] font-bold ${dialMessage.startsWith("Call requested") ? "text-emerald-600" : "text-red-600"}`}>{dialMessage}</p>}</div><button type="button" onClick={close} aria-label="Close lead detail" className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50"><X className="h-4 w-4" /></button></div>
-        <nav className="mt-4 flex gap-6" aria-label="Lead detail sections">{visibleTabs.map((item) => <button key={item} type="button" onClick={() => setTab(item)} className={`border-b-2 pb-2.5 text-[13px] font-bold capitalize ${tab === item ? "border-red-600 text-red-600" : "border-transparent text-slate-500 hover:text-slate-800"}`}>{item === "follow-up" ? "Follow-up" : item === "transcript" ? "Unassigned transcript" : item === "contacts" ? "Add Contact" : item}{item === "transcript" && unassignedCount > 0 && <span className="ml-1.5 rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-extrabold normal-case text-white">{unassignedCount}</span>}</button>)}</nav>
-      </header>
-      <main className="p-5">
-        <label className="mb-4 flex max-w-sm items-center gap-3 rounded-xl border border-red-100 bg-white px-3 py-2 text-xs font-bold text-slate-600"><span className="shrink-0 text-red-600">Select product</span><select value={scopedLead.assignment_id} onChange={(event) => { setSelectedAssignmentId(event.target.value); setFollowUpAt(detailAssignments.find((assignment) => assignment.id === event.target.value)?.next_follow_up_at ?? null); }} className="min-w-0 flex-1 bg-transparent font-extrabold text-slate-800 outline-none">{detailAssignments.map((assignment) => <option key={assignment.id} value={assignment.id}>{displayProductCode(assignment.product?.code)}</option>)}</select></label>
-        {tab === "activity" && <ActivityTab activities={activities} loading={loading} assignedName={scopedAssignedName} lead={scopedLead} transcripts={transcripts.filter((item) => item.lead_product_assignment_id === scopedLead.assignment_id)} onSaved={() => setActivityVersion((version) => version + 1)} readOnly={readOnly} />}
-        {tab === "details" && <DetailsTab lead={scopedLead} columns={columns} assignedName={scopedAssignedName} supplementalDetails={supplementalDetails} detailsExtra={detailsExtra} detailConfiguration={detailConfiguration} salesPersonOptions={salesPersonOptions} canManageAllDetails={canManageAllDetails} contactVersion={activityVersion} onSaved={() => setActivityVersion((version) => version + 1)} onChannelPartnersSaved={onChannelPartnersSaved} onSeniorAmbassadorSaved={onSeniorAmbassadorSaved} readOnly={readOnly} />}
-        {tab === "notes" && <NotesTab leadId={lead.id} assignmentId={scopedLead.assignment_id} onSaved={() => setActivityVersion((version) => version + 1)} />}
-        {tab === "follow-up" && <FollowUpTab leadId={lead.id} assignmentId={scopedLead.assignment_id} followUpAt={followUpAt} onSaved={(value) => { setFollowUpAt(value); setActivityVersion((version) => version + 1); }} />}
-        {tab === "transcript" && <TranscriptTab leadId={lead.id} selectedAssignmentId={scopedLead.assignment_id} assignments={detailAssignments} transcripts={transcripts} onSaved={() => setActivityVersion((version) => version + 1)} />}
-        {tab === "contacts" && <ContactsTab leadId={lead.id} assignmentId={scopedLead.assignment_id} columns={columns} readOnly={readOnly} onSaved={() => setActivityVersion((version) => version + 1)} />}
-      </main>
+    <aside className={`flex h-full w-full max-w-none flex-col bg-white shadow-[-14px_0_35px_rgba(15,23,42,0.16)] transition-transform duration-200 ease-out ${leaving ? "translate-x-full" : "translate-x-0"}`}>
+      <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-6 py-3.5">
+        <p className="text-sm font-semibold text-slate-400">Leads <span className="mx-1 text-slate-300">/</span> <span className="text-slate-800">{name}</span></p>
+        <button type="button" onClick={close} aria-label="Close lead detail" className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"><X className="h-4 w-4" /></button>
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
+        <div className="shrink-0 bg-white px-6 py-7 text-center md:w-[260px] md:overflow-y-auto md:border-r md:border-slate-200">
+          <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-red-50 text-lg font-extrabold text-red-600">{initialsFor(name)}</span>
+          <h2 className="mt-3 truncate text-[16px] font-extrabold tracking-[-0.01em] text-slate-900">{name}</h2>
+          <p className="mt-0.5 truncate text-[12.5px] font-medium text-slate-500">{scopedLead.product?.[0]?.code ? `${displayProductCode(scopedLead.product[0].code)} lead` : "Lead"}{scopedLead.stage?.[0]?.name ? ` · ${scopedLead.stage[0].name}` : ""}</p>
+
+          {readOnly && <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-[11px] font-bold text-slate-500">Viewing a team member&apos;s lead. Editing is disabled.</p>}
+          {dialMessage && <p className={`mt-3 rounded-lg px-3 py-2 text-[11px] font-bold ${dialMessage.startsWith("Call requested") ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-600"}`}>{dialMessage}</p>}
+
+          {!readOnly && <div className="mt-5 flex items-start justify-center gap-4 border-b border-slate-100 pb-5">
+            {lead.phone && <RailAction icon={isDialling ? undefined : <PhoneCall className="h-[18px] w-[18px]" />} label={isDialling ? "…" : "Call"} onClick={startDial} disabled={isDialling} title={dialMessage || "Call with Altus Contacts"} />}
+            {lead.email && <RailAction icon={<Mail className="h-[18px] w-[18px]" />} label="Email" onClick={() => setShowEmailModal(true)} title="Send email" />}
+            {phoneDigits && <RailAction icon={<MessageCircle className="h-[18px] w-[18px]" />} label="WhatsApp" onClick={() => setShowWhatsappModal(true)} title="Send WhatsApp message" />}
+            <RailAction icon={<Video className="h-[18px] w-[18px]" />} label="Zoom" onClick={() => setShowZoomModal(true)} title="Schedule Zoom meeting" />
+            <RailAction icon={<span className="text-[13px] font-extrabold">G</span>} label="Meet" onClick={() => setShowGoogleMeetModal(true)} title="Schedule Google Meet" />
+            <RailAction icon={<CalendarDays className="h-[18px] w-[18px]" />} label="Follow-up" onClick={() => setTab("follow-up")} title="Set follow-up date" />
+          </div>}
+
+          <div className="mt-5">
+            <button type="button" onClick={() => setIsContactDetailsOpen((value) => !value)} className="flex w-full items-center justify-between border-b border-slate-100 pb-2.5 text-left text-[12px] font-extrabold text-slate-800">
+              Contact Details
+              <ChevronUp className={`h-3.5 w-3.5 text-slate-400 transition-transform ${isContactDetailsOpen ? "" : "rotate-180"}`} />
+            </button>
+            {isContactDetailsOpen && <dl className="mt-3 space-y-3.5 text-left">
+              {lead.email && <div><dt className="text-[11px] font-semibold text-slate-400">Email</dt><dd className="mt-0.5 truncate text-[13px] font-bold text-red-600">{lead.email}</dd></div>}
+              {lead.phone && <div><dt className="text-[11px] font-semibold text-slate-400">Phone</dt><dd className="mt-0.5 text-[13px] font-bold text-slate-800">{lead.phone}</dd></div>}
+              <div><dt className="text-[11px] font-semibold text-slate-400">Assigned to</dt><dd className="mt-0.5 text-[13px] font-bold text-slate-800">{scopedAssignedName ?? "Unassigned"}</dd></div>
+              <div><dt className="text-[11px] font-semibold text-slate-400">Next follow-up</dt><dd className="mt-0.5 text-[13px] font-bold text-slate-800">{followUpAt ? formatCrmDate(followUpAt) : "Not scheduled"}</dd></div>
+            </dl>}
+          </div>
+
+          <label className="mt-5 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-left text-xs font-bold text-slate-600"><span className="shrink-0 text-red-600">Product</span><select value={scopedLead.assignment_id} onChange={(event) => { setSelectedAssignmentId(event.target.value); setFollowUpAt(detailAssignments.find((assignment) => assignment.id === event.target.value)?.next_follow_up_at ?? null); }} className="min-w-0 flex-1 bg-transparent font-extrabold text-slate-800 outline-none">{detailAssignments.map((assignment) => <option key={assignment.id} value={assignment.id}>{displayProductCode(assignment.product?.code)}</option>)}</select></label>
+        </div>
+
+        <div className="flex min-h-0 flex-1 flex-col">
+          <nav className="flex shrink-0 gap-6 overflow-x-auto border-b border-slate-200 bg-white px-6" aria-label="Lead detail sections">
+            {visibleTabs.map((item) => {
+              const Icon = tabMeta[item].icon;
+              return <button key={item} type="button" onClick={() => setTab(item)} className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 py-3.5 text-[13px] font-bold transition ${tab === item ? "border-red-600 text-slate-900" : "border-transparent text-slate-400 hover:text-slate-700"}`}>
+                <Icon className="h-4 w-4" />
+                {tabMeta[item].label}
+                {item === "transcript" && unassignedCount > 0 && <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">{unassignedCount}</span>}
+              </button>;
+            })}
+          </nav>
+          <main className="flex-1 overflow-y-auto bg-[#fafbfc] p-6 md:overflow-y-auto">
+            {tab === "activity" && <ActivityTab activities={activities} loading={loading} assignedName={scopedAssignedName} lead={scopedLead} transcripts={transcripts.filter((item) => item.lead_product_assignment_id === scopedLead.assignment_id)} onSaved={() => setActivityVersion((version) => version + 1)} readOnly={readOnly} />}
+            {tab === "details" && <DetailsTab lead={scopedLead} columns={columns} assignedName={scopedAssignedName} supplementalDetails={supplementalDetails} detailsExtra={detailsExtra} detailConfiguration={detailConfiguration} salesPersonOptions={salesPersonOptions} canManageAllDetails={canManageAllDetails} contactVersion={activityVersion} onSaved={() => setActivityVersion((version) => version + 1)} onChannelPartnersSaved={onChannelPartnersSaved} onSeniorAmbassadorSaved={onSeniorAmbassadorSaved} readOnly={readOnly} />}
+            {tab === "notes" && <NotesTab leadId={lead.id} assignmentId={scopedLead.assignment_id} onSaved={() => setActivityVersion((version) => version + 1)} />}
+            {tab === "follow-up" && <FollowUpTab leadId={lead.id} assignmentId={scopedLead.assignment_id} followUpAt={followUpAt} onSaved={(value) => { setFollowUpAt(value); setActivityVersion((version) => version + 1); }} />}
+            {tab === "transcript" && <TranscriptTab leadId={lead.id} selectedAssignmentId={scopedLead.assignment_id} assignments={detailAssignments} transcripts={transcripts} onSaved={() => setActivityVersion((version) => version + 1)} />}
+            {tab === "contacts" && <ContactsTab leadId={lead.id} assignmentId={scopedLead.assignment_id} columns={columns} readOnly={readOnly} onSaved={() => setActivityVersion((version) => version + 1)} />}
+          </main>
+        </div>
+      </div>
+
       {showZoomModal && <ZoomMeetingModal leadId={lead.id} assignmentId={scopedLead.assignment_id} leadName={name} onClose={() => setShowZoomModal(false)} onScheduled={() => setActivityVersion((version) => version + 1)} />}
       {showEmailModal && lead.email && <EmailLeadModal leadId={lead.id} assignments={detailAssignments.map((item) => ({ id: item.id, code: item.product?.code ?? "Product" }))} initialAssignmentId={scopedLead.assignment_id} leadName={name} firstName={lead.first_name} lastName={lead.last_name} email={lead.email} onClose={() => setShowEmailModal(false)} onSent={() => setActivityVersion((version) => version + 1)} />}
       {showWhatsappModal && phoneDigits && <WhatsappLeadModal leadId={lead.id} assignments={detailAssignments.map((item) => ({ id: item.id, code: item.product?.code ?? "Product" }))} initialAssignmentId={scopedLead.assignment_id} leadName={name} firstName={lead.first_name} lastName={lead.last_name} phoneDigits={phoneDigits} onClose={() => setShowWhatsappModal(false)} onSent={() => setActivityVersion((version) => version + 1)} />}
       {showGoogleMeetModal && <GoogleMeetModal leadId={lead.id} assignmentId={scopedLead.assignment_id} leadName={name} onClose={() => setShowGoogleMeetModal(false)} onScheduled={() => setActivityVersion((version) => version + 1)} />}
     </aside>
   </div>;
+}
+
+function RailAction({ icon, label, onClick, disabled, title }: { icon?: React.ReactNode; label: string; onClick: () => void; disabled?: boolean; title?: string }) {
+  return <button type="button" onClick={onClick} disabled={disabled} title={title} className="flex flex-col items-center gap-1.5 text-slate-500 transition hover:text-red-600 disabled:opacity-50">
+    <span className="grid h-5 place-items-center">{icon}</span>
+    <span className="text-[10.5px] font-bold">{label}</span>
+  </button>;
+}
+
+function initialsFor(value: string) {
+  const initials = value.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("");
+  return initials || "LD";
 }
 
 function LegacyActivityTab({ activities, loading, assignedName, lead }: { activities: Activity[]; loading: boolean; assignedName?: string; lead: LeadRow }) {
@@ -138,7 +208,7 @@ function LegacyActivityTab({ activities, loading, assignedName, lead }: { activi
 void LegacyActivityTab;
 
 function ActivityTab({ activities, loading, assignedName, lead, transcripts, onSaved, readOnly = false }: { activities: Activity[]; loading: boolean; assignedName?: string; lead: LeadRow; transcripts: Transcript[]; onSaved: () => void; readOnly?: boolean }) {
-  return <><div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-base font-extrabold text-slate-900">Activity</h3><div className="flex items-center gap-2"><span className="rounded-full bg-red-50 px-3 py-1 text-[11px] font-bold text-red-600">{activities.length} recorded</span><LeadNoteActivity leadId={lead.id} assignmentId={lead.assignment_id} leadName={[lead.first_name, lead.last_name].filter(Boolean).join(" ") || undefined} onSaved={onSaved} readOnly={readOnly} /></div></div><div className="mt-4 grid gap-3 sm:grid-cols-3"><Info label="Lead status" value={lead.stage?.[0]?.name ?? "-"} icon={<CalendarDays className="h-4 w-4" />} /><Info label="Product" value={displayProductCode(lead.product?.[0]?.code, "-")} icon={<MapPin className="h-4 w-4" />} /><Info label="Assigned to" value={assignedName ?? "Unassigned"} icon={<UserRound className="h-4 w-4" />} /></div><div className="mt-5 space-y-3 border-l-2 border-slate-200 pl-5">{loading ? <p className="text-sm font-semibold text-slate-400">Loading activity...</p> : activities.length ? activities.map((activity) => <ActivityCard key={activity.id} activity={activity} productCode={lead.product?.[0]?.code ?? null} leadName={[lead.first_name, lead.last_name].filter(Boolean).join(" ") || undefined} transcript={transcripts.find((item) => item.altus_call_id === String(activity.metadata?.call_id ?? ""))} />) : <EmptyTab icon={<CalendarDays className="h-5 w-5" />} title="No activity yet" text="Calls, messages, updates, assignments, and notes will appear here." />}</div></>;
+  return <><div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-base font-extrabold text-slate-900">Activity</h3><div className="flex items-center gap-2"><span className="rounded-full bg-red-50 px-3 py-1 text-[11px] font-bold text-red-600">{activities.length} recorded</span><LeadNoteActivity leadId={lead.id} assignmentId={lead.assignment_id} leadName={[lead.first_name, lead.last_name].filter(Boolean).join(" ") || undefined} onSaved={onSaved} readOnly={readOnly} /></div></div><div className="mt-4 grid gap-3 sm:grid-cols-3"><Info label="Lead status" value={lead.stage?.[0]?.name ?? "-"} icon={<CalendarDays className="h-4 w-4" />} /><Info label="Product" value={displayProductCode(lead.product?.[0]?.code, "-")} icon={<MapPin className="h-4 w-4" />} /><Info label="Assigned to" value={assignedName ?? "Unassigned"} icon={<UserRound className="h-4 w-4" />} /></div><div className="mt-6 space-y-5 border-l-2 border-slate-200 pl-7">{loading ? <p className="text-sm font-semibold text-slate-400">Loading activity...</p> : activities.length ? activities.map((activity) => <ActivityCard key={activity.id} activity={activity} productCode={lead.product?.[0]?.code ?? null} leadName={[lead.first_name, lead.last_name].filter(Boolean).join(" ") || undefined} transcript={transcripts.find((item) => item.altus_call_id === String(activity.metadata?.call_id ?? ""))} />) : <EmptyTab icon={<CalendarDays className="h-5 w-5" />} title="No activity yet" text="Calls, messages, updates, assignments, and notes will appear here." />}</div></>;
 }
 
 function ActivityCard({ activity, transcript, productCode, leadName }: { activity: Activity; transcript?: Transcript; productCode: string | null; leadName?: string }) {
@@ -156,32 +226,25 @@ function ActivityCard({ activity, transcript, productCode, leadName }: { activit
   if (isCall && hasCallData) {
     const callDateTime = startedAt ? formatCallDateTime(startedAt) : formatCrmDate(activity.created_at);
 
-    return <article className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm before:absolute before:-left-[29px] before:top-6 before:h-3 before:w-3 before:rounded-full before:border-2 before:border-red-300 before:bg-white">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-4">
-        <span className="grid h-10 w-10 place-items-center rounded-full bg-red-100 text-xs font-extrabold text-red-600">{(activity.actor ?? "CRM").split(" ").map((part) => part[0]).join("").slice(0, 2)}</span>
-        <div className="min-w-28">
-          <h4 className="text-sm font-extrabold text-slate-900">Call</h4>
-          <p className="text-[11px] font-semibold text-slate-400">by {activity.actor ?? "CRM user"}</p>
+    return <article className="relative">
+      <ActivityDot icon={<PhoneCall className="h-3.5 w-3.5" />} tone="blue" />
+      <div className="overflow-hidden rounded-xl border border-slate-100 bg-white">
+        <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3">
+          <p className="text-[13.5px] text-slate-800"><span className="font-extrabold">Logged call</span> by <span className="font-extrabold">{activity.actor ?? "CRM user"}</span></p>
+          <span className="ml-auto text-[11.5px] font-semibold text-slate-400">{callDateTime}</span>
+        </header>
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-4 py-2.5 text-[11.5px] font-bold text-slate-500">
+          {direction && <span className="text-red-600">{direction}</span>}
+          {hasDuration && <span>{duration}</span>}
+          {transcript && <button type="button" onClick={() => setShowTranscript((value) => !value)} className="ml-auto text-red-600 hover:underline">{showTranscript ? "Hide transcript" : "Call outcome ›"}</button>}
         </div>
-        {direction && <span className="inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-1.5 text-xs font-extrabold text-red-600"><PhoneCall className="h-3.5 w-3.5" />{direction}</span>}
-        <div className="ml-auto flex items-center gap-3 text-xs font-bold text-slate-700">
-          <span className="inline-flex items-center gap-1.5"><CalendarDays className="h-4 w-4 text-slate-400" />{callDateTime}</span>
-          {hasDuration && <span className="inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-1.5 text-red-600"><Clock3 className="h-4 w-4" />{duration}</span>}
-        </div>
-      </header>
-      <dl className="grid border-t border-slate-100 bg-slate-50/70 sm:grid-cols-4">
-        <CallDetail icon={<PhoneCall className="h-4 w-4" />} label="Direction" value={direction ?? "Not provided"} />
-        <CallDetail icon={<CalendarDays className="h-4 w-4" />} label="Call date & time" value={callDateTime} />
-        <CallDetail icon={<Clock3 className="h-4 w-4" />} label="Duration" value={duration} />
-        <CallDetail icon={<UserRound className="h-4 w-4" />} label="Called by" value={activity.actor ?? "CRM user"} />
-      </dl>
-      {transcript && <div className="border-t border-slate-100 px-5 py-3">
-        {transcript.summary && <div className="mb-3"><p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">AI summary</p><p className="mt-1 text-sm text-slate-700">{transcript.summary}</p>
-          {transcript.key_points.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-600">{transcript.key_points.map((point, i) => <li key={i}>{point}</li>)}</ul>}
-          {(transcript.sentiment || transcript.disposition) && <p className="mt-2 text-[11px] font-bold text-slate-500">{[transcript.sentiment, transcript.disposition].filter(Boolean).join(" · ")}</p>}</div>}
-        <button type="button" onClick={() => setShowTranscript((value) => !value)} className="rounded border border-red-200 px-2.5 py-1 text-[11px] font-extrabold text-red-600 hover:bg-red-50">{showTranscript ? "Hide transcript" : "View full transcript"}</button>
-        {showTranscript && <pre className="mt-3 max-h-96 overflow-y-auto whitespace-pre-wrap font-sans text-sm leading-6 text-slate-600">{transcript.transcript_text}</pre>}
-      </div>}
+        {transcript && showTranscript && <div className="border-t border-slate-100 px-4 py-3">
+          {transcript.summary && <div className="mb-3"><p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">AI summary</p><p className="mt-1 text-sm text-slate-700">{transcript.summary}</p>
+            {transcript.key_points.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-600">{transcript.key_points.map((point, i) => <li key={i}>{point}</li>)}</ul>}
+            {(transcript.sentiment || transcript.disposition) && <p className="mt-2 text-[11px] font-bold text-slate-500">{[transcript.sentiment, transcript.disposition].filter(Boolean).join(" · ")}</p>}</div>}
+          <pre className="mt-1 max-h-96 overflow-y-auto whitespace-pre-wrap font-sans text-sm leading-6 text-slate-600">{transcript.transcript_text}</pre>
+        </div>}
+      </div>
     </article>;
   }
 
@@ -192,24 +255,43 @@ function ActivityCard({ activity, transcript, productCode, leadName }: { activit
     const to = typeof metadata.to === "string" ? metadata.to : null;
     const product = typeof metadata.product_code === "string" ? metadata.product_code : productCode;
     const recorded = Boolean(subject || body);
-    return <article className="relative rounded-xl border border-slate-200 bg-white p-4 shadow-sm before:absolute before:-left-[29px] before:top-5 before:h-3 before:w-3 before:rounded-full before:border-2 before:border-red-300 before:bg-white">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-extrabold text-slate-800">{recorded ? (isEmail ? "Email sent" : "WhatsApp message sent") : (isEmail ? "Email icon clicked" : "WhatsApp icon clicked")}</h4><p className="mt-0.5 text-[11px] font-semibold text-slate-400">by {activity.actor ?? "CRM user"}</p></div><span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-500">{formatCallDateTime(activity.created_at)}</span></div>
-      <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-bold">{product && <span className="rounded-full bg-red-50 px-2.5 py-1 text-red-600">Product: {displayProductCode(product)}</span>}{to && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-600">To: {to}</span>}</div>
-      {subject && <p className="mt-3 text-sm font-extrabold text-slate-800">{subject}</p>}
-      {body ? <pre className="mt-2 whitespace-pre-wrap font-sans text-sm leading-6 text-slate-600">{body}</pre> : <p className="mt-2 text-xs text-slate-400">{subject ? "The message text was not saved for this email (sent before message details were recorded)." : `The ${isEmail ? "email" : "WhatsApp"} icon was clicked, but no message was sent from the CRM.`}</p>}
+    return <article className="relative">
+      <ActivityDot icon={isEmail ? <Mail className="h-3.5 w-3.5" /> : <MessageCircle className="h-3.5 w-3.5" />} tone={isEmail ? "purple" : "green"} />
+      <div className="rounded-xl border border-slate-100 bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-[13.5px] text-slate-800"><span className="font-extrabold">{recorded ? (isEmail ? "Email sent" : "WhatsApp message sent") : (isEmail ? "Email icon clicked" : "WhatsApp icon clicked")}</span> by <span className="font-extrabold">{activity.actor ?? "CRM user"}</span></p><span className="text-[11.5px] font-semibold text-slate-400">{formatCallDateTime(activity.created_at)}</span></div>
+        <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-bold">{product && <span className="rounded-full bg-red-50 px-2.5 py-1 text-red-600">Product: {displayProductCode(product)}</span>}{to && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-600">To: {to}</span>}</div>
+        {subject && <p className="mt-3 text-sm font-extrabold text-slate-800">{subject}</p>}
+        {body ? <pre className="mt-2 whitespace-pre-wrap font-sans text-sm leading-6 text-slate-600">{body}</pre> : <p className="mt-2 text-xs text-slate-400">{subject ? "The message text was not saved for this email (sent before message details were recorded)." : `The ${isEmail ? "email" : "WhatsApp"} icon was clicked, but no message was sent from the CRM.`}</p>}
+      </div>
     </article>;
   }
 
-  if (isCall) return <article className="relative rounded-xl border border-slate-200 bg-white p-4 shadow-sm before:absolute before:-left-[29px] before:top-5 before:h-3 before:w-3 before:rounded-full before:border-2 before:border-red-300 before:bg-white"><div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-extrabold text-slate-800">Call</h4><p className="mt-0.5 text-[11px] font-semibold text-slate-400">by {activity.actor ?? "CRM user"}</p></div><span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-500">{formatCrmDate(activity.created_at)}</span></div><p className="mt-2 text-xs text-slate-500">{activity.note || "Call request recorded. Details will appear after Altus Contacts completes the call."}</p></article>;
+  if (isCall) return <article className="relative">
+    <ActivityDot icon={<PhoneCall className="h-3.5 w-3.5" />} tone="blue" />
+    <div className="rounded-xl border border-slate-100 bg-white p-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-[13.5px] font-extrabold text-slate-800">Call</p><span className="text-[11.5px] font-semibold text-slate-400">{formatCrmDate(activity.created_at)}</span></div><p className="mt-1 text-xs text-slate-500">{activity.note || "Call request recorded. Details will appear after Altus Contacts completes the call."}</p></div>
+  </article>;
   const attachments = Array.isArray(metadata.attachments) ? metadata.attachments.filter((item): item is { url: string; name: string } => Boolean(item && typeof item === "object" && typeof (item as { url?: unknown }).url === "string" && typeof (item as { name?: unknown }).name === "string")) : [];
   const followUpNote = activity.note || (typeof metadata.follow_up_note === "string" ? metadata.follow_up_note : "");
   const followUpCalendarUrl = activity.follow_up_at && !Number.isNaN(new Date(activity.follow_up_at).getTime())
     ? googleCalendarCreateUrl({ title: `Follow-up: ${leadName ?? "Lead"}`, description: followUpNote, start: new Date(activity.follow_up_at), end: new Date(new Date(activity.follow_up_at).getTime() + 30 * 60_000) })
     : null;
-  return <article className="relative rounded-xl border border-slate-200 bg-white p-4 shadow-sm before:absolute before:-left-[29px] before:top-5 before:h-3 before:w-3 before:rounded-full before:border-2 before:border-red-300 before:bg-white"><div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-extrabold text-slate-800">{activityLabels[activity.activity_type] ?? activity.activity_type}</h4>{activity.actor && <p className="mt-0.5 text-[11px] font-semibold text-slate-400">by {activity.actor}</p>}</div><div className="flex shrink-0 items-center gap-2">{followUpCalendarUrl && <a href={followUpCalendarUrl} target="_blank" rel="noreferrer" title="Add or edit this follow-up in Google Calendar" className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-[10px] font-extrabold text-red-600 hover:bg-red-100"><CalendarDays className="h-3 w-3" />Add to Google Calendar</a>}<span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-500">{formatCrmDate(activity.created_at)}</span></div></div>{activity.note && <p className="mt-2 text-sm text-slate-600">{activity.note}</p>}{attachments.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{attachments.map((attachment) => <a key={attachment.url} href={attachment.url} target="_blank" rel="noreferrer" className="rounded border border-red-200 px-2.5 py-1 text-xs font-extrabold text-red-600 hover:bg-red-50">Open attachment: {attachment.name}</a>)}</div>}{activity.follow_up_at && <p className="mt-2 text-xs font-semibold text-red-600">Follow-up: {formatCrmDate(activity.follow_up_at)}</p>}</article>;
+  const isNote = activity.activity_type === "note";
+  return <article className="relative">
+    <ActivityDot icon={isNote ? <StickyNote className="h-3.5 w-3.5" /> : <ActivityIcon className="h-3.5 w-3.5" />} tone={isNote ? "amber" : "slate"} />
+    <div className="rounded-xl border border-slate-100 bg-white p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-[13.5px] text-slate-800"><span className="font-extrabold">{activityLabels[activity.activity_type] ?? activity.activity_type}</span>{activity.actor && <> by <span className="font-extrabold">{activity.actor}</span></>}</p><div className="flex shrink-0 items-center gap-2">{followUpCalendarUrl && <a href={followUpCalendarUrl} target="_blank" rel="noreferrer" title="Add or edit this follow-up in Google Calendar" className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-[10px] font-extrabold text-red-600 hover:bg-red-100"><CalendarDays className="h-3 w-3" />Add to Google Calendar</a>}<span className="text-[11.5px] font-semibold text-slate-400">{formatCrmDate(activity.created_at)}</span></div></div>
+      {activity.note && <p className="mt-2 text-sm text-slate-600">{activity.note}</p>}
+      {attachments.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{attachments.map((attachment) => <a key={attachment.url} href={attachment.url} target="_blank" rel="noreferrer" className="rounded border border-red-200 px-2.5 py-1 text-xs font-extrabold text-red-600 hover:bg-red-50">Open attachment: {attachment.name}</a>)}</div>}
+      {activity.follow_up_at && <p className="mt-2 text-xs font-semibold text-red-600">Follow-up: {formatCrmDate(activity.follow_up_at)}</p>}
+    </div>
+  </article>;
 }
 
-function CallDetail({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) { return <div className="flex min-w-0 items-center gap-2.5 border-b border-r border-slate-100 bg-white/70 px-4 py-3 last:border-r-0 sm:border-b-0"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-red-50 text-red-600">{icon}</span><div className="min-w-0"><dt className="text-[10px] font-bold text-slate-400">{label}</dt><dd className="mt-0.5 truncate text-xs font-extrabold text-slate-800">{value}</dd></div></div>; }
+function ActivityDot({ icon, tone }: { icon: React.ReactNode; tone: "blue" | "green" | "purple" | "amber" | "slate" }) {
+  const toneClass = { blue: "bg-blue-500", green: "bg-emerald-500", purple: "bg-violet-500", amber: "bg-amber-500", slate: "bg-slate-400" }[tone];
+  return <span className={`absolute -left-[29px] top-4 grid h-6 w-6 place-items-center rounded-full text-white ring-4 ring-[#fafbfc] ${toneClass}`}>{icon}</span>;
+}
+
 function formatCallDateTime(value: string) { const date = new Date(value); return Number.isNaN(date.getTime()) ? "Not available" : new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }).format(date); }
 
 type LeadContact = { id: string; first_name: string; last_name: string | null; email: string | null; phone: string | null; designation: string | null; department_function: string | null; contact_type: "primary" | "secondary"; created_at: string };

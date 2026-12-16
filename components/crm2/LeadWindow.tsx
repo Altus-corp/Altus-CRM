@@ -35,6 +35,8 @@ type HistoryRestriction =
   | { scope: "admin"; status: "none" | "requested" | "full" | "range"; restrictedUserId: string; restrictedUserName: string; requestedAt: string | null }
   | null;
 const TABS = [["overview", "Overview"], ["products", "Products & Life Cycle"], ["activity", "Activity"], ["calls", "Calls"], ["meetings", "Meetings"], ["notes", "Notes"], ["contacts", "Add Contact"], ["attachments", "Add Attachment"], ["proposals", "Add Proposal"]] as const;
+// Icon for each tab's new-lead-screen pill — label/order/behaviour unchanged, this only picks an icon per tab.
+const TAB_ICONS: Record<(typeof TABS)[number][0], string> = { overview: "home", products: "layers", activity: "trend", calls: "phone", meetings: "video", notes: "note", contacts: "users", attachments: "copy", proposals: "receipt" };
 /** A colour + icon + plain-English label for each activity_type the classic CRM logs — so the timeline
  * reads as a feed (like "Logged call", "Stage updated") instead of raw snake_case field values. */
 const ACT_META: Record<string, { icon: string; tone: Tone }> = {
@@ -83,6 +85,7 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
   const [syncingCalls, setSyncingCalls] = useState(false);
   const [showAllActs, setShowAllActs] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false); // new lead screen's Overview: collapses every section but the first behind one "More"
+  const [contactDetailsOpen, setContactDetailsOpen] = useState(true); // new lead screen's sidebar Contact details — pure UI toggle, same rows either way
   const [meetingsFor, setMeetingsFor] = useState<{ key: string; data: MeetingDetail[] } | null>(null); const meetingDetails = meetingsFor?.key === actKey ? meetingsFor.data : null; const [meetingsNonce, setMeetingsNonce] = useState(0); const [transcriptFor, setTranscriptFor] = useState<MeetingDetail | null>(null); const [detailsFor, setDetailsFor] = useState<MeetingDetail | null>(null); const [rescheduleFor, setRescheduleFor] = useState<MeetingDetail | null>(null);
   const [attFile, setAttFile] = useState<File | null>(null); const [attNote, setAttNote] = useState(""); const [attBusy, setAttBusy] = useState(false);
   const [propsFor, setPropsFor] = useState<{ key: string; data: ProposalRow[] } | null>(null); const proposals = propsFor?.key === actKey ? propsFor.data : null; const [propsNonce, setPropsNonce] = useState(0);
@@ -414,6 +417,7 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
       {!draft && !v2 && <><button className="ib" onClick={() => nav(-1)} title="Previous lead"><Icon n="chevl" /></button><button className="ib" onClick={() => nav(1)} title="Next lead"><Icon n="chevr" /></button></>}</>}
     headerless={v2}>
     {(chrome) => <>
+    {v2 && !draft && <div className="lw-breadcrumb">Leads <span>/</span> <b>{l.name}</b></div>}
     <div className={`lead-layout ${v2 ? "v2" : ""}`}>
     <aside className="lead-profile">
       {v2 && <div className="lp-nav">
@@ -432,17 +436,19 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
             screen has no header bar, so it lives here instead, right under the current product/stage. */}
         {productSwitcher && <div className="lp-pills">{productSwitcher}</div>}
         {!draft && <div className="lp-actions">
-          <button type="button" className="lp-action call" disabled={dialling} title={dialling ? "Calling…" : "Call"} onClick={() => { setDialling(true); dialLead(l.leadId, l.id, l.phone).then((r) => { toast(r.message); setDialling(false); }); }}><Icon n="phone" /></button>
-          <a className="lp-action wa" title="WhatsApp" href={`https://wa.me/91${l.phone.replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noopener noreferrer"><Icon n="wa" /></a>
-          <a className="lp-action mail" title="Email" href={l.email ? `mailto:${l.email}` : undefined} aria-disabled={!l.email}><Icon n="mail" /></a>
-          <button type="button" className="lp-action gmeet" title="Schedule a Google Meet" onClick={() => setGmeetOpen(true)}><Icon n="video" /></button>
-          <button type="button" className="lp-action zoom" title="Schedule a Zoom meeting" onClick={() => setZoomOpen(true)}><Icon n="video" /></button>
+          <button type="button" className="lp-action call" disabled={dialling} title={dialling ? "Calling…" : "Call"} onClick={() => { setDialling(true); dialLead(l.leadId, l.id, l.phone).then((r) => { toast(r.message); setDialling(false); }); }}><Icon n="phone" /><span className="lp-action-label">Call</span></button>
+          <a className="lp-action wa" title="WhatsApp" href={`https://wa.me/91${l.phone.replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noopener noreferrer"><Icon n="wa" /><span className="lp-action-label">WhatsApp</span></a>
+          <a className="lp-action mail" title="Email" href={l.email ? `mailto:${l.email}` : undefined} aria-disabled={!l.email}><Icon n="mail" /><span className="lp-action-label">Email</span></a>
+          <button type="button" className="lp-action gmeet" title="Schedule a Google Meet" onClick={() => setGmeetOpen(true)}><Icon n="video" /><span className="lp-action-label">Meet</span></button>
+          <button type="button" className="lp-action zoom" title="Schedule a Zoom meeting" onClick={() => setZoomOpen(true)}><Icon n="video" /><span className="lp-action-label">Zoom</span></button>
         </div>}
-        <div className="lp-section-title">Contact details</div>
-        <div className="lp-row"><Icon n="phone" s="s" /><a href={`tel:${l.phone}`}>{l.phone || "—"}</a></div>
-        <div className="lp-row"><Icon n="mail" s="s" /><a href={l.email ? `mailto:${l.email}` : undefined}>{l.email || "—"}</a></div>
-        <div className="lp-row"><Icon n="user" s="s" /><span>{draft ? "Set automatically by the lead rules" : (personName(ws, l.owner) || "Unassigned")}</span></div>
-        <div className="lp-row"><Icon n="cal" s="s" /><span>Created {fdate(l.createdAt)}</span></div>
+        <button type="button" className="lp-section-title lp-collapsible" onClick={() => setContactDetailsOpen((v) => !v)}>Contact details<Icon n={contactDetailsOpen ? "chevu" : "chevd"} s="s" /></button>
+        {contactDetailsOpen && <>
+          <div className="lp-row"><Icon n="phone" s="s" /><a href={`tel:${l.phone}`}>{l.phone || "—"}</a></div>
+          <div className="lp-row"><Icon n="mail" s="s" /><a href={l.email ? `mailto:${l.email}` : undefined}>{l.email || "—"}</a></div>
+          <div className="lp-row"><Icon n="user" s="s" /><span>{draft ? "Set automatically by the lead rules" : (personName(ws, l.owner) || "Unassigned")}</span></div>
+          <div className="lp-row"><Icon n="cal" s="s" /><span>Created {fdate(l.createdAt)}</span></div>
+        </>}
         {!draft && l.product === "AMBASSADOR" && <div className="lp-agreement"><div className="lp-section-title">Agreement</div><AgreementDocUpload leadId={l.leadId} assignmentId={l.id} documentUrl={l.agreementLink} canUpload={ctx.canEdit} onUploaded={() => ctx.refresh()} /></div>}
       </div>}
       {!draft && v2 && ctx.canEdit && <div className="lead-profile-section" style={{ textAlign: "left" }}><PhysicalInviteButton leadId={l.leadId} assignmentId={l.id} /></div>}
@@ -453,7 +459,7 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
       {!v2 && <div className="lead-profile-section lead-decision-section"><h3>Decision Details</h3><div className="fgrid overview-fields">{fieldsFor(decisionSection)}</div></div>}
     </aside>
     <div className="lead-content">
-    {!draft && <div className="tabs">{TABS.map(([k, t]) => <button key={k} className={`tab ${tab === k ? "on" : ""}`} onClick={() => setTab(k)}>{t}</button>)}</div>}
+    {!draft && <div className="tabs">{TABS.map(([k, t]) => <button key={k} className={`tab ${tab === k ? "on" : ""}`} onClick={() => setTab(k)}>{v2 && <Icon n={TAB_ICONS[k]} s="s" />}{t}</button>)}</div>}
     <div className="win-b">
       {tab === "overview" && <div className="lw-grid"><div className="overview-sections" key={l.id}>
         {v2 ? (() => { const visible = sections.filter((section) => section.title !== "Decision Details"); const [first, ...rest] = visible; return <>
