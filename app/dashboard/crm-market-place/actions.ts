@@ -62,7 +62,10 @@ export async function createMarketplaceLeadsApiKey(input: { name: string; subscr
   });
   if (error) return { ok: false as const, message: error.code === "42P01" ? "Run the CRM Market Place API migration first." : error.code === "42703" ? "Run the latest CRM Market Place API migration (bound_user_id/bound_role) first." : error.message };
 
-  revalidatePath("/dashboard/crm-market-place");
+  // Deliberately not revalidating the page here: a secret is shown exactly once, right
+  // after this call, and a route refresh mid-reveal can unmount that dialog before the
+  // admin has copied it. The list is refreshed once they dismiss it — see
+  // refreshMarketplaceLeadsApiKeys below.
   return { ok: true as const, apiKey, message: "API key created." };
 }
 
@@ -105,8 +108,16 @@ export async function regenerateMarketplaceLeadsApiKey(keyId: string) {
     .maybeSingle();
   if (error || !data) return { ok: false as const, message: error?.message ?? "This API key no longer exists." };
 
-  revalidatePath("/dashboard/crm-market-place");
+  // Same reasoning as createMarketplaceLeadsApiKey: no revalidatePath here, so the
+  // reveal dialog can never be interrupted by a route refresh before it's been seen.
   return { ok: true as const, apiKey, message: "API key regenerated." };
+}
+
+// Refreshes the key list after the admin has closed the reveal dialog (create or
+// regenerate), so the new key_prefix/key_last4 show up without racing the dialog.
+export async function refreshMarketplaceLeadsApiKeys() {
+  await requireAdmin();
+  revalidatePath("/dashboard/crm-market-place");
 }
 
 export async function setMarketplaceLeadsApiKeyStatus(keyId: string, isActive: boolean) {

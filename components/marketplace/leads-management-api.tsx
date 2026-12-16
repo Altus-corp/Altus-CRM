@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Copy, Database, KeyRound, Pause, Play, RefreshCw, X } from "lucide-react";
-import { createMarketplaceLeadsApiKey, regenerateMarketplaceLeadsApiKey, setMarketplaceLeadsApiKeyStatus, updateMarketplaceLeadsApiKeyPermissions } from "@/app/dashboard/crm-market-place/actions";
+import { createMarketplaceLeadsApiKey, refreshMarketplaceLeadsApiKeys, regenerateMarketplaceLeadsApiKey, setMarketplaceLeadsApiKeyStatus, updateMarketplaceLeadsApiKeyPermissions } from "@/app/dashboard/crm-market-place/actions";
 
 type Service = "database_leads" | "reference_leads" | "qualified_leads" | "leads" | "uncategorized_leads";
 type Access = { read?: boolean; write?: boolean };
@@ -139,6 +139,10 @@ export function LeadsManagementApi({ apiKeys, databaseReady, apiActivityLogs, au
     });
   };
   const copy = async (value: string) => { await navigator.clipboard.writeText(value); setMessage("Copied to clipboard."); };
+  const dismissCreatedKey = () => {
+    setCreatedKey(null);
+    startTransition(() => { void refreshMarketplaceLeadsApiKeys(); });
+  };
 
   return <>
     <button type="button" onClick={() => setIsOpen(true)} className="group w-full max-w-md rounded-2xl border border-red-100 bg-white p-5 text-left shadow-[0_5px_18px_rgba(42,55,80,0.05)] transition hover:-translate-y-0.5 hover:border-red-300 hover:shadow-[0_12px_24px_rgba(217,0,0,0.1)]">
@@ -177,7 +181,7 @@ export function LeadsManagementApi({ apiKeys, databaseReady, apiActivityLogs, au
         </section>
       </div>{message && <p role="status" className="mx-5 mb-5 rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700">{message}</p>}
     </div></div>}
-    {createdKey && <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/55 p-4" role="dialog" aria-modal="true" aria-label="Your new API key"><div className="w-full max-w-xl rounded-2xl bg-white p-5 shadow-2xl"><p className="text-[10px] font-extrabold tracking-[0.12em] text-red-600">SAVE THIS NOW</p><h2 className="mt-1 text-xl font-extrabold text-slate-900">Your API key</h2><p className="mt-2 text-sm text-slate-500">For security, this full key will not be displayed again after you close this window. If you lose it later, use Regenerate on that key&apos;s row to get a new one.</p><div className="mt-4 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3"><code className="min-w-0 flex-1 break-all text-xs font-semibold text-slate-800">{createdKey}</code><button type="button" onClick={() => copy(createdKey)} className="grid h-8 w-8 shrink-0 place-items-center rounded border border-slate-200 bg-white text-slate-600 hover:text-red-600" aria-label="Copy API key"><Copy className="h-4 w-4" /></button></div><button type="button" onClick={() => setCreatedKey(null)} className="mt-5 h-9 w-full rounded-lg bg-[#d90000] text-xs font-extrabold text-white hover:bg-red-700">I have saved this key</button></div></div>}
+    {createdKey && <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/55 p-4" role="dialog" aria-modal="true" aria-label="Your new API key"><div className="w-full max-w-xl rounded-2xl bg-white p-5 shadow-2xl"><p className="text-[10px] font-extrabold tracking-[0.12em] text-red-600">SAVE THIS NOW</p><h2 className="mt-1 text-xl font-extrabold text-slate-900">Your API key</h2><p className="mt-2 text-sm text-slate-500">For security, this full key will not be displayed again after you close this window. If you lose it later, use Regenerate on that key&apos;s row to get a new one.</p><div className="mt-4 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3"><code className="min-w-0 flex-1 break-all text-xs font-semibold text-slate-800">{createdKey}</code><button type="button" onClick={() => copy(createdKey)} className="grid h-8 w-8 shrink-0 place-items-center rounded border border-slate-200 bg-white text-slate-600 hover:text-red-600" aria-label="Copy API key"><Copy className="h-4 w-4" /></button></div><button type="button" onClick={dismissCreatedKey} className="mt-5 h-9 w-full rounded-lg bg-[#d90000] text-xs font-extrabold text-white hover:bg-red-700">I have saved this key</button></div></div>}
   </>;
 }
 
