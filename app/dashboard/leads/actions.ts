@@ -3,6 +3,7 @@
 import { revalidatePath, updateTag } from "next/cache";
 import ExcelJS from "exceljs";
 import { requireAdmin, requireUser } from "@/app/lib/auth";
+import { verifiedMobileUser } from "@/app/lib/verified-mobile-user";
 import { isAmbassadorWorkspace } from "@/app/lib/roles";
 import { createClient } from "@/app/lib/supabase/server";
 import { createAdminClient } from "@/app/lib/supabase/admin";
@@ -395,8 +396,9 @@ function leadDatabaseFromValue(value: string) {
 }
 export async function importLeadsCsv(
   formData: FormData,
+  presetUser?: Awaited<ReturnType<typeof requireUser>>, // mobile only
 ): Promise<ImportResult> {
-  const user = await requireUser();
+  const user = verifiedMobileUser(presetUser) ?? await requireUser();
   const canManageAllLeads = user.roles.includes("admin");
   const canImportOwnLeads = user.roles.some((role) =>
     ["sales_executive", "sales_manager", "consultant", "ambassador"].includes(role),
@@ -2741,8 +2743,8 @@ export async function manuallyAssignLeads(formData: FormData) {
  * so any sales-side user may use it: to themselves, a Sales Manager to themselves or their own team, and an
  * admin to anyone. The `.is("assigned_to", null)` on the write makes two people claiming at once race-safe —
  * only one update actually matches a row. */
-export async function claimUnassignedLeadAssignment(formData: FormData) {
-  const user = await requireUser();
+export async function claimUnassignedLeadAssignment(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>) {
+  const user = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
   const isAdmin = user.roles.includes("admin");
   const isSalesManager = user.roles.includes("sales_manager");
   const canClaimLeads = isAdmin || isSalesManager || user.roles.some((role) => role === "sales_executive" || role === "consultant");
@@ -3690,8 +3692,8 @@ export async function resyncMergedLeadHistory(leadId: string): Promise<{ ok: boo
  * deleteUserAccount) to ask an admin for the previous owner's pre-transfer activity history,
  * hidden by default. Notifies every admin; grantLeadHistoryAccess below lets one of them
  * respond with full or date-range access. */
-export async function requestLeadHistoryAccess(leadId: string): Promise<{ ok: boolean; message: string }> {
-  const user = await requireUser();
+export async function requestLeadHistoryAccess(leadId: string, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
+  const user = verifiedMobileUser(presetUser) ?? await requireUser();
   const admin = createAdminClient();
   const { data: grant, error: grantError } = await admin
     .from("lead_history_access_grants")
@@ -3762,7 +3764,7 @@ export async function grantLeadHistoryAccess(
   return { ok: true, message: input.level === "full" ? "Full history access granted." : "Date-range history access granted." };
 }
 
-export async function createLeadNoteWithAttachment(formData: FormData): Promise<{ ok: boolean; message: string }> {
+export async function createLeadNoteWithAttachment(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
   try {
     const leadId = String(formData.get("leadId") ?? "");
     const assignmentId = String(formData.get("assignmentId") ?? "");
@@ -3789,7 +3791,7 @@ export async function createLeadNoteWithAttachment(formData: FormData): Promise<
       attachment = { url: uploadedUrl.toString(), name: attachmentName, mime: attachmentMime, size: Math.floor(attachmentSize) };
     }
 
-    const { supabase, userId } = await getEditableLead(leadId, assignmentId);
+    const { supabase, userId } = await getEditableLead(leadId, assignmentId, verifiedMobileUser(presetUser));
     const { error } = await supabase.from("lead_activities").insert({
       lead_id: leadId,
       lead_product_assignment_id: assignmentId,
@@ -3808,7 +3810,7 @@ export async function createLeadNoteWithAttachment(formData: FormData): Promise<
 
 /** A proposal document (quote/agreement) attached to a lead, with an admin-only approval gate before it can be
  * sent to the client — distinct from a plain note attachment because of that approval + send workflow. */
-export async function createLeadProposal(formData: FormData): Promise<{ ok: boolean; message: string }> {
+export async function createLeadProposal(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
   try {
     const leadId = String(formData.get("leadId") ?? "");
     const assignmentId = String(formData.get("assignmentId") ?? "");
@@ -3820,7 +3822,7 @@ export async function createLeadProposal(formData: FormData): Promise<{ ok: bool
     if (!leadId || !assignmentId || !fileUrl) throw new Error("Choose a proposal document to upload.");
     const url = validateCdnAttachment(fileUrl, fileName, fileMime, fileSize);
 
-    const { supabase, userId } = await getEditableLead(leadId, assignmentId);
+    const { supabase, userId } = await getEditableLead(leadId, assignmentId, verifiedMobileUser(presetUser));
     const { error } = await supabase.from("lead_proposals").insert({
       lead_id: leadId,
       lead_product_assignment_id: assignmentId,
@@ -3873,7 +3875,7 @@ export async function setLeadProposalApproval(formData: FormData): Promise<{ ok:
  * approved. The composer picks To/Cc/Bcc from anywhere in the CRM (not just this lead's own contacts, see
  * /api/crm2/email-recipients) and can write a custom subject/body and add extra files, which are also
  * recorded on this lead's Attachments tab so there's a record of everything that went out. */
-export async function sendLeadProposalEmail(formData: FormData): Promise<{ ok: boolean; message: string }> {
+export async function sendLeadProposalEmail(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
   try {
     const leadId = String(formData.get("leadId") ?? "");
     const assignmentId = String(formData.get("assignmentId") ?? "");
@@ -3894,7 +3896,7 @@ export async function sendLeadProposalEmail(formData: FormData): Promise<{ ok: b
       url: validateCdnAttachment(a.url, a.name, a.mime, a.size), name: String(a.name).slice(0, 180), mime: String(a.mime).slice(0, 120), size: Math.floor(Number(a.size)),
     }));
 
-    const { supabase, userId } = await getEditableLead(leadId, assignmentId);
+    const { supabase, userId } = await getEditableLead(leadId, assignmentId, verifiedMobileUser(presetUser));
     const [{ data: proposal, error: proposalError }, { data: lead }] = await Promise.all([
       supabase.from("lead_proposals").select("file_url, file_name, approved").eq("id", proposalId).eq("lead_id", leadId).single(),
       supabase.from("leads").select("first_name, last_name").eq("id", leadId).single(),
@@ -3958,14 +3960,14 @@ export async function sendLeadProposalEmail(formData: FormData): Promise<{ ok: b
 /** No WhatsApp Business API is wired up for automatic sends — this just logs that the share link was opened
  * (the actual message, pre-filled with the proposal link, is sent by the user themselves in WhatsApp), same
  * as every other WhatsApp touch-point in this CRM (see whatsapp-lead-modal.tsx). */
-export async function logLeadProposalWhatsAppShare(formData: FormData): Promise<{ ok: boolean; message: string }> {
+export async function logLeadProposalWhatsAppShare(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
   try {
     const leadId = String(formData.get("leadId") ?? "");
     const assignmentId = String(formData.get("assignmentId") ?? "");
     const proposalId = String(formData.get("proposalId") ?? "");
     const contactLabel = String(formData.get("contactLabel") ?? "a contact").trim().slice(0, 200);
     if (!leadId || !assignmentId || !proposalId) throw new Error("Choose a proposal.");
-    const { supabase, userId } = await getEditableLead(leadId, assignmentId);
+    const { supabase, userId } = await getEditableLead(leadId, assignmentId, verifiedMobileUser(presetUser));
     const { data: proposal, error: proposalError } = await supabase.from("lead_proposals").select("approved").eq("id", proposalId).eq("lead_id", leadId).single();
     if (proposalError || !proposal) throw new Error("This proposal is no longer available.");
     if (!proposal.approved) throw new Error("This proposal has not been approved yet.");
@@ -3988,7 +3990,7 @@ function normalizedLeadContactField(value: string) {
   return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
-export async function createLeadContact(formData: FormData): Promise<{ ok: boolean; message: string }> {
+export async function createLeadContact(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
   try {
     const leadId = String(formData.get("leadId") ?? "");
     const assignmentId = String(formData.get("assignmentId") ?? "");
@@ -4003,7 +4005,7 @@ export async function createLeadContact(formData: FormData): Promise<{ ok: boole
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email address.");
     if (!["primary", "secondary"].includes(contactType)) throw new Error("Choose Primary or Secondary contact.");
 
-    const { supabase, userId } = await getEditableLead(leadId, assignmentId);
+    const { supabase, userId } = await getEditableLead(leadId, assignmentId, verifiedMobileUser(presetUser));
     const { data: fields, error: fieldsError } = await supabase
       .from("lead_table_columns")
       .select("field_key, label, source, field_type, options")
@@ -4101,14 +4103,14 @@ export async function createLeadContact(formData: FormData): Promise<{ ok: boole
 // The primary contact lives on the canonical leads row. Promoting a saved
 // secondary swaps its data into that row, keeps the former primary as another
 // secondary, and removes the promoted child row to avoid duplicates.
-export async function makeLeadContactPrimary(formData: FormData): Promise<{ ok: boolean; message: string }> {
+export async function makeLeadContactPrimary(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
   try {
     const leadId = String(formData.get("leadId") ?? "");
     const assignmentId = String(formData.get("assignmentId") ?? "");
     const contactId = String(formData.get("contactId") ?? "");
     if (!leadId || !assignmentId || !contactId) throw new Error("Choose a Secondary contact.");
 
-    const { userId } = await getEditableLead(leadId, assignmentId);
+    const { userId } = await getEditableLead(leadId, assignmentId, verifiedMobileUser(presetUser));
     const admin = createAdminClient();
     const [contactResult, leadResult, fieldsResult] = await Promise.all([
       admin
@@ -4200,7 +4202,7 @@ export async function makeLeadContactPrimary(formData: FormData): Promise<{ ok: 
 // ("lead-<leadId>") edits the canonical leads row directly; any other id
 // edits its lead_contacts row. Neither path promotes or demotes a contact,
 // unlike createLeadContact and makeLeadContactPrimary.
-export async function updateLeadContact(formData: FormData): Promise<{ ok: boolean; message: string }> {
+export async function updateLeadContact(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
   try {
     const leadId = String(formData.get("leadId") ?? "");
     const assignmentId = String(formData.get("assignmentId") ?? "");
@@ -4214,7 +4216,7 @@ export async function updateLeadContact(formData: FormData): Promise<{ ok: boole
     if (!leadId || !assignmentId || !contactId || !firstName) throw new Error("First name is required.");
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email address.");
 
-    const { supabase, userId } = await getEditableLead(leadId, assignmentId);
+    const { supabase, userId } = await getEditableLead(leadId, assignmentId, verifiedMobileUser(presetUser));
     const { data: fields, error: fieldsError } = await supabase
       .from("lead_table_columns")
       .select("field_key, label, source, field_type, options")
@@ -4294,7 +4296,7 @@ export async function updateLeadContact(formData: FormData): Promise<{ ok: boole
 // Sends from the mailbox of whoever the product work is currently assigned
 // to, not the clicking admin's own mailbox, so an Ambassador or lead contact
 // always hears from the correct Sales Person regardless of who triggers it.
-export async function sendEmailToLeadContact(formData: FormData): Promise<{ ok: boolean; message: string }> {
+export async function sendEmailToLeadContact(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
   const leadId = String(formData.get("leadId") ?? "");
   const assignmentId = String(formData.get("assignmentId") ?? "");
   const to = String(formData.get("to") ?? "").trim().toLowerCase();
@@ -4304,7 +4306,7 @@ export async function sendEmailToLeadContact(formData: FormData): Promise<{ ok: 
   if (!subject || !body) return { ok: false, message: "Enter a subject and a message." };
   if (subject.length > 200 || body.length > 10000) return { ok: false, message: "The subject or message is too long." };
   try {
-    const { supabase, lead: assignment, userId } = await getEditableLead(leadId, assignmentId);
+    const { supabase, lead: assignment, userId } = await getEditableLead(leadId, assignmentId, verifiedMobileUser(presetUser));
     const ownerId = assignment.assigned_to ?? userId;
     await sendEmailWithUserSmtp(ownerId, { to, subject, text: body });
     await supabase.from("lead_activities").insert({
@@ -4757,7 +4759,7 @@ export async function attachTranscriptToProduct(formData: FormData) {
   revalidatePath("/dashboard/leads");
 }
 
-export async function updateLeadDetails(formData: FormData) {
+export async function updateLeadDetails(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>) {
   const leadId = String(formData.get("leadId") ?? "");
   const assignmentId = String(formData.get("assignmentId") ?? "");
   const rawValues = String(formData.get("values") ?? "");
@@ -4771,9 +4773,10 @@ export async function updateLeadDetails(formData: FormData) {
   if (!Array.isArray(values) || values.length > 100)
     throw new Error("Invalid lead details.");
 
-  const actor = await requireUser();
+  const mobileUser = verifiedMobileUser(presetUser); // undefined for every web call
+  const actor = mobileUser ?? await requireUser();
   const canOverrideReadOnly = actor.roles.includes("admin");
-  const { supabase, userId } = await getEditableLead(leadId, assignmentId);
+  const { supabase, userId } = await getEditableLead(leadId, assignmentId, mobileUser);
   const [
     { data: lead, error: leadError },
     { data: columns, error: columnsError },
@@ -4941,7 +4944,7 @@ export async function updateLeadDetails(formData: FormData) {
         resolutionForm.set("leadId", leadId);
         resolutionForm.set("assignmentId", assignmentId);
         resolutionForm.set("resolutionId", abandonedResolution.id);
-        await updateLeadResolutionInline(resolutionForm);
+        await updateLeadResolutionInline(resolutionForm, mobileUser);
       } catch { /* ignore — SPANCO save already succeeded */ }
     }
   }
@@ -5614,6 +5617,7 @@ async function applyMeetingScheduledResolution(
 
 export async function scheduleLeadZoomMeeting(
   formData: FormData,
+  presetUser?: Awaited<ReturnType<typeof requireUser>>, // mobile only
 ): Promise<{ ok: boolean; message: string; joinUrl?: string }> {
   const leadId = String(formData.get("leadId") ?? "");
   const assignmentId = String(formData.get("assignmentId") ?? "");
@@ -5669,6 +5673,7 @@ export async function scheduleLeadZoomMeeting(
   const { supabase, lead, userId } = await getEditableLead(
     leadId,
     assignmentId,
+    verifiedMobileUser(presetUser),
   );
   const { data: leadDetails, error: leadError } = await supabase
     .from("leads")
@@ -5793,6 +5798,7 @@ export async function scheduleLeadZoomMeeting(
 
 export async function scheduleLeadGoogleMeet(
   formData: FormData,
+  presetUser?: Awaited<ReturnType<typeof requireUser>>, // mobile only
 ): Promise<{ ok: boolean; message: string; meetUrl?: string }> {
   const leadId = String(formData.get("leadId") ?? "");
   const assignmentId = String(formData.get("assignmentId") ?? "");
@@ -5848,6 +5854,7 @@ export async function scheduleLeadGoogleMeet(
   const { supabase, lead, userId } = await getEditableLead(
     leadId,
     assignmentId,
+    verifiedMobileUser(presetUser),
   );
   const { data: leadDetails, error: leadError } = await supabase
     .from("leads")
@@ -6197,6 +6204,7 @@ export async function rescheduleLeadGoogleMeet(
 
 export async function sendPhysicalMeetingInvite(
   formData: FormData,
+  presetUser?: Awaited<ReturnType<typeof requireUser>>, // mobile only
 ): Promise<{ ok: boolean; message: string }> {
   const leadId = String(formData.get("leadId") ?? "");
   const assignmentId = String(formData.get("assignmentId") ?? "");
@@ -6227,7 +6235,7 @@ export async function sendPhysicalMeetingInvite(
       return { ok: false, message: "Enter a valid parking contact number." };
   }
 
-  const { supabase, lead, userId } = await getEditableLead(leadId, assignmentId);
+  const { supabase, lead, userId } = await getEditableLead(leadId, assignmentId, verifiedMobileUser(presetUser));
   const { data: leadDetails, error: leadError } = await supabase
     .from("leads")
     .select("first_name, last_name, email")

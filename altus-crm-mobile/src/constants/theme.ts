@@ -36,9 +36,26 @@ export const BucketTone = {
   negotiation: { bg: '#FCF5D9', border: '#F1E3A6', ink: '#6E5604', mark: '#C9A227', label: 'Negotiation' },
   followup: { bg: '#FDEEE4', border: '#F7D6C0', ink: '#8A4317', mark: '#E08A4F', label: 'Follow-up' },
   approach: { bg: '#E8F2FB', border: '#CDE1F4', ink: '#1F4F7A', mark: '#4F93D2', label: 'Approach' },
-  new: { bg: '#F1EDFB', border: '#DCD3F4', ink: '#4B3A8F', mark: '#7E6BC9', label: 'New' },
-  lost: { bg: '#FBE8EC', border: '#F3CCD5', ink: '#8E2A40', mark: '#D9677E', label: 'Lost' },
+  new: { bg: '#F1EDFB', border: '#DCD3F4', ink: '#4B3A8F', mark: '#7E6BC9', label: 'New / Not called' },
+  lost: { bg: '#FBE8EC', border: '#F3CCD5', ink: '#8E2A40', mark: '#D9677E', label: 'Lost / DND' },
 } as const;
+
+/** The web CRM's full tone set (config.ts TONES) — used by KPI chips and dashboard tiles. */
+export const Tones = {
+  slate: { bg: '#EEF1F5', border: '#D5DBE4', ink: '#3E4A5C', mark: '#8592A6' },
+  lav: { bg: '#F1EDFB', border: '#DCD3F4', ink: '#4B3A8F', mark: '#7E6BC9' },
+  sky: { bg: '#E8F2FB', border: '#CDE1F4', ink: '#1F4F7A', mark: '#4F93D2' },
+  peach: { bg: '#FDEEE4', border: '#F7D6C0', ink: '#8A4317', mark: '#E08A4F' },
+  butter: { bg: '#FCF5D9', border: '#F1E3A6', ink: '#6E5604', mark: '#C9A227' },
+  mint: { bg: '#E4F4EC', border: '#C4E6D4', ink: '#1D6146', mark: '#3FA77A' },
+  rose: { bg: '#FBE8EC', border: '#F3CCD5', ink: '#8E2A40', mark: '#D9677E' },
+  sage: { bg: '#EDF3E5', border: '#D6E4C3', ink: '#47602B', mark: '#7FA35A' },
+  aqua: { bg: '#E2F4F4', border: '#C2E5E6', ink: '#145E61', mark: '#2FA4A9' },
+  white: { bg: '#FFFFFF', border: '#E2E5EA', ink: '#4A5568', mark: '#C3C9D2' },
+} as const;
+export type ToneName = keyof typeof Tones;
+/** Colours for a product's own stages, in turn (the web's STAGE_TONES order). */
+export const StageTones: ToneName[] = ['lav', 'sky', 'peach', 'butter', 'mint'];
 
 /** BANT value colors — ported from app/lib/bant.ts's BANT_TONE. */
 export const BantTone: Record<string, { bg: string; ink: string }> = {

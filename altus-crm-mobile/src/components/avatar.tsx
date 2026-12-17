@@ -1,4 +1,6 @@
+import { Image } from 'expo-image';
 import { StyleSheet, View } from 'react-native';
+
 import { ThemedText } from './themed-text';
 
 // Same rotating tone set + hashing scheme as the web CRM's Avatar (components/crm2/ui.tsx).
@@ -13,7 +15,7 @@ const TONES = [
   { bg: '#EDF3E5', ink: '#47602B' }, // sage
 ];
 
-export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
+export function Avatar({ name, size = 36, photo }: { name: string; size?: number; photo?: string | null }) {
   let hash = 0;
   for (const ch of name) hash = (hash * 7 + ch.charCodeAt(0)) % 997;
   const tone = TONES[hash % TONES.length];
@@ -28,10 +30,12 @@ export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
   return (
     <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2, backgroundColor: tone.bg }]}>
       <ThemedText style={{ color: tone.ink, fontWeight: '700', fontSize: size * 0.38 }}>{initials || '—'}</ThemedText>
+      {/* Covers the initials once loaded; they stay if the photo can't be. */}
+      {!!photo && <Image source={photo} contentFit="cover" style={StyleSheet.absoluteFill} />}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  avatar: { alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  avatar: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden', flexShrink: 0 },
 });
