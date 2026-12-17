@@ -73,8 +73,8 @@ export function CompareSheet({ table, onClose }: { table: Table; onClose: () => 
 /** One line per person: a lead with several products is still one phone. */
 const oncePerPhone = (leads: MyLeadRow[]) => [...new Map(leads.filter((l) => phoneKey(l.phone)).map((l) => [phoneKey(l.phone), l])).values()];
 
-type BarProps = { count: number; total: number; leads: MyLeadRow[]; onAll: () => void; onWhatsApp: () => void; onExport: () => void; onDone: () => void };
-export function SelectBar({ count, total, leads, onAll, onWhatsApp, onExport, onDone }: BarProps) {
+type BarProps = { count: number; total: number; leads: MyLeadRow[]; onAll: () => void; onChange: () => void; onWhatsApp: () => void; onExport: () => void; onDone: () => void };
+export function SelectBar({ count, total, leads, onAll, onChange, onWhatsApp, onExport, onDone }: BarProps) {
   const theme = useTheme();
   const [copied, setCopied] = useState('');
   const numbers = oncePerPhone(leads).map((l) => l.phone);
@@ -83,8 +83,8 @@ export function SelectBar({ count, total, leads, onAll, onWhatsApp, onExport, on
     await Clipboard.setStringAsync(numbers.join(', '));
     setCopied(ids);
   };
-  const button = (icon: IconName, label: string, onPress: () => void, off = !count) => (
-    <Pressable disabled={off} onPress={onPress} accessibilityLabel={label} style={({ pressed }) => [styles.action, { opacity: off ? 0.35 : pressed ? 0.6 : 1 }]}>
+  const button = (icon: IconName, label: string, onPress: () => void, off = !count, name = label) => (
+    <Pressable disabled={off} onPress={onPress} accessibilityLabel={name} style={({ pressed }) => [styles.action, { opacity: off ? 0.35 : pressed ? 0.6 : 1 }]}>
       <Ionicons name={icon} size={20} color={theme.text} />
       <ThemedText style={styles.actionText} numberOfLines={1}>{label}</ThemedText>
     </Pressable>
@@ -97,8 +97,9 @@ export function SelectBar({ count, total, leads, onAll, onWhatsApp, onExport, on
       </View>
       <View style={styles.actions}>
         {button(count === total ? 'square-outline' : 'checkbox-outline', count === total ? 'Clear' : `All ${total}`, onAll, !total)}
+        {button('create-outline', 'Change', onChange)}
         {button('logo-whatsapp', 'WhatsApp', onWhatsApp, !numbers.length)}
-        {button('copy-outline', copied === ids && count ? `Copied ${numbers.length}` : 'Copy numbers', () => void copy(), !numbers.length)}
+        {button('copy-outline', copied === ids && count ? `Copied ${numbers.length}` : 'Copy', () => void copy(), !numbers.length, 'Copy numbers')}
         {button('share-outline', 'Export', onExport)}
       </View>
     </View>

@@ -7,6 +7,12 @@
     "icon": "./assets/images/icon.png",
     "scheme": "altuscrmmobile",
     "userInterfaceStyle": "automatic",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/99e8f8de-cfc6-4db1-a6ae-dffa4278e13b"
+    },
     "ios": {
       "icon": "./assets/images/icon.png",
       "infoPlist": {
@@ -55,6 +61,12 @@
           "cameraPermission": "Used to scan visiting cards and attach photos to leads.",
           "photosPermission": false,
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
         }
       ]
     ],

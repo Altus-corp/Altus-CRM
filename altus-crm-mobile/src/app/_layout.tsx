@@ -7,6 +7,7 @@ import { StatusBar } from 'expo-status-bar';
 
 import { Colors } from '@/constants/theme';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { UpdateNotice } from '@/components/update-notice';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
 import { DataProvider } from '@/lib/data-context';
 
@@ -51,6 +52,7 @@ export default function RootLayout() {
           <StatusBar style="light" />
           <AnimatedSplashOverlay />
           <RootLayoutNav />
+          <UpdateNotice />
         </ThemeProvider>
       </DataProvider>
     </AuthProvider>

@@ -73,6 +73,7 @@ export const saveContact = onLead('contacts');
 export const saveAttachment = onLead('attachments');
 export const saveProposal = onLead('proposals');
 export const scheduleMeeting = onLead('meetings');
+export const rescheduleMeeting = (assignmentId: string, meetingId: string, body: Body) => onLead(`meetings/${meetingId}`)(assignmentId, body);
 export const requestHistory = (assignmentId: string) => onLead('history-access')(assignmentId, {});
 export const dial = (assignmentId: string, number: string) => onLead('dial')(assignmentId, { number });
 export const leadContacts = async (assignmentId: string) => deployed(await api.get<ContactBook>(`/api/mobile/leads/${assignmentId}/contacts`));

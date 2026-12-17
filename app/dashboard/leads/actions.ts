@@ -5665,6 +5665,7 @@ export async function scheduleLeadGoogleMeet(
 
 export async function rescheduleLeadZoomMeeting(
   formData: FormData,
+  presetUser?: Awaited<ReturnType<typeof requireUser>>, // mobile only
 ): Promise<{ ok: boolean; message: string }> {
   const meetingRowId = String(formData.get("meetingId") ?? "");
   const leadId = String(formData.get("leadId") ?? "");
@@ -5703,7 +5704,7 @@ export async function rescheduleLeadZoomMeeting(
       message: "Enter valid email addresses (up to 20), separated by commas.",
     };
 
-  const { supabase, lead, userId } = await getEditableLead(leadId, assignmentId);
+  const { supabase, lead, userId } = await getEditableLead(leadId, assignmentId, verifiedMobileUser(presetUser));
   const [{ data: leadDetails, error: leadError }, { data: existingMeeting, error: meetingError }] = await Promise.all([
     supabase.from("leads").select("first_name, last_name, email").eq("id", leadId).single(),
     supabase.from("lead_zoom_meetings").select("zoom_meeting_id, join_url, password").eq("id", meetingRowId).eq("lead_id", leadId).single(),
@@ -5779,6 +5780,7 @@ export async function rescheduleLeadZoomMeeting(
 
 export async function rescheduleLeadGoogleMeet(
   formData: FormData,
+  presetUser?: Awaited<ReturnType<typeof requireUser>>, // mobile only
 ): Promise<{ ok: boolean; message: string }> {
   const meetingRowId = String(formData.get("meetingId") ?? "");
   const leadId = String(formData.get("leadId") ?? "");
@@ -5818,7 +5820,7 @@ export async function rescheduleLeadGoogleMeet(
       message: "Enter valid email addresses (up to 20), separated by commas.",
     };
 
-  const { supabase, lead, userId } = await getEditableLead(leadId, assignmentId);
+  const { supabase, lead, userId } = await getEditableLead(leadId, assignmentId, verifiedMobileUser(presetUser));
   const [{ data: leadDetails, error: leadError }, { data: existingMeeting, error: meetingError }] = await Promise.all([
     supabase.from("leads").select("first_name, last_name, email").eq("id", leadId).single(),
     supabase.from("lead_google_meetings").select("google_event_id, meet_url").eq("id", meetingRowId).eq("lead_id", leadId).single(),
