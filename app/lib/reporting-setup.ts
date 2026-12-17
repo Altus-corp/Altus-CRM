@@ -2,6 +2,7 @@ import "server-only";
 import nodemailer from "nodemailer";
 import { createAdminClient } from "@/app/lib/supabase/admin";
 import { REPORT_METRICS, type ReportingSetup } from "@/app/lib/reporting-setup-shared";
+import { REPORT_GROUPS } from "@/app/lib/crm2/config";
 
 export { REPORT_METRICS, type ReportingSetup } from "@/app/lib/reporting-setup-shared";
 
@@ -48,6 +49,7 @@ export async function buildDailyReportHtml(roles: string[], metrics: string[]): 
   const admin = createAdminClient();
   const today = indiaToday();
   const { startIso, endIso } = dayBounds(today);
+  const dateLabel = new Date(`${today}T00:00:00+05:30`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 
   const { data: roleRows } = await admin.from("user_roles").select("user_id, role").in("role", roles.length ? roles : ["sales_executive", "sales_manager"]);
   const repIds = [...new Set((roleRows ?? []).map((r) => r.user_id))];
@@ -56,7 +58,7 @@ export async function buildDailyReportHtml(roles: string[], metrics: string[]): 
     .sort((a, b) => a.name.localeCompare(b.name));
   const peopleIds = people.map((p) => p.id);
 
-  const sections: { title: string; rows: { name: string; value: number; extra?: string }[]; total: number }[] = [];
+  const sections: { title: string; headerLabel?: string; rows: { name: string; value: number; extra?: string }[]; total: number }[] = [];
 
   if (metrics.includes("calls") && peopleIds.length) {
     const { data } = await admin.from("lead_call_log").select("user_id, is_connected").in("user_id", peopleIds).gte("called_at", startIso).lt("called_at", endIso);
@@ -82,20 +84,42 @@ export async function buildDailyReportHtml(roles: string[], metrics: string[]): 
     const rows = people.map((p) => ({ name: p.name, value: byUser.get(p.id) ?? 0 }));
     sections.push({ title: "Meetings scheduled today", rows, total: rows.reduce((s, r) => s + r.value, 0) });
   }
-  if (metrics.includes("resolutions") && peopleIds.length) {
-    const { data } = await admin.from("lead_activities").select("created_by").eq("activity_type", "resolution_updated").in("created_by", peopleIds).gte("created_at", startIso).lt("created_at", endIso);
-    const byUser = new Map<string, number>();
-    (data ?? []).forEach((a) => byUser.set(a.created_by, (byUser.get(a.created_by) ?? 0) + 1));
-    const rows = people.map((p) => ({ name: p.name, value: byUser.get(p.id) ?? 0 }));
-    sections.push({ title: "Activity resolution updates today", rows, total: rows.reduce((s, r) => s + r.value, 0) });
+  if (metrics.includes("resolutions")) {
+    // Same rows as the Reports dashboard's "Report Cards" (REPORT_GROUPS): each lead whose most recent call
+    // today left it on a resolution in that group — i.e. the dashboard's single-day column for today, not a
+    // per-person count. (Not scoped to `peopleIds`/`roles` — the dashboard itself isn't either.) "Most recent
+    // call" there counts BOTH the raw synced telephony log (lead_call_log) AND a manually logged call
+    // (lead_activities activity_type "call", e.g. from the mobile app) — so this must check both too.
+    const [{ data: callLogToday }, { data: callActivitiesToday }] = await Promise.all([
+      admin.from("lead_call_log").select("lead_product_assignment_id").not("lead_product_assignment_id", "is", null).gte("called_at", startIso).lt("called_at", endIso),
+      admin.from("lead_activities").select("lead_product_assignment_id").eq("activity_type", "call").not("lead_product_assignment_id", "is", null).gte("created_at", startIso).lt("created_at", endIso),
+    ]);
+    const assignmentIds = [...new Set([...(callLogToday ?? []), ...(callActivitiesToday ?? [])].map((c) => c.lead_product_assignment_id).filter((id): id is string => Boolean(id)))];
+    const { data: assignments } = assignmentIds.length
+      ? await admin.from("lead_product_assignments").select("latest_resolution_id").in("id", assignmentIds).eq("is_active", true)
+      : { data: [] as { latest_resolution_id: string | null }[] };
+    const resolutionIds = [...new Set((assignments ?? []).map((a) => a.latest_resolution_id).filter((id): id is string => Boolean(id)))];
+    const { data: resolutionRows } = resolutionIds.length
+      ? await admin.from("lead_resolutions").select("id, name").in("id", resolutionIds)
+      : { data: [] as { id: string; name: string }[] };
+    const nameById = new Map((resolutionRows ?? []).map((r) => [r.id, r.name]));
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+    const groupLabelByNorm = new Map(REPORT_GROUPS.flatMap((g) => g.resolutions.map((r) => [norm(r), g.label] as const)));
+    const counts = new Map(REPORT_GROUPS.map((g) => [g.label, 0]));
+    for (const a of assignments ?? []) {
+      const name = a.latest_resolution_id ? nameById.get(a.latest_resolution_id) : null;
+      const label = name ? groupLabelByNorm.get(norm(name)) : undefined;
+      if (label) counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    const rows = REPORT_GROUPS.map((g) => ({ name: g.label, value: counts.get(g.label) ?? 0 }));
+    sections.push({ title: `Resolution report cards — ${dateLabel}`, headerLabel: "Report card", rows, total: rows.reduce((s, r) => s + r.value, 0) });
   }
 
-  const dateLabel = new Date(`${today}T00:00:00+05:30`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
   const subject = `Altus CRM — Daily Activity Report · ${dateLabel}`;
   const tableHtml = (s: (typeof sections)[number]) => `
-    <h3 style="margin:18px 0 6px;font-size:15px;">${s.title} <span style="color:#6b7280;font-weight:400;">(team total: ${s.total})</span></h3>
+    <h3 style="margin:18px 0 6px;font-size:15px;">${s.title} <span style="color:#6b7280;font-weight:400;">(total: ${s.total})</span></h3>
     <table style="width:100%;border-collapse:collapse;font-size:13px;">
-      <thead><tr style="text-align:left;border-bottom:1px solid #e5e7eb;"><th style="padding:4px 8px;">Person</th><th style="padding:4px 8px;">Count</th></tr></thead>
+      <thead><tr style="text-align:left;border-bottom:1px solid #e5e7eb;"><th style="padding:4px 8px;">${s.headerLabel ?? "Person"}</th><th style="padding:4px 8px;">Count</th></tr></thead>
       <tbody>${s.rows.map((r) => `<tr style="border-bottom:1px solid #f3f4f6;"><td style="padding:4px 8px;">${r.name}</td><td style="padding:4px 8px;">${r.value}${r.extra ? ` <span style="color:#6b7280;">(${r.extra})</span>` : ""}</td></tr>`).join("")}</tbody>
     </table>`;
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#141414;">

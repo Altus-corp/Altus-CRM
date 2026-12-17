@@ -13,5 +13,5 @@ export const REPORT_METRICS = [
   { key: "calls", label: "Calls made" },
   { key: "proposals", label: "Proposals sent" },
   { key: "meetings", label: "Meetings scheduled" },
-  { key: "resolutions", label: "Activity resolution updates" },
+  { key: "resolutions", label: "Resolution report cards (today's counts, same rows as the Reports dashboard)" },
 ] as const;
