@@ -3,6 +3,7 @@
 import { revalidatePath, updateTag } from "next/cache";
 import ExcelJS from "exceljs";
 import { requireAdmin, requireUser } from "@/app/lib/auth";
+import { verifiedMobileUser } from "@/app/lib/verified-mobile-user";
 import { isAmbassadorWorkspace } from "@/app/lib/roles";
 import { createClient } from "@/app/lib/supabase/server";
 import { createAdminClient } from "@/app/lib/supabase/admin";
@@ -2741,8 +2742,8 @@ export async function manuallyAssignLeads(formData: FormData) {
  * so any sales-side user may use it: to themselves, a Sales Manager to themselves or their own team, and an
  * admin to anyone. The `.is("assigned_to", null)` on the write makes two people claiming at once race-safe —
  * only one update actually matches a row. */
-export async function claimUnassignedLeadAssignment(formData: FormData) {
-  const user = await requireUser();
+export async function claimUnassignedLeadAssignment(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>) {
+  const user = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
   const isAdmin = user.roles.includes("admin");
   const isSalesManager = user.roles.includes("sales_manager");
   const canClaimLeads = isAdmin || isSalesManager || user.roles.some((role) => role === "sales_executive" || role === "consultant");
@@ -4446,7 +4447,7 @@ export async function attachTranscriptToProduct(formData: FormData) {
   revalidatePath("/dashboard/leads");
 }
 
-export async function updateLeadDetails(formData: FormData) {
+export async function updateLeadDetails(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>) {
   const leadId = String(formData.get("leadId") ?? "");
   const assignmentId = String(formData.get("assignmentId") ?? "");
   const rawValues = String(formData.get("values") ?? "");
@@ -4460,9 +4461,10 @@ export async function updateLeadDetails(formData: FormData) {
   if (!Array.isArray(values) || values.length > 100)
     throw new Error("Invalid lead details.");
 
-  const actor = await requireUser();
+  const mobileUser = verifiedMobileUser(presetUser); // undefined for every web call
+  const actor = mobileUser ?? await requireUser();
   const canOverrideReadOnly = actor.roles.includes("admin");
-  const { supabase, userId } = await getEditableLead(leadId, assignmentId);
+  const { supabase, userId } = await getEditableLead(leadId, assignmentId, mobileUser);
   const [
     { data: lead, error: leadError },
     { data: columns, error: columnsError },
@@ -4630,7 +4632,7 @@ export async function updateLeadDetails(formData: FormData) {
         resolutionForm.set("leadId", leadId);
         resolutionForm.set("assignmentId", assignmentId);
         resolutionForm.set("resolutionId", abandonedResolution.id);
-        await updateLeadResolutionInline(resolutionForm);
+        await updateLeadResolutionInline(resolutionForm, mobileUser);
       } catch { /* ignore — SPANCO save already succeeded */ }
     }
   }
