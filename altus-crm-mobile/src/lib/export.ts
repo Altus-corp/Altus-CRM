@@ -86,9 +86,11 @@ export async function shareExcel(table: Table) {
   await share((await excelFile(table)).uri, XLSX_TYPE, 'org.openxmlformats.spreadsheetml.sheet');
 }
 export async function sharePdf(table: Table) {
-  const printed = new File((await Print.printToFileAsync({ html: listHtml(table) })).uri);
+  // Expo Go may not open the file the printer makes (it is outside the app's own folder), so take its contents.
+  const { base64 } = await Print.printToFileAsync({ html: listHtml(table), base64: true });
+  if (!base64) throw new Error('The PDF could not be made. Please try again.');
   const file = exportFile(table.title, 'pdf');
-  await printed.move(file);
+  await file.write(base64, { encoding: 'base64' });
   await share(file.uri, 'application/pdf', 'com.adobe.pdf');
 }
 export const printList = (table: Table) => printHtml(listHtml(table));

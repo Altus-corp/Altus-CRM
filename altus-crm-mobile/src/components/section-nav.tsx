@@ -2,10 +2,10 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Sheet, SheetRow } from '@/components/sheet';
 import { ThemedText } from '@/components/themed-text';
+import { useInsets } from '@/hooks/use-insets';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth-context';
 import { useData } from '@/lib/data-context';
@@ -34,7 +34,7 @@ const offsets: Partial<Record<ModuleId, number>> = {};
 export function SectionNav({ module, page, pushed }: Props) {
   const theme = useTheme();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const insets = useInsets();
   const { user } = useAuth();
   const { leads, dash } = useData();
   const [all, setAll] = useState(false);

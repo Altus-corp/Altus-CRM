@@ -2,12 +2,12 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
 import { FlatList, Linking, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FrozenTable } from '@/components/dash-ui';
 import { Sheet, SheetRow } from '@/components/sheet';
 import { EmptyNotice } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
+import { useInsets } from '@/hooks/use-insets';
 import { useTheme } from '@/hooks/use-theme';
 import { whatsappUrl } from '@/lib/contact';
 import { attempt, emailList, printList, shareExcel, sharePdf, summaryText, whatsappText, type Table } from '@/lib/export';
@@ -109,7 +109,7 @@ export function SelectBar({ count, total, leads, onAll, onChange, onWhatsApp, on
 /** WhatsApp has no way to send to many people from a link, so each chat is opened in turn with the message filled in. */
 export function WhatsAppSheet({ leads, onClose }: { leads: MyLeadRow[]; onClose: () => void }) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useInsets();
   const [message, setMessage] = useState('');
   const [opened, setOpened] = useState<string[]>([]);
   const people = oncePerPhone(leads);

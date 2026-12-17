@@ -2,9 +2,9 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Updates from 'expo-updates';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
+import { useInsets } from '@/hooks/use-insets';
 import { useTheme } from '@/hooks/use-theme';
 
 const CHECK_MS = 30 * 60_000;
@@ -17,7 +17,7 @@ export function UpdateNotice() {
 
 function Notice() {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useInsets();
   const { isUpdatePending } = Updates.useUpdates();
   const [later, setLater] = useState(false);
   const checkedAt = useRef(0);

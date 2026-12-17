@@ -2,12 +2,12 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppHeader } from '@/components/app-header';
 import { SmallButton, Tiles } from '@/components/dash-ui';
 import { ErrorNotice } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
+import { useInsets } from '@/hooks/use-insets';
 import { useTheme } from '@/hooks/use-theme';
 import { SHEET_TYPES, importLeads, pickFile, type Picked } from '@/lib/crm-actions';
 import { useData } from '@/lib/data-context';
@@ -20,7 +20,7 @@ type Done = { message: string; imported: number; skipped: number; duplicates: nu
 export default function BulkUploadScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const insets = useInsets();
   const { dash, reload } = useData();
   const [file, setFile] = useState<Picked | null>(null);
   const [busy, setBusy] = useState(false);

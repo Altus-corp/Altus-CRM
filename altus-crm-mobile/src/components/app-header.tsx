@@ -2,13 +2,13 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AccountSheet } from '@/components/account-sheet';
 import { Avatar } from '@/components/avatar';
 import { ModuleGrid } from '@/components/module-grid';
 import { Sheet } from '@/components/sheet';
 import { ThemedText } from '@/components/themed-text';
+import { useInsets } from '@/hooks/use-insets';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth-context';
 import { useData } from '@/lib/data-context';
@@ -21,7 +21,7 @@ import { isAmbassador } from '@/types/api';
 export function AppHeader({ module, title }: { module: ModuleId; title?: string }) {
   const theme = useTheme();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const insets = useInsets();
   const { user } = useAuth();
   const { notifications } = useData();
   const [picking, setPicking] = useState(false);

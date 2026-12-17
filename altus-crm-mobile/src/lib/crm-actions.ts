@@ -1,5 +1,6 @@
 import { getDocumentAsync } from 'expo-document-picker';
-import { File, UploadType } from 'expo-file-system';
+import { Directory, File, Paths, UploadType } from 'expo-file-system';
+import { Platform } from 'react-native';
 
 import { api, type ApiResult } from './api-client';
 import { deployed, type FoundLead } from './new-leads';
@@ -25,14 +26,28 @@ type Body = Record<string, unknown>;
 
 const MB = 1024 * 1024;
 export const SHEET_TYPES = ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/csv', 'text/comma-separated-values', 'application/csv'];
+async function ownCopy(uri: string, name: string) {
+  const folder = new Directory(Paths.cache, 'uploads');
+  folder.create({ intermediates: true, idempotent: true });
+  const extension = /\.[a-z0-9]{1,8}$/i.exec(name)?.[0] ?? '';
+  const copy = new File(folder, `${Date.now()}${extension}`);
+  try {
+    await new File(uri).copy(copy);
+  } catch {
+    throw new Error('This file could not be read. Save it on the phone first, then choose it again.');
+  }
+  return copy.uri;
+}
 /** A file from the phone. Null: cancelled. Throws a message for the person when it can't be used. */
 export async function pickFile(maxMb: number, type: string | string[] = '*/*'): Promise<Picked | null> {
-  const asset = (await getDocumentAsync({ type, copyToCacheDirectory: true })).assets?.[0];
+  // Android: the picker's own copy lands where Expo Go may not read it, so the copy is made here.
+  const android = Platform.OS === 'android';
+  const asset = (await getDocumentAsync({ type, copyToCacheDirectory: !android })).assets?.[0];
   if (!asset) return null;
   const size = asset.size ?? new File(asset.uri).size ?? 0;
   if (!size) throw new Error('This file is empty or could not be read.');
   if (size > maxMb * MB) throw new Error(`Choose a file of ${maxMb} MB or smaller.`);
-  return { uri: asset.uri, name: asset.name, mime: asset.mimeType || 'application/octet-stream', size };
+  return { uri: android ? await ownCopy(asset.uri, asset.name) : asset.uri, name: asset.name, mime: asset.mimeType || 'application/octet-stream', size };
 }
 
 /** Sends a file as a form, the way a browser does. The phone streams it, so a large file doesn't fill the memory. */
