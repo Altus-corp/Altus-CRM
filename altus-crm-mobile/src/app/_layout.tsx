@@ -3,8 +3,12 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
+import { StatusBar } from 'expo-status-bar';
+
+import { Colors } from '@/constants/theme';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
+import { DataProvider } from '@/lib/data-context';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -24,10 +28,16 @@ function useProtectedRoute() {
 function RootLayoutNav() {
   useProtectedRoute();
   return (
-    <Stack>
+    <Stack screenOptions={{ headerStyle: { backgroundColor: Colors.light.accent }, headerTintColor: '#fff' }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="login" options={{ headerShown: false }} />
-      <Stack.Screen name="lead/[assignmentId]" options={{ title: 'Lead' }} />
+      <Stack.Screen name="lead/[assignmentId]/index" options={{ headerShown: false }} />
+      <Stack.Screen name="insights/[id]" options={{ headerShown: false, animation: 'none' }} />
+      <Stack.Screen name="sales/[page]" options={{ headerShown: false, animation: 'none' }} />
+      <Stack.Screen name="notifications" options={{ headerShown: false }} />
+      <Stack.Screen name="new-lead" options={{ headerShown: false, gestureEnabled: false }} />
+      <Stack.Screen name="find-leads" options={{ headerShown: false }} />
+      <Stack.Screen name="web-window" options={{ headerShown: false }} />
     </Stack>
   );
 }
@@ -36,10 +46,13 @@ export default function RootLayout() {
   const colorScheme = useColorScheme();
   return (
     <AuthProvider>
-      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-        <AnimatedSplashOverlay />
-        <RootLayoutNav />
-      </ThemeProvider>
+      <DataProvider>
+        <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+          <StatusBar style="light" />
+          <AnimatedSplashOverlay />
+          <RootLayoutNav />
+        </ThemeProvider>
+      </DataProvider>
     </AuthProvider>
   );
 }

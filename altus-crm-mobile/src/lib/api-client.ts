@@ -1,14 +1,21 @@
+import { isAuthRetryableFetchError } from '@supabase/supabase-js';
+
 import { apiBaseUrl, supabase } from './supabase-client';
 
-export type ApiResult<T> = { ok: true } & T | { ok: false; error: string };
+// `unauthorized` is set when the server answered 401 — the session may be dead (expired, password
+// changed elsewhere, account suspended), which checkSession() in auth-context.tsx finds out.
+export type ApiResult<T> = ({ ok: true } & T) | { ok: false; error: string; unauthorized?: boolean };
 
 async function request<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
-  const { data } = await supabase.auth.getSession();
+  const { data, error } = await supabase.auth.getSession();
   const token = data.session?.access_token;
-  if (!token) return { ok: false, error: 'Not signed in.' };
+  // Still signed in, but the hourly token renewal couldn't reach the server.
+  if (!token && error && isAuthRetryableFetchError(error)) return { ok: false, error: 'Unable to reach the server. Check your connection.' };
+  if (!token) return { ok: false, error: 'Not signed in.', unauthorized: true };
 
+  let response: Response;
   try {
-    const response = await fetch(`${apiBaseUrl}${path}`, {
+    response = await fetch(`${apiBaseUrl}${path}`, {
       ...init,
       headers: {
         ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
@@ -16,11 +23,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<ApiResult<T
         ...init?.headers,
       },
     });
-    const json = (await response.json()) as ApiResult<T>;
-    return json;
   } catch {
     return { ok: false, error: 'Unable to reach the server. Check your connection.' };
   }
+
+  // Separate from the network failure above so a missing/undeployed route (an HTML 404 page) is
+  // not misreported as "check your connection".
+  let json: ApiResult<T>;
+  try {
+    json = (await response.json()) as ApiResult<T>;
+  } catch {
+    return { ok: false, error: `The server sent an unexpected response (${response.status}).` };
+  }
+  if (!json.ok && response.status === 401) return { ...json, unauthorized: true };
+  return json;
 }
 
 export const api = {

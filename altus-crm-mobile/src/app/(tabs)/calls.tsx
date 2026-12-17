@@ -1,146 +1,146 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import { Pressable, RefreshControl, SectionList, StyleSheet, View } from 'react-native';
 
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
+import { ADD_LEAD_SPACE, AddLeadButton } from '@/components/add-lead';
+import { AppHeader } from '@/components/app-header';
+import { FilterBar, KpiBar } from '@/components/filter-bar';
 import { Pill } from '@/components/pill';
+import { SectionNav } from '@/components/section-nav';
+import { EmptyNotice, ErrorNotice, LoadingView } from '@/components/states';
+import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
-import { api } from '@/lib/api-client';
-import { Radius, Spacing } from '@/constants/theme';
-import type { CallLogRow } from '@/types/api';
+import { useData } from '@/lib/data-context';
+import { dayKey, dayLabel } from '@/lib/metrics';
+import { applyFilters, productLabel, type FilterDef, type FilterState, type Kpi } from '@/lib/table';
+import { Tones } from '@/constants/theme';
+import type { CallEvent } from '@/types/api';
 
-// Mirrors the web CRM's Calls tab (CallLog in components/crm2/pages.tsx): a call-log history list
-// (not "due to call") with KPI chips for totals/connected/talk time computed from the same payload.
-function fmtMinutes(totalSeconds: number) {
-  return Math.round(totalSeconds / 60);
+// The PWA's Call Log (CallLog in components/crm2/pages.tsx): filters, KPI chips, calls grouped by day.
+type CallRow = CallEvent & { leadName: string; company: string; product: string };
+const status = (c: CallRow) => (c.connected ? 'Connected' : 'Not connected');
+const direction = (c: CallRow) => (c.outgoing ? 'Outgoing' : 'Incoming');
+const FILTERS: FilterDef<CallRow>[] = [
+  { key: 'date', label: 'Call date', icon: 'calendar-outline', get: (c) => c.at, period: true },
+  { key: 'direction', label: 'Direction', icon: 'call-outline', get: direction },
+  { key: 'status', label: 'Status', icon: 'checkmark', get: status },
+  { key: 'product', label: 'Product', icon: 'grid-outline', get: (c) => c.product || '—', labelFor: productLabel },
+];
+function kpisFor(rows: CallRow[]): Kpi<CallRow>[] {
+  const connected = rows.filter((c) => c.connected).length;
+  return [
+    { key: 'all', label: 'Calls', tone: 'slate', count: rows.length },
+    { key: 'connected', label: 'Connected', tone: 'mint', count: connected, test: (c) => c.connected },
+    { key: 'not', label: 'Not connected', tone: 'rose', count: rows.length - connected, test: (c) => !c.connected },
+    { key: 'out', label: 'Outgoing', tone: 'sky', count: rows.filter((c) => c.outgoing).length, test: (c) => c.outgoing },
+    { key: 'talk', label: 'Talk minutes', tone: 'sage', count: Math.round(rows.reduce((sum, c) => sum + c.seconds, 0) / 60) },
+  ];
 }
-function fmtWhen(iso: string) {
-  const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ' · ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-}
+const duration = (seconds: number) => (seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`);
 
 export default function CallsScreen() {
   const theme = useTheme();
-  const [calls, setCalls] = useState<CallLogRow[] | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
+  const { loaded, leads, calls, dash, refreshing, refresh } = useData();
+  const [filters, setFilters] = useState<FilterState>({});
+  const [query, setQuery] = useState('');
+  const [kpi, setKpi] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    const result = await api.get<{ calls: CallLogRow[] }>('/api/mobile/calls');
-    if (!result.ok) { setError(result.error); return; }
-    setError(null);
-    setCalls(result.calls);
-  }, []);
-
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-mount, see src/lib/auth-context.tsx
-  useEffect(() => { void load(); }, [load]);
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  };
-
-  const connected = (calls ?? []).filter((c) => c.isConnected).length;
-  const talkMinutes = fmtMinutes((calls ?? []).reduce((sum, c) => sum + c.durationSeconds, 0));
-
-  if (calls === null && !error) {
-    return (
-      <ThemedView style={styles.center}>
-        <ActivityIndicator color={theme.accent} />
-      </ThemedView>
-    );
+  // Every call of the last 60 days; the mobile API's own list stops at 100 but knows the names of leads you no longer hold.
+  const failed = !dash || dash.failed.includes('calls');
+  const byLead = new Map((leads ?? []).map((l) => [l.assignmentId, l]));
+  const named = new Map((calls ?? []).map((c) => [c.id, c]));
+  const rows = (dash?.calls ?? []).map((c): CallRow => {
+    const lead = byLead.get(c.assignmentId ?? '');
+    return { ...c, leadName: lead?.name || named.get(c.id)?.leadName || '—', company: lead?.company || named.get(c.id)?.company || '', product: lead?.product ?? '' };
+  });
+  const filtered = applyFilters(rows, FILTERS, filters);
+  const kpis = kpisFor(filtered);
+  const test = kpis.find((k) => k.key === kpi)?.test;
+  const q = query.trim().toLowerCase();
+  const shown = filtered.filter((c) => (!test || test(c)) && (!q || `${c.leadName} ${c.company}`.toLowerCase().includes(q)));
+  const days = new Map<string, CallRow[]>();
+  for (const call of shown) {
+    const day = dayKey(Date.parse(call.at));
+    const list = days.get(day);
+    if (list) list.push(call);
+    else days.set(day, [call]);
   }
+  const card = { backgroundColor: theme.card, borderColor: theme.border };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.card }]} edges={['top']}>
-      <ThemedView style={[styles.topBar, { borderBottomColor: theme.border, backgroundColor: theme.card }]} type="card">
-        <ThemedText type="smallBold" themeColor="accent" style={styles.topBarTitle}>
-          Calls
-        </ThemedText>
-      </ThemedView>
-      {!!calls?.length && (
-        <ThemedView style={[styles.kpiRow, { borderBottomColor: theme.border, backgroundColor: theme.card }]} type="card">
-          <KpiChip label="Calls" value={calls.length} />
-          <KpiChip label="Connected" value={connected} />
-          <KpiChip label="Talk mins" value={talkMinutes} />
-        </ThemedView>
-      )}
-      {error && (
-        <ThemedText type="small" themeColor="accent" style={styles.error}>
-          {error}
-        </ThemedText>
-      )}
-      <FlatList
-        data={calls ?? []}
-        keyExtractor={(item) => item.id}
-        style={{ backgroundColor: theme.background }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accent} />}
-        ListEmptyComponent={!error ? <ThemedText themeColor="textSecondary" style={styles.empty}>No calls in the last 60 days.</ThemedText> : undefined}
-        renderItem={({ item }) => <CallRow item={item} />}
-      />
-    </SafeAreaView>
-  );
-}
-
-function KpiChip({ label, value }: { label: string; value: number }) {
-  const theme = useTheme();
-  return (
-    <ThemedView style={[styles.kpiChip, { backgroundColor: theme.backgroundElement }]}>
-      <ThemedText type="smallBold">{value}</ThemedText>
-      <ThemedText type="small" themeColor="textSecondary">
-        {label}
-      </ThemedText>
-    </ThemedView>
-  );
-}
-
-function CallRow({ item }: { item: CallLogRow }) {
-  const theme = useTheme();
-  const minutes = fmtMinutes(item.durationSeconds);
-  return (
-    <View style={[styles.row, { borderBottomColor: theme.border }]}>
-      <View style={styles.rowBody}>
-        <ThemedText style={styles.rowTitle} numberOfLines={1}>
-          {item.leadName}
-        </ThemedText>
-        {!!item.company && (
-          <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-            {item.company}
-          </ThemedText>
+    <View style={[styles.flex, { backgroundColor: theme.background }]}>
+      <AppHeader module="sales" />
+      <View style={styles.flex}>
+        {!loaded ? (
+          <LoadingView />
+        ) : (
+          <SectionList
+            sections={[...days].map(([day, data]) => ({ title: dayLabel(day), data }))}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={styles.content}
+            stickySectionHeadersEnabled={false}
+            keyboardShouldPersistTaps="handled"
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={theme.accent} colors={[theme.accent]} />}
+            ListHeaderComponent={
+              <View style={styles.header}>
+                {failed && <ErrorNotice message="Couldn't load your calls." onRetry={() => void refresh()} />}
+                <FilterBar defs={FILTERS} rows={rows} state={filters} onChange={setFilters} query={query} onQuery={setQuery} />
+                <KpiBar kpis={kpis} active={kpi} onPick={setKpi} />
+                <View style={[styles.top, card]} />
+              </View>
+            }
+            ListEmptyComponent={
+              failed ? undefined : (
+                <View style={[styles.empty, card]}>
+                  <EmptyNotice text={rows.length ? 'No records match these filters.' : 'No calls in the last 60 days. Calls appear here once they sync from Altus Contacts and match one of your leads.'} />
+                </View>
+              )
+            }
+            renderSectionHeader={({ section }) => (
+              <View style={[styles.group, { borderColor: theme.border }]}>
+                <ThemedText style={styles.groupTitle}>{section.title}</ThemedText>
+                <ThemedText style={styles.small} themeColor="textSecondary">{`${section.data.length} record${section.data.length === 1 ? '' : 's'}`}</ThemedText>
+              </View>
+            )}
+            renderItem={({ item }) => (
+              <Pressable disabled={!byLead.has(item.assignmentId ?? '')} onPress={() => router.push(`/lead/${item.assignmentId}`)} style={[styles.row, card, { borderLeftColor: item.connected ? Tones.mint.mark : Tones.rose.mark }]}>
+                <View style={styles.body}>
+                  <ThemedText style={styles.name} numberOfLines={1}>{item.leadName}</ThemedText>
+                  {!!item.company && <ThemedText style={styles.small} themeColor="textSecondary" numberOfLines={1}>{item.company}</ThemedText>}
+                  <View style={styles.pills}>
+                    <Pill tone={item.connected ? 'closing' : 'lost'} label={status(item)} />
+                    <Pill tone="slate" label={direction(item)} />
+                    {!!item.product && <Pill tone="slate" label={productLabel(item.product)} />}
+                  </View>
+                </View>
+                <View style={styles.meta}>
+                  <ThemedText style={styles.small} themeColor="textSecondary">{new Date(item.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</ThemedText>
+                  <ThemedText style={styles.small} themeColor="faint">{duration(item.seconds)}</ThemedText>
+                </View>
+              </Pressable>
+            )}
+          />
         )}
-        <View style={styles.pillRow}>
-          <Pill tone={item.isConnected ? 'closing' : 'lost'} label={item.isConnected ? 'Connected' : 'Not connected'} />
-          <Pill tone="slate" label={item.direction === 'incoming' ? 'Inbound' : 'Outbound'} />
-        </View>
+        <AddLeadButton />
       </View>
-      <View style={styles.rowMeta}>
-        <ThemedText type="small" themeColor="faint">
-          {fmtWhen(item.calledAt)}
-        </ThemedText>
-        {minutes > 0 && (
-          <ThemedText type="small" themeColor="faint">
-            {minutes}m
-          </ThemedText>
-        )}
-      </View>
+      <SectionNav module="sales" page="calls" />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  topBar: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, borderBottomWidth: StyleSheet.hairlineWidth },
-  topBarTitle: { fontSize: 15, letterSpacing: 0.3 },
-  kpiRow: { flexDirection: 'row', gap: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, borderBottomWidth: StyleSheet.hairlineWidth },
-  kpiChip: { flex: 1, borderRadius: Radius.small, paddingVertical: Spacing.one, paddingHorizontal: Spacing.two, alignItems: 'center' },
-  error: { paddingHorizontal: Spacing.three, paddingTop: Spacing.two, fontWeight: '600' },
-  empty: { padding: Spacing.five, textAlign: 'center' },
-  row: { flexDirection: 'row', gap: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, borderBottomWidth: StyleSheet.hairlineWidth, alignItems: 'center' },
-  rowBody: { flex: 1, gap: 5 },
-  rowTitle: { fontWeight: '700', fontSize: 14 },
-  pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
-  rowMeta: { alignItems: 'flex-end', gap: 2 },
+  flex: { flex: 1 },
+  content: { padding: 8, paddingBottom: ADD_LEAD_SPACE },
+  header: { gap: 8 },
+  top: { height: 10, borderWidth: 1, borderBottomWidth: 0, borderTopLeftRadius: 12, borderTopRightRadius: 12 },
+  empty: { borderWidth: 1, borderTopWidth: 0, borderBottomLeftRadius: 12, borderBottomRightRadius: 12, overflow: 'hidden' },
+  group: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: '#F4F4F6', borderWidth: 1 },
+  groupTitle: { fontSize: 13, lineHeight: 18, fontWeight: '700' },
+  row: { flexDirection: 'row', gap: 10, borderWidth: 1, borderTopWidth: 0, borderLeftWidth: 3, paddingHorizontal: 12, paddingVertical: 11 },
+  body: { flex: 1, gap: 4 },
+  name: { fontSize: 15, lineHeight: 20, fontWeight: '700' },
+  small: { fontSize: 12.5, lineHeight: 17 },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
+  meta: { alignItems: 'flex-end', gap: 2 },
 });

@@ -49,7 +49,7 @@ export default function FocusedScreen() {
   }
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.card }]} edges={['top']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: theme.accent }]} edges={['top']}>
       <ThemedView style={[styles.topBar, { borderBottomColor: theme.border, backgroundColor: theme.card }]} type="card">
         <ThemedText type="smallBold" themeColor="accent" style={styles.topBarTitle}>
           Focused

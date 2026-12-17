@@ -1,32 +1,29 @@
-import { Pressable, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { AppHeader } from '@/components/app-header';
+import { ModuleGrid } from '@/components/module-grid';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Avatar } from '@/components/avatar';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth-context';
+import { ROLE_LABELS } from '@/lib/roles';
 import { CardShadow, Radius, Spacing } from '@/constants/theme';
-
-const ROLE_LABELS: Record<string, string> = {
-  admin: 'Admin',
-  sales_executive: 'Sales Executive',
-  sales_manager: 'Sales Manager',
-  consultant: 'Consultant',
-  marketing_manager: 'Marketing Manager',
-  marketing_executive: 'Marketing Executive',
-  ambassador: 'Ambassador',
-};
 
 export default function MoreScreen() {
   const { user, logout } = useAuth();
   const theme = useTheme();
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]} edges={['top']}>
-      <ThemedView style={styles.container}>
+    <View style={[styles.safe, { backgroundColor: theme.background }]}>
+      <AppHeader module="dashboards" />
+      <ScrollView contentContainerStyle={styles.container}>
         <ThemedText type="title" style={styles.title}>
-          More
+          Modules
+        </ThemedText>
+        <ModuleGrid />
+        <ThemedText type="title" style={[styles.title, styles.account]}>
+          Account
         </ThemedText>
 
         <ThemedView style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }, CardShadow]}>
@@ -57,15 +54,16 @@ export default function MoreScreen() {
             Sign out
           </ThemedText>
         </Pressable>
-      </ThemedView>
-    </SafeAreaView>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  container: { flex: 1, paddingHorizontal: Spacing.three, paddingTop: Spacing.two },
-  title: { fontSize: 22, lineHeight: 28, fontWeight: '700', marginBottom: Spacing.three },
+  container: { padding: 12, paddingBottom: Spacing.five },
+  title: { fontSize: 18, lineHeight: 24, fontWeight: '500', marginBottom: Spacing.two },
+  account: { marginTop: Spacing.four },
   card: { borderWidth: 1, borderRadius: Radius.card, overflow: 'hidden' },
   person: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, padding: Spacing.three },
   personText: { gap: 2, flexShrink: 1 },

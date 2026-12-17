@@ -1,467 +1,323 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
-import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { ActivityIndicator, Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
 import { Avatar } from '@/components/avatar';
+import { BantSheet } from '@/components/bant-sheet';
+import { EditSheet } from '@/components/edit-sheet';
+import { ActivityTab, AttachmentsTab, CallsTab, ContactsTab, MeetingsTab, OverviewTab, ProductsTab, ProposalsTab } from '@/components/lead-tabs';
+import { LogCall } from '@/components/log-call';
 import { Pill } from '@/components/pill';
+import { Sheet } from '@/components/sheet';
+import { ErrorNotice, LoadingView } from '@/components/states';
+import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { api } from '@/lib/api-client';
-import { BantTone, BucketTone, CardShadow, Radius, Spacing } from '@/constants/theme';
-import { BANT_FIELD_LABELS, BANT_OPTIONS, bantCustomKey, type ActivityItem, type BantField, type MobileLeadDetail } from '@/types/api';
+import { useAuth } from '@/lib/auth-context';
+import { callLead } from '@/lib/call';
+import { mailUrl, whatsappUrl } from '@/lib/contact';
+import { useData } from '@/lib/data-context';
+import { fetchLeadExtras, type DetailField, type LeadExtras } from '@/lib/lead-detail';
+import { neighbours } from '@/lib/lead-nav';
+import { productLabel, type IconName } from '@/lib/table';
+import { openLeadOnWeb } from '@/lib/web-window';
+import { BucketTone } from '@/constants/theme';
+import type { BantField, MobileLeadDetail, MyLeadRow } from '@/types/api';
+
+const TABS = [
+  ['overview', 'Overview'], ['products', 'Products & Life Cycle'], ['activity', 'Activity'], ['calls', 'Calls'], ['meetings', 'Meetings'],
+  ['notes', 'Notes'], ['contacts', 'Contacts'], ['attachments', 'Attachments'], ['proposals', 'Proposals'],
+] as const;
+type TabKey = (typeof TABS)[number][0];
 
 export default function LeadDetailScreen() {
   const { assignmentId } = useLocalSearchParams<{ assignmentId: string }>();
+  return <LeadScreen key={assignmentId} assignmentId={assignmentId} />;
+}
+
+/** The API's copy is the freshest; the shared list adds what the API leaves out (source, focus date, empty fields…). */
+function combine(stored: MyLeadRow | undefined, fresh: MobileLeadDetail | null): MyLeadRow | undefined {
+  if (!fresh) return stored;
+  const lastCalledAt = stored?.lastCalledAt ?? fresh.lastCalledAt;
+  return { ...stored, ...fresh, lastCalledAt, bucket: fresh.bucket === 'new' && lastCalledAt ? 'approach' : fresh.bucket, custom: { ...stored?.custom, ...fresh.custom } };
+}
+
+/** Shows a saved change at once, until the reload brings the server's copy. */
+function withEdit(l: MobileLeadDetail, key: string, value: string): MobileLeadDetail {
+  if (key === 'stage') return { ...l, stage: value };
+  if (key === 'email' || key === 'phone') return { ...l, [key]: value };
+  if (key === 'first_name' || key === 'last_name') {
+    const firstName = key === 'first_name' ? value : (l.firstName ?? '');
+    const lastName = key === 'last_name' ? value : (l.lastName ?? '');
+    return { ...l, firstName, lastName, name: [firstName, lastName].filter(Boolean).join(' ') };
+  }
+  return { ...l, ...(key === 'company_name' ? { company: value } : {}), custom: { ...l.custom, [key]: value } };
+}
+
+function LeadScreen({ assignmentId }: { assignmentId: string }) {
   const theme = useTheme();
-  const [lead, setLead] = useState<MobileLeadDetail | null>(null);
-  const [activity, setActivity] = useState<ActivityItem[] | null>(null);
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { user } = useAuth();
+  const { leads, reload, reloadLead } = useData();
+  const [fresh, setFresh] = useState<MobileLeadDetail | null>(null);
+  const [extras, setExtras] = useState<LeadExtras | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [bantPicker, setBantPicker] = useState<BantField | null>(null);
-  const [logCallOpen, setLogCallOpen] = useState(false);
-  const [addNoteOpen, setAddNoteOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<'overview' | 'bant' | 'activity'>('overview');
+  const [refreshing, setRefreshing] = useState(false);
+  const [tab, setTab] = useState<TabKey>('overview');
+  const [bant, setBant] = useState<BantField | null>(null);
+  const [editing, setEditing] = useState<DetailField | null>(null);
+  const [sheet, setSheet] = useState<'call' | 'note' | null>(null);
+  const userId = user?.userId ?? '';
+  const userName = user?.displayName ?? '';
 
   const load = useCallback(async () => {
-    const [leadResult, activityResult] = await Promise.all([
-      api.get<{ lead: MobileLeadDetail }>(`/api/mobile/leads/${assignmentId}`),
-      api.get<{ activity: ActivityItem[] }>(`/api/mobile/leads/${assignmentId}/activity`),
-    ]);
-    if (!leadResult.ok) { setError(leadResult.error); return; }
+    const result = await api.get<{ lead: MobileLeadDetail }>(`/api/mobile/leads/${assignmentId}`);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
     setError(null);
-    setLead(leadResult.lead);
-    if (activityResult.ok) setActivity(activityResult.activity);
-  }, [assignmentId]);
+    setFresh(result.lead);
+    setExtras(await fetchLeadExtras(assignmentId, result.lead.leadId, { id: userId, name: userName }));
+  }, [assignmentId, userId, userName]);
+  // Also when coming back from the CRM window, where this lead may have been changed.
+  useFocusEffect(useCallback(() => { void load(); }, [load]));
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-mount, see src/lib/auth-context.tsx
-  useEffect(() => { void load(); }, [load]);
-
-  const saveBant = async (field: BantField, value: string) => {
-    setBantPicker(null);
-    setBusy(true);
-    const result = await api.post<{ message: string }>(`/api/mobile/leads/${assignmentId}/bant`, { field, value });
-    setBusy(false);
-    if (result.ok) setLead((prev) => (prev ? { ...prev, custom: { ...prev.custom, [bantCustomKey(field)]: value } } : prev));
-    else setError(result.error);
+  const lead = combine(leads?.find((l) => l.assignmentId === assignmentId), fresh);
+  const updateLists = () => (lead ? reloadLead(lead.leadId) : reload());
+  const refresh = async () => {
+    setRefreshing(true);
+    await Promise.all([load(), updateLists()]);
+    setRefreshing(false);
+  };
+  // After a save: this screen, and the shared lists behind it.
+  const saved = () => {
+    setSheet(null);
+    void load();
+    void updateLists();
   };
 
-  if (!lead && !error) {
-    return (
-      <ThemedView style={styles.center}>
-        <ActivityIndicator color={theme.accent} />
-      </ThemedView>
-    );
-  }
+  const near = neighbours(assignmentId);
+  const go = (id: string) => router.replace(`/lead/${id}`);
+  const header = (
+    <View style={{ backgroundColor: theme.accent, paddingTop: insets.top }}>
+      <View style={[styles.bar, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
+        <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/home'))} style={styles.back} hitSlop={8} accessibilityLabel="Back">
+          <Ionicons name="chevron-back" size={20} color={theme.accent} />
+          <ThemedText style={styles.barTitle} themeColor="accent">Lead</ThemedText>
+        </Pressable>
+        {near && (
+          <>
+            <BarButton icon="chevron-back" label="Previous lead" onPress={() => go(near.previous)} />
+            <ThemedText style={styles.small} themeColor="textSecondary">{near.position}</ThemedText>
+            <BarButton icon="chevron-forward" label="Next lead" onPress={() => go(near.next)} />
+          </>
+        )}
+        {lead && <BarButton icon="open-outline" label="Open full lead" onPress={() => openLeadOnWeb(lead)} />}
+      </View>
+    </View>
+  );
+
   if (!lead) {
     return (
-      <ThemedView style={styles.center}>
-        <ThemedText themeColor="accent" style={styles.errorText}>
-          {error}
-        </ThemedText>
-      </ThemedView>
+      <View style={[styles.flex, { backgroundColor: theme.background }]}>
+        {header}
+        {error ? <ErrorNotice message={error} onRetry={() => void load()} /> : <LoadingView />}
+      </View>
     );
   }
 
+  const mine = (leads ?? []).filter((l) => l.leadId === lead.leadId);
+  const products = mine.length ? mine : [lead];
+  const whatsapp = lead.phone ? whatsappUrl(lead.phone) : null;
+  const list = extras && { lead, extras, onRetry: () => void load() };
+
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]} edges={['bottom']}>
-      <ScrollView contentContainerStyle={styles.container}>
-        <ThemedView style={styles.headerRow}>
-          <Avatar name={lead.name || '—'} size={48} />
-          <ThemedView style={styles.headerText}>
-            <ThemedText type="title" style={styles.title} numberOfLines={1}>
-              {lead.name || 'Unnamed lead'}
-            </ThemedText>
-            <ThemedText themeColor="textSecondary" numberOfLines={1}>
-              {[lead.company, lead.product, lead.stage].filter(Boolean).join(' · ')}
-            </ThemedText>
-          </ThemedView>
-          <Pill tone={lead.bucket} label={BucketTone[lead.bucket].label} />
-        </ThemedView>
-
-        <ThemedView style={styles.actionsRow}>
-          {!!lead.phone && (
-            <Pressable style={[styles.actionBtn, { backgroundColor: theme.card, borderColor: theme.border }, CardShadow]} onPress={() => Linking.openURL(`tel:${lead.phone}`)}>
-              <ThemedText themeColor="ink2" style={styles.actionBtnText}>
-                Call
-              </ThemedText>
-            </Pressable>
-          )}
-          <Pressable style={[styles.actionBtn, styles.actionBtnPrimary, { backgroundColor: theme.accent }]} onPress={() => setLogCallOpen(true)}>
-            <ThemedText style={styles.actionBtnPrimaryText}>Log Call</ThemedText>
-          </Pressable>
-          <Pressable style={[styles.actionBtn, { backgroundColor: theme.card, borderColor: theme.border }, CardShadow]} onPress={() => setAddNoteOpen(true)}>
-            <ThemedText themeColor="ink2" style={styles.actionBtnText}>
-              Add Note
-            </ThemedText>
-          </Pressable>
-        </ThemedView>
-
-        <ThemedView style={[styles.tabs, { borderBottomColor: theme.border }]}>
-          {([
-            ['overview', 'Overview'],
-            ['bant', 'BANT'],
-            ['activity', 'Activity'],
-          ] as const).map(([key, label]) => (
-            <Pressable key={key} onPress={() => setTab(key)} style={[styles.tab, tab === key && { borderBottomColor: theme.accent }]}>
-              <ThemedText type="smallBold" themeColor={tab === key ? 'accent' : 'textSecondary'} style={styles.tabText}>
-                {label.toUpperCase()}
-              </ThemedText>
-            </Pressable>
-          ))}
-        </ThemedView>
-
-        {tab === 'overview' && (
-          <FieldsGrid>
-            <Field label="Phone" value={lead.phone || '—'} />
-            <Field label="Email" value={lead.email || '—'} />
-            <Field label="Resolution" value={lead.resolution || 'Not called'} />
-            <Field label="Next follow-up" value={lead.nextFollowUp ? new Date(lead.nextFollowUp).toLocaleString() : '—'} />
-          </FieldsGrid>
-        )}
-
-        {tab === 'bant' && (
-          <ThemedView style={styles.bantRow}>
-            {(Object.keys(BANT_FIELD_LABELS) as BantField[]).map((field) => {
-              const value = lead.custom[bantCustomKey(field)] ?? '';
-              const tone = BantTone[value];
+    <View style={[styles.flex, { backgroundColor: theme.background }]}>
+      {header}
+      <ScrollView stickyHeaderIndices={[1]} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.page} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={theme.accent} colors={[theme.accent]} />}>
+        <View style={[styles.profile, { backgroundColor: theme.card }]}>
+          {!!error && <ErrorNotice message={error} onRetry={() => void load()} />}
+          <View style={styles.person}>
+            <Avatar name={lead.name || '—'} size={54} photo={extras?.photo} />
+            <View style={styles.flex}>
+              <ThemedText style={styles.name}>{lead.name || 'Unnamed lead'}</ThemedText>
+              <ThemedText style={styles.sub} themeColor="textSecondary">{`${lead.company || 'No company'}${lead.phone ? ` · ${lead.phone}` : ''}`}</ThemedText>
+            </View>
+          </View>
+          <View style={styles.pills}>
+            {products.map((p) => {
+              const on = p.assignmentId === assignmentId;
               return (
-                <Pressable
-                  key={field}
-                  onPress={() => setBantPicker(field)}
-                  style={[
-                    styles.bantCell,
-                    { borderColor: theme.border, backgroundColor: tone?.bg ?? theme.backgroundElement },
-                  ]}>
-                  <ThemedText style={[styles.bantLetter, { color: tone?.ink ?? theme.faint }]}>{field.toUpperCase()}</ThemedText>
-                  <ThemedText style={[styles.bantValue, { color: tone?.ink ?? theme.textSecondary }]} numberOfLines={1}>
-                    {value || 'Select'}
-                  </ThemedText>
+                <Pressable key={p.assignmentId} disabled={on} onPress={() => go(p.assignmentId)} accessibilityState={{ selected: on }} style={[styles.product, { borderColor: on ? theme.accent : theme.border, backgroundColor: on ? theme.accentTint : theme.card }]}>
+                  <ThemedText style={styles.productText} themeColor={on ? 'accent' : 'ink2'}>{productLabel(p.product)}</ThemedText>
                 </Pressable>
               );
             })}
-          </ThemedView>
-        )}
+            <Pill tone={lead.bucket} label={BucketTone[lead.bucket].label} />
+          </View>
+          <View style={styles.actions}>
+            <Action icon="call-outline" label="Call" color={theme.accent} onPress={lead.phone ? () => callLead(lead) : undefined} />
+            <Action icon="logo-whatsapp" label="WhatsApp" color="#1D6146" url={whatsapp} />
+            <Action icon="mail-outline" label="Email" color={theme.ink2} url={lead.email ? mailUrl(lead.email) : null} />
+            <Action icon="videocam-outline" label="Meet / Zoom" color={theme.ink2} onPress={() => setTab('meetings')} />
+          </View>
+        </View>
 
-        {tab === 'activity' && (
-          activity === null ? (
-            <ActivityIndicator color={theme.accent} />
-          ) : activity.length === 0 ? (
-            <ThemedText themeColor="textSecondary">No activity yet.</ThemedText>
+        <View style={[styles.tabs, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabRow}>
+            {TABS.map(([key, label]) => (
+              <Pressable key={key} onPress={() => setTab(key)} accessibilityRole="tab" accessibilityState={{ selected: tab === key }} style={[styles.tab, tab === key && { borderBottomColor: theme.accent }]}>
+                <ThemedText style={styles.tabText} themeColor={tab === key ? 'accent' : 'textSecondary'}>{label}</ThemedText>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+
+        <View style={styles.content}>
+          {tab === 'overview' ? (
+            <OverviewTab lead={lead} owner={userName} onBant={setBant} onResolution={() => setSheet('call')} onEdit={setEditing} />
+          ) : tab === 'products' ? (
+            <ProductsTab lead={lead} products={products} onSwitch={go} onEdit={setEditing} />
+          ) : tab === 'contacts' ? (
+            <ContactsTab lead={lead} />
+          ) : !list ? (
+            !error && <ActivityIndicator color={theme.accent} style={styles.loading} />
+          ) : tab === 'activity' ? (
+            <ActivityTab key="activity" {...list} />
+          ) : tab === 'notes' ? (
+            <ActivityTab key="notes" {...list} notesOnly />
+          ) : tab === 'calls' ? (
+            <CallsTab {...list} />
+          ) : tab === 'meetings' ? (
+            <MeetingsTab {...list} />
+          ) : tab === 'attachments' ? (
+            <AttachmentsTab {...list} />
           ) : (
-            <ThemedView style={[styles.activityCard, { backgroundColor: theme.card, borderColor: theme.border }, CardShadow]}>
-              {activity.map((item, index) => (
-                <ThemedView
-                  key={item.id}
-                  style={[styles.activityRow, index > 0 && { borderTopColor: theme.border, borderTopWidth: StyleSheet.hairlineWidth }]}
-                  type="card">
-                  <ThemedView style={[styles.activityDot, { backgroundColor: theme.accent }]} />
-                  <ThemedView style={styles.activityBody} type="card">
-                    <ThemedText type="smallBold">{item.activityType.replace(/_/g, ' ')}</ThemedText>
-                    {!!item.note && (
-                      <ThemedText type="small" style={styles.activityNote}>
-                        {item.note}
-                      </ThemedText>
-                    )}
-                    <ThemedText type="small" themeColor="faint">
-                      {new Date(item.createdAt).toLocaleString()}
-                    </ThemedText>
-                  </ThemedView>
-                </ThemedView>
-              ))}
-            </ThemedView>
-          )
-        )}
+            <ProposalsTab {...list} />
+          )}
+        </View>
       </ScrollView>
 
-      {bantPicker && (
-        <OptionModal
-          title={BANT_FIELD_LABELS[bantPicker]}
-          options={BANT_OPTIONS[bantPicker]}
-          onClose={() => setBantPicker(null)}
-          onPick={(value) => void saveBant(bantPicker, value)}
-        />
-      )}
-      {logCallOpen && (
-        <LogCallModal
-          resolutions={lead.availableResolutions}
-          busy={busy}
-          onClose={() => setLogCallOpen(false)}
-          onSubmit={async (resolutionId, note, followUpAt, conversionAmount) => {
-            setBusy(true);
-            const result = await api.post<{ message: string }>(`/api/mobile/leads/${assignmentId}/calls`, { resolutionId, note, followUpAt, conversionAmount });
-            setBusy(false);
-            if (result.ok) { setLogCallOpen(false); void load(); } else setError(result.error);
+      <View style={[styles.bottom, { backgroundColor: theme.card, borderTopColor: theme.border, paddingBottom: insets.bottom + 10 }]}>
+        <Pressable onPress={() => setSheet('note')} style={[styles.button, { borderColor: theme.border }]}>
+          <Ionicons name="document-text-outline" size={17} color={theme.text} />
+          <ThemedText style={styles.buttonText}>Add note</ThemedText>
+        </Pressable>
+        <Pressable onPress={() => setSheet('call')} style={[styles.button, { backgroundColor: theme.accent, borderColor: theme.accent }]}>
+          <Ionicons name="call-outline" size={17} color="#fff" />
+          <ThemedText style={[styles.buttonText, styles.white]}>Log call</ThemedText>
+        </Pressable>
+      </View>
+
+      {bant && (
+        <BantSheet
+          assignmentId={assignmentId}
+          field={bant}
+          custom={lead.custom ?? {}}
+          onClose={() => setBant(null)}
+          onSaved={(changes) => {
+            setBant(null);
+            setFresh((prev) => prev && { ...prev, custom: { ...prev.custom, ...changes } });
+            saved();
           }}
         />
       )}
-      {addNoteOpen && (
-        <NoteModal
-          busy={busy}
-          onClose={() => setAddNoteOpen(false)}
-          onSubmit={async (note) => {
-            setBusy(true);
-            const result = await api.post<{ message: string }>(`/api/mobile/leads/${assignmentId}/notes`, { note });
-            setBusy(false);
-            if (result.ok) { setAddNoteOpen(false); void load(); } else setError(result.error);
+      {editing && (
+        <EditSheet
+          assignmentId={assignmentId}
+          field={editing}
+          onClose={() => setEditing(null)}
+          onWeb={() => { setEditing(null); openLeadOnWeb(lead); }}
+          onSaved={(values) => {
+            setEditing(null);
+            setFresh((prev) => prev && values.reduce((l, v) => withEdit(l, v.key, v.value), { ...lead, ...prev }));
+            saved();
           }}
         />
       )}
-    </SafeAreaView>
+      {sheet === 'call' && <LogCall assignmentId={assignmentId} title="Activity resolution" options={fresh?.availableResolutions} onClose={() => setSheet(null)} onSaved={saved} />}
+      {sheet === 'note' && <NoteSheet assignmentId={assignmentId} onClose={() => setSheet(null)} onSaved={saved} />}
+    </View>
   );
 }
 
-function FieldsGrid({ children }: { children: ReactNode }) {
-  return <ThemedView style={styles.fieldsGrid}>{children}</ThemedView>;
-}
-function Field({ label, value }: { label: string; value: string }) {
+function BarButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
   const theme = useTheme();
   return (
-    <ThemedView style={[styles.field, { borderColor: theme.border, backgroundColor: theme.card }]}>
-      <ThemedText type="small" themeColor="faint" style={styles.fieldLabel}>
-        {label.toUpperCase()}
-      </ThemedText>
-      <ThemedText type="smallBold" numberOfLines={1}>
-        {value}
-      </ThemedText>
-    </ThemedView>
+    <Pressable onPress={onPress} accessibilityLabel={label} hitSlop={4} style={[styles.barButton, { borderColor: theme.border }]}>
+      <Ionicons name={icon} size={17} color={theme.text} />
+    </Pressable>
   );
 }
 
-function ModalSheet({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+function Action({ icon, label, color, url, onPress }: { icon: IconName; label: string; color: string; url?: string | null; onPress?: () => void }) {
   const theme = useTheme();
+  const off = !url && !onPress;
   return (
-    <Modal transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.modalBackdrop} onPress={onClose}>
-        <Pressable onPress={(event) => event.stopPropagation()}>
-          <ThemedView style={[styles.modalSheet, { backgroundColor: theme.card }]}>{children}</ThemedView>
-        </Pressable>
-      </Pressable>
-    </Modal>
+    <Pressable disabled={off} onPress={onPress ?? (() => void Linking.openURL(url ?? ''))} accessibilityLabel={label} style={({ pressed }) => [styles.action, { borderColor: theme.border, opacity: off ? 0.35 : pressed ? 0.6 : 1 }]}>
+      <Ionicons name={icon} size={19} color={color} />
+      <ThemedText style={styles.actionText} numberOfLines={1}>{label}</ThemedText>
+    </Pressable>
   );
 }
 
-function OptionModal({ title, options, onClose, onPick }: { title: string; options: string[]; onClose: () => void; onPick: (value: string) => void }) {
-  const theme = useTheme();
-  return (
-    <ModalSheet onClose={onClose}>
-      <ThemedText type="small" themeColor="faint" style={styles.modalTitle}>
-        {title.toUpperCase()}
-      </ThemedText>
-      {options.map((option) => (
-        <Pressable key={option} style={({ pressed }) => [styles.modalOption, pressed && { backgroundColor: theme.backgroundElement }]} onPress={() => onPick(option)}>
-          <ThemedText>{option}</ThemedText>
-        </Pressable>
-      ))}
-    </ModalSheet>
-  );
-}
-
-// Same rule app/dashboard/leads/actions.ts's updateLeadResolutionInline enforces server-side:
-// "Verbal Yes", "Scheduled", "Meeting Scheduled", "Invite Again", "Tentative", "Next Month" and
-// any resolution named "Follow up" (any spacing/case) require both a follow-up date/time and a
-// note — without this, the server rejects the save with nowhere for the user to actually enter
-// the date, which is the bug this screen is fixing.
-function resolutionRequiresFollowUp(name: string) {
-  const normalized = name.trim().toLowerCase();
-  return /follow\s*up/.test(normalized) || normalized === 'verbal yes' || normalized === 'scheduled' || normalized === 'meeting scheduled' || normalized === 'invite again' || normalized === 'tentative' || normalized === 'next month';
-}
-
-// Same idea as resolutionRequiresFollowUp above, for the "Fully Paid" resolution (renamed from "Converted")
-// and "Partial Paid" — both prompt for the conversion amount instead of a follow-up date/note (see
-// app/lib/crm2/config.ts on the web side).
-function resolutionRequiresConversionAmount(name: string) {
-  return ['fully paid', 'partial paid'].includes(name.trim().toLowerCase());
-}
-
-// "Cancelled" / "Meeting Cancelled" clears the pending follow-up date and needs a note explaining
-// why — same validation app/dashboard/leads/actions.ts's updateLeadResolutionInline enforces
-// server-side, but unlike resolutionRequiresFollowUp above, no date is asked for here.
-function resolutionRequiresCancellationNote(name: string) {
-  const normalized = name.trim().toLowerCase();
-  return normalized === 'cancelled' || normalized === 'meeting cancelled';
-}
-
-function LogCallModal({ resolutions, busy, onClose, onSubmit }: { resolutions: { id: string; name: string }[]; busy: boolean; onClose: () => void; onSubmit: (resolutionId: string, note: string, followUpAt: string | null, conversionAmount: string | null) => void }) {
-  const theme = useTheme();
-  const [resolutionId, setResolutionId] = useState<string | null>(null);
-  const [note, setNote] = useState('');
-  const [followUpAt, setFollowUpAt] = useState<Date | null>(null);
-  const [showPicker, setShowPicker] = useState(false);
-  const [conversionAmount, setConversionAmount] = useState('');
-  const [validationError, setValidationError] = useState<string | null>(null);
-
-  const selectedResolution = resolutions.find((r) => r.id === resolutionId);
-  const needsFollowUp = Boolean(selectedResolution && resolutionRequiresFollowUp(selectedResolution.name));
-  const needsConversionAmount = Boolean(selectedResolution && resolutionRequiresConversionAmount(selectedResolution.name));
-  const needsCancellationNote = Boolean(selectedResolution && resolutionRequiresCancellationNote(selectedResolution.name));
-  // Computed once per modal open rather than inline in render/JSX props, which the React Compiler
-  // flags as an impure render (new Date()/Date.now() would otherwise re-evaluate every re-render).
-  const now = useMemo(() => new Date(), []);
-  const defaultFollowUp = useMemo(() => new Date(now.getTime() + 60 * 60 * 1000), [now]);
-
-  const openPicker = () => {
-    const initial = followUpAt ?? defaultFollowUp;
-    if (Platform.OS === 'android') {
-      DateTimePickerAndroid.open({
-        value: initial,
-        mode: 'date',
-        minimumDate: now,
-        onChange: (dateEvent, pickedDate) => {
-          if (dateEvent.type !== 'set' || !pickedDate) return;
-          DateTimePickerAndroid.open({
-            value: pickedDate,
-            mode: 'time',
-            onChange: (timeEvent, pickedTime) => {
-              if (timeEvent.type === 'set' && pickedTime) setFollowUpAt(pickedTime);
-            },
-          });
-        },
-      });
-    } else {
-      setShowPicker(true);
-    }
-  };
-
-  const submit = () => {
-    if (!resolutionId) return;
-    if (needsFollowUp && !followUpAt) return setValidationError('Choose a follow-up date and time.');
-    if (needsFollowUp && !note.trim()) return setValidationError('Add a follow-up note.');
-    if (needsCancellationNote && !note.trim()) return setValidationError('Add a note explaining why this was cancelled.');
-    const amountValue = Number(conversionAmount);
-    if (needsConversionAmount && (!conversionAmount || Number.isNaN(amountValue) || amountValue <= 0)) return setValidationError('Enter the conversion amount.');
-    setValidationError(null);
-    onSubmit(resolutionId, note, followUpAt ? followUpAt.toISOString() : null, needsConversionAmount ? conversionAmount : null);
-  };
-
-  return (
-    <ModalSheet onClose={onClose}>
-      <ThemedText type="small" themeColor="faint" style={styles.modalTitle}>
-        LOG CALL
-      </ThemedText>
-      {resolutions.map((resolution) => (
-        <Pressable key={resolution.id} style={styles.modalOption} onPress={() => { setResolutionId(resolution.id); setValidationError(null); }}>
-          <ThemedText themeColor={resolution.id === resolutionId ? 'accent' : 'text'} style={resolution.id === resolutionId ? styles.modalOptionSelected : undefined}>
-            {resolution.name}
-          </ThemedText>
-        </Pressable>
-      ))}
-
-      {needsFollowUp && (
-        <Pressable onPress={openPicker} style={[styles.modalInput, { borderColor: theme.border }]}>
-          <ThemedText themeColor={followUpAt ? 'text' : 'faint'}>
-            {followUpAt ? followUpAt.toLocaleString() : 'Select follow-up date & time *'}
-          </ThemedText>
-        </Pressable>
-      )}
-      {Platform.OS === 'ios' && showPicker && (
-        <DateTimePicker
-          value={followUpAt ?? defaultFollowUp}
-          mode="datetime"
-          minimumDate={now}
-          onChange={(event, pickedDate) => {
-            setShowPicker(false);
-            if (event.type === 'set' && pickedDate) setFollowUpAt(pickedDate);
-          }}
-        />
-      )}
-
-      <TextInput
-        value={note}
-        onChangeText={setNote}
-        placeholder={needsFollowUp ? 'Follow-up note *' : needsCancellationNote ? 'Why was this cancelled? *' : 'Note (optional)'}
-        placeholderTextColor={theme.faint}
-        style={[styles.modalInput, { color: theme.text, borderColor: theme.border }]}
-      />
-
-      {needsConversionAmount && (
-        <TextInput
-          value={conversionAmount}
-          onChangeText={setConversionAmount}
-          placeholder="Conversion amount *"
-          placeholderTextColor={theme.faint}
-          keyboardType="decimal-pad"
-          style={[styles.modalInput, { color: theme.text, borderColor: theme.border }]}
-        />
-      )}
-
-      {validationError && (
-        <ThemedText type="small" themeColor="accent" style={styles.errorText}>
-          {validationError}
-        </ThemedText>
-      )}
-
-      <Pressable
-        disabled={!resolutionId || busy}
-        style={[styles.modalSubmit, { backgroundColor: theme.accent }, (!resolutionId || busy) && styles.buttonDisabled]}
-        onPress={submit}>
-        <ThemedText style={styles.modalSubmitText}>{busy ? 'Saving…' : 'Save'}</ThemedText>
-      </Pressable>
-    </ModalSheet>
-  );
-}
-
-function NoteModal({ busy, onClose, onSubmit }: { busy: boolean; onClose: () => void; onSubmit: (note: string) => void }) {
+function NoteSheet({ assignmentId, onClose, onSaved }: { assignmentId: string; onClose: () => void; onSaved: () => void }) {
   const theme = useTheme();
   const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const off = !note.trim() || busy;
+  const save = async () => {
+    setBusy(true);
+    const result = await api.post<{ message: string }>(`/api/mobile/leads/${assignmentId}/notes`, { note: note.trim() });
+    setBusy(false);
+    if (result.ok) onSaved();
+    else Alert.alert("Couldn't save the note", result.error);
+  };
   return (
-    <ModalSheet onClose={onClose}>
-      <ThemedText type="small" themeColor="faint" style={styles.modalTitle}>
-        ADD NOTE
-      </ThemedText>
-      <TextInput
-        value={note}
-        onChangeText={setNote}
-        placeholder="Write a note…"
-        placeholderTextColor={theme.faint}
-        multiline
-        style={[styles.modalInput, styles.modalTextarea, { color: theme.text, borderColor: theme.border }]}
-      />
-      <Pressable disabled={!note.trim() || busy} style={[styles.modalSubmit, { backgroundColor: theme.accent }, (!note.trim() || busy) && styles.buttonDisabled]} onPress={() => onSubmit(note.trim())}>
-        <ThemedText style={styles.modalSubmitText}>{busy ? 'Saving…' : 'Save'}</ThemedText>
-      </Pressable>
-    </ModalSheet>
+    <Sheet
+      title="Add note"
+      onClose={onClose}
+      footer={
+        <Pressable disabled={off} onPress={() => void save()} style={[styles.button, { backgroundColor: theme.accent, borderColor: theme.accent, opacity: off ? 0.5 : 1 }]}>
+          <ThemedText style={[styles.buttonText, styles.white]}>{busy ? 'Saving…' : 'Save'}</ThemedText>
+        </Pressable>
+      }>
+      <TextInput autoFocus value={note} onChangeText={setNote} placeholder="Write a note…" placeholderTextColor={theme.faint} multiline style={[styles.input, { color: theme.text, borderColor: theme.border }]} />
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  container: { padding: Spacing.three, gap: Spacing.one, paddingBottom: Spacing.six },
-  errorText: { fontWeight: '600' },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, marginBottom: Spacing.three },
-  headerText: { flex: 1, gap: 2 },
-  title: { fontSize: 20, lineHeight: 26, fontWeight: '700' },
-  actionsRow: { flexDirection: 'row', gap: Spacing.two, marginBottom: Spacing.four },
-  actionBtn: { flex: 1, borderRadius: Radius.small, borderWidth: 1, paddingVertical: Spacing.two, alignItems: 'center' },
-  actionBtnText: { fontWeight: '700', fontSize: 13 },
-  actionBtnPrimary: { borderWidth: 0 },
-  actionBtnPrimaryText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
-  tabs: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, marginBottom: Spacing.three },
-  tab: { paddingVertical: Spacing.two, paddingHorizontal: Spacing.two, marginRight: Spacing.one, borderBottomWidth: 2, borderBottomColor: 'transparent' },
-  tabText: { letterSpacing: 0.4 },
-  fieldsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  field: { width: '47%', borderWidth: 1, borderRadius: Radius.small, paddingHorizontal: Spacing.two, paddingVertical: Spacing.two },
-  fieldLabel: { fontWeight: '700', letterSpacing: 0.6, marginBottom: 3, fontSize: 9 },
-  bantRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  bantCell: { borderRadius: Radius.small, borderWidth: 1, paddingHorizontal: Spacing.two, paddingVertical: Spacing.two, minWidth: 74 },
-  bantLetter: { fontWeight: '700', fontSize: 10, letterSpacing: 0.5 },
-  bantValue: { fontWeight: '700', fontSize: 12, marginTop: 2 },
-  activityCard: { borderWidth: 1, borderRadius: Radius.card, overflow: 'hidden' },
-  activityRow: { flexDirection: 'row', gap: Spacing.two, padding: Spacing.two },
-  activityDot: { width: 7, height: 7, borderRadius: 4, marginTop: 6 },
-  activityBody: { flex: 1, gap: 2 },
-  activityNote: { opacity: 0.9 },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(20,20,24,0.38)', justifyContent: 'flex-end' },
-  modalSheet: { padding: Spacing.three, borderTopLeftRadius: Spacing.three, borderTopRightRadius: Spacing.three, gap: Spacing.one },
-  modalTitle: { marginBottom: Spacing.two, fontWeight: '700', letterSpacing: 0.6 },
-  modalOption: { paddingVertical: Spacing.two },
-  modalOptionSelected: { fontWeight: '700' },
-  modalInput: { borderWidth: 1, borderRadius: Radius.small, paddingHorizontal: Spacing.two, paddingVertical: Spacing.two, marginTop: Spacing.two },
-  modalTextarea: { minHeight: 90, textAlignVertical: 'top' },
-  modalSubmit: { borderRadius: Radius.small, paddingVertical: Spacing.two, alignItems: 'center', marginTop: Spacing.three },
-  modalSubmitText: { color: '#ffffff', fontWeight: '700' },
-  buttonDisabled: { opacity: 0.5 },
+  flex: { flex: 1 },
+  white: { color: '#fff' },
+  bar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 8, borderBottomWidth: 1 },
+  back: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  barTitle: { fontSize: 15.5, lineHeight: 21, fontWeight: '700' },
+  barButton: { width: 34, height: 34, borderRadius: 9, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  small: { fontSize: 12, lineHeight: 16 },
+  page: { paddingBottom: 24 },
+  profile: { padding: 12, gap: 12 },
+  person: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  name: { fontSize: 18, lineHeight: 24, fontWeight: '700' },
+  sub: { fontSize: 13, lineHeight: 18 },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  product: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
+  productText: { fontSize: 12, lineHeight: 17, fontWeight: '700' },
+  actions: { flexDirection: 'row', gap: 8 },
+  action: { flex: 1, alignItems: 'center', gap: 3, borderWidth: 1, borderRadius: 10, paddingVertical: 9 },
+  actionText: { fontSize: 11, lineHeight: 15, fontWeight: '700' },
+  tabs: { borderBottomWidth: 1 },
+  tabRow: { paddingHorizontal: 6 },
+  tab: { paddingHorizontal: 10, paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: 'transparent' },
+  tabText: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
+  content: { padding: 8, gap: 8 },
+  loading: { padding: 32 },
+  bottom: { flexDirection: 'row', gap: 10, paddingHorizontal: 12, paddingTop: 10, borderTopWidth: 1 },
+  button: { flex: 1, flexDirection: 'row', height: 44, gap: 7, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  buttonText: { fontSize: 14.5, lineHeight: 20, fontWeight: '700' },
+  input: { borderWidth: 1, borderRadius: 9, padding: 12, margin: 16, minHeight: 110, textAlignVertical: 'top', fontSize: 14.5 },
 });

@@ -1,0 +1,416 @@
+import { supabase } from './supabase-client';
+import type { BucketKey, CallEvent, CrmNotification, DashboardData, MeetingEvent, MeetingRow, MessageTemplate, MyLeadRow, MyTargets } from '@/types/api';
+
+// Read-only details the web shows but /api/mobile/* doesn't return (activity dates, custom fields, targets,
+// call events, notifications…). Read with the signed-in user's own session, so the database's row-level
+// security decides what is visible. Every read here is optional: on failure the app says so and shows less.
+// Business writes must NOT go through here — they belong to the API, which applies the CRM's rules.
+const PAGE = 1000;
+const ID_BATCH = 100;
+// Smaller than the others: each lead also brings its latest activity.
+const LEADS_PAGE = 500;
+const DAY = 86_400_000;
+// Same fallbacks as the web (config.ts DEFAULT_TARGETS.sales).
+const DEFAULT_TARGETS: MyTargets = { demos: 3, references: 15, ambassadors: 3, callsPerDay: 60, meetings: 3, focusedCalls: 20, activity: {} };
+// Used when an admin hasn't moved an outcome to another stage (config.ts DEFAULT_RESOLUTION_BUCKETS).
+const DEFAULT_BUCKETS: Partial<Record<BucketKey, string[]>> = {
+  closing: ['verbal yes', 'agreement sent', 'agreement signed/ waived', 'agreement signed / waived', 'agreement signed', 'proposal signed', 'delivered', 'already done', 'fully paid'],
+  negotiation: ['negotiation', 'negotiation/ queries', 'negotiation / queries', 'proposal sent', 'proposal drafted'],
+  followup: ['follow up', 'call back', 'call for next', 'i will get back', 'demo given', 'meeting scheduled', 'invite again', 'tentative', 'registered'],
+  lost: ['not interested', 'lost', 'dnd', 'wrong number', 'junk lead', 'meeting cancelled', 'abandoned', 'cancelled', 'old, graduate'],
+};
+const defaultBucket = (name: string) =>
+  (Object.keys(DEFAULT_BUCKETS) as BucketKey[]).find((bucket) => DEFAULT_BUCKETS[bucket]?.includes(name.trim().toLowerCase())) ?? 'approach';
+
+type Result = PromiseLike<{ data: unknown; error: { message: string } | null }>;
+async function rowsOf<T>(query: Result): Promise<T[]> {
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return (data ?? []) as T[];
+}
+async function allRows<T>(page: (from: number, to: number) => Result): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const rows = await rowsOf<T>(page(from, from + PAGE - 1));
+    out.push(...rows);
+    if (rows.length < PAGE) return out;
+  }
+}
+const fullName = (r: { first_name: string | null; last_name: string | null }) => [r.first_name, r.last_name].filter(Boolean).join(' ') || 'Lead';
+
+type LeadJoin = {
+  lead_number: string | number | null; created_at: string | null; updated_at: string | null; lead_database: string | null; first_name: string | null; last_name: string | null;
+  phone: string | null; email: string | null; ambassador_imported_by: string | null; channel_partner_ids: string[] | null; custom_data?: CustomData;
+};
+type CustomData = Record<string, unknown> | null;
+type Joined<T> = T | T[] | null;
+type Activity = { created_at: string };
+type AssignmentRow = {
+  id: string; lead_id: string; assigned_at: string | null; updated_at: string | null; focused_on: string | null; is_new_inbound: boolean | null; latest_resolution_id: string | null;
+  ambassador_user_id: string | null; next_follow_up_at: string | null;
+  product: Joined<{ code: string }>; stage: Joined<{ name: string }>; resolution: Joined<{ name: string }>;
+  last: Activity[]; last_call: Activity[];
+  lead: Joined<LeadJoin>;
+};
+const one = <T,>(v: Joined<T> | undefined) => (Array.isArray(v) ? v[0] : v) ?? null;
+
+const LEAD_FIELDS = 'lead_number, created_at, updated_at, lead_database, first_name, last_name, phone, email, ambassador_imported_by, channel_partner_ids';
+const ROW_FIELDS =
+  'id, lead_id, assigned_at, updated_at, focused_on, is_new_inbound, latest_resolution_id, ambassador_user_id, next_follow_up_at, product:lead_products(code), stage:lead_stages(name), resolution:lead_resolutions(name), last:lead_activities(created_at), last_call:lead_activities(created_at)';
+
+/** My active leads, with only the latest activity and latest logged call of each. The custom fields are by far
+ * the largest part, so they come along only when asked for. */
+async function leadRows(userId: string, withCustom: boolean, leadId?: string): Promise<AssignmentRow[]> {
+  const out: AssignmentRow[] = [];
+  for (;;) {
+    let query = supabase
+      .from('lead_product_assignments')
+      .select(`${ROW_FIELDS}, lead:leads!inner(${LEAD_FIELDS}${withCustom ? ', custom_data' : ''})`)
+      .eq('assigned_to', userId)
+      .eq('is_active', true)
+      .order('created_at', { referencedTable: 'last', ascending: false })
+      .limit(1, { referencedTable: 'last' })
+      .eq('last_call.activity_type', 'call')
+      .order('created_at', { referencedTable: 'last_call', ascending: false })
+      .limit(1, { referencedTable: 'last_call' });
+    if (leadId) query = query.eq('lead_id', leadId);
+    // Go on after the last id instead of counting rows: a lead that leaves the list meanwhile can't make another one slip through.
+    const after = out.at(-1)?.id;
+    if (after) query = query.gt('id', after);
+    const rows = await rowsOf<AssignmentRow>(query.order('id').limit(LEADS_PAGE));
+    out.push(...rows);
+    if (rows.length < LEADS_PAGE) return out;
+  }
+}
+
+/** Changes whenever the custom fields may have. The CRM doesn't update the lead's own time on every edit, but it
+ * does record an activity for it, so both count. */
+const stampOf = (row: AssignmentRow) => `${one(row.lead)?.updated_at ?? ''}|${row.last[0]?.created_at ?? ''}`;
+
+const textValues = (data: CustomData | undefined) => {
+  const custom: Record<string, string> = {};
+  for (const [key, value] of Object.entries(data ?? {})) if (value != null && typeof value !== 'object') custom[key] = String(value);
+  return custom;
+};
+/** Custom fields by lead id: read again only for the leads that changed since `known`. */
+async function customFields(rows: AssignmentRow[], known: MyLeadRow[]): Promise<Map<string, Record<string, string>>> {
+  const before = new Map(known.map((l) => [l.assignmentId, l]));
+  const custom = new Map(known.flatMap((l) => (l.custom ? [[l.leadId, l.custom] as const] : [])));
+  const changed = [...new Set(rows.filter((r) => !custom.has(r.lead_id) || before.get(r.id)?.stamp !== stampOf(r)).map((r) => r.lead_id))];
+  for (let i = 0; i < changed.length; i += ID_BATCH) {
+    const read = await rowsOf<{ id: string; custom_data: CustomData }>(supabase.from('leads').select('id, custom_data').in('id', changed.slice(i, i + ID_BATCH)));
+    for (const lead of read) custom.set(lead.id, textValues(lead.custom_data));
+  }
+  return custom;
+}
+
+/** The same pick as the web: the ambassador the lead is shared with, else the one who sent it in. */
+const ambassadorOf = (lead: LeadJoin | null) => lead?.channel_partner_ids?.[0] ?? lead?.ambassador_imported_by ?? null;
+
+/** Names by account id: from the ambassadors among my own leads, then from the profiles this person may read.
+ * An empty name means it was looked up and isn't available. */
+async function ambassadorNames(rows: AssignmentRow[], known: Record<string, string>): Promise<Record<string, string>> {
+  const names = { ...known };
+  for (const row of rows) if (row.ambassador_user_id) names[row.ambassador_user_id] = fullName(one(row.lead) ?? { first_name: null, last_name: null });
+  const unknown = [...new Set(rows.map((row) => ambassadorOf(one(row.lead))))].filter((id): id is string => !!id && !(id in names));
+  for (let i = 0; i < unknown.length; i += ID_BATCH) {
+    const ids = unknown.slice(i, i + ID_BATCH);
+    const { data, error } = await supabase.from('profiles').select('id, first_name, last_name, full_name').in('id', ids);
+    if (error) continue;
+    for (const id of ids) names[id] = '';
+    for (const p of data ?? []) names[p.id] = [p.first_name, p.last_name].filter(Boolean).join(' ') || p.full_name || '';
+  }
+  return names;
+}
+
+const later = (a: string | null | undefined, b: string | null | undefined) => (!a ? (b ?? null) : !b ? a : Date.parse(a) >= Date.parse(b) ? a : b);
+const newestFirst = (a: MyLeadRow, b: MyLeadRow) => {
+  const x = `${a.updatedAt ?? ''} ${a.assignmentId}`;
+  const y = `${b.updatedAt ?? ''} ${b.assignmentId}`;
+  return x < y ? 1 : x > y ? -1 : 0;
+};
+
+/** My synced phone calls count as activity next to what is logged on the lead, like on the web. */
+export function withCalls(leads: MyLeadRow[], calls: CallEvent[]): MyLeadRow[] {
+  const latest = new Map<string, string>();
+  for (const c of calls) if (c.assignmentId) latest.set(c.assignmentId, later(latest.get(c.assignmentId), c.at) ?? c.at);
+  return leads.map((lead) => {
+    const call = latest.get(lead.assignmentId);
+    if (!call) return lead;
+    const lastCalledAt = later(lead.lastCalledAt, call);
+    // Web rule: no outcome yet but already called counts as Approach, not New.
+    return { ...lead, lastCalledAt, lastActivityAt: later(lead.lastActivityAt, call), bucket: lead.bucket === 'new' && !lead.resolution ? 'approach' : lead.bucket };
+  });
+}
+
+/**
+ * My leads, newest change first. `known` (what the app already has) saves reading unchanged custom fields again;
+ * without it everything is read. `leadId` reads just that lead, in every product I have it in. Throws when it can't be read.
+ */
+export async function fetchLeads(userId: string, settings: Settings, known: MyLeadRow[] | null, leadId?: string): Promise<{ leads: MyLeadRow[]; names: Record<string, string> }> {
+  const all = !known || !!leadId;
+  const rows = await leadRows(userId, all, leadId);
+  const [custom, names] = await Promise.all([
+    all ? new Map(rows.map((row) => [row.lead_id, textValues(one(row.lead)?.custom_data)])) : customFields(rows, known),
+    ambassadorNames(rows, settings.names),
+  ]);
+  const leads = rows.map((row): MyLeadRow => {
+    const lead = one(row.lead);
+    const fields = custom.get(row.lead_id) ?? {};
+    const resolution = one(row.resolution)?.name || null;
+    const ambassador = ambassadorOf(lead);
+    const lastCalledAt = row.last_call[0]?.created_at ?? null;
+    return {
+      assignmentId: row.id,
+      leadId: row.lead_id,
+      name: [lead?.first_name, lead?.last_name].filter(Boolean).join(' '),
+      company: fields.company_name ?? '',
+      phone: lead?.phone ?? '',
+      email: lead?.email ?? '',
+      product: one(row.product)?.code ?? 'UNCATEGORIZED',
+      stage: one(row.stage)?.name || null,
+      resolution,
+      bucket: !row.latest_resolution_id || !resolution ? (lastCalledAt ? 'approach' : 'new') : (settings.buckets[row.latest_resolution_id] ?? defaultBucket(resolution)),
+      nextFollowUp: row.next_follow_up_at,
+      lastCalledAt,
+      lastActivityAt: row.last[0]?.created_at ?? null,
+      createdAt: lead?.created_at ?? null,
+      source: (lead?.lead_database ?? '').replace(/_/g, ' '),
+      priority: fields.priority ?? '',
+      focusedOn: row.focused_on,
+      isNew: !!row.is_new_inbound,
+      assignedAt: row.assigned_at,
+      updatedAt: row.updated_at,
+      resolutionId: row.latest_resolution_id,
+      hasAccount: !!row.ambassador_user_id,
+      // The web reads lead_channel_partners, which a sales executive can't; channel_partner_ids is its copy on the lead.
+      fromAmbassador: !!lead?.ambassador_imported_by || !!lead?.channel_partner_ids?.length,
+      ambassador: ambassador ? names[ambassador] || 'Name not available' : 'None',
+      leadNumber: lead?.lead_number == null ? '' : String(lead.lead_number),
+      firstName: lead?.first_name ?? '',
+      lastName: lead?.last_name ?? '',
+      custom: fields,
+      stamp: stampOf(row),
+    };
+  });
+  return { leads: leads.sort(newestFirst), names };
+}
+
+/** Puts a lead that was just read again back into the list; it may have left it, or come in under another product. */
+export const replaceLead = (leads: MyLeadRow[], leadId: string, fresh: MyLeadRow[]) => [...leads.filter((l) => l.leadId !== leadId), ...fresh].sort(newestFirst);
+
+/** The shorter list from the API, used when the leads can't be read directly: what is already known fills it up. */
+export function fillFromKnown(leads: MyLeadRow[], known: MyLeadRow[] | null): { leads: MyLeadRow[]; complete: boolean } {
+  const before = new Map(known?.map((l) => [l.assignmentId, l]));
+  return {
+    complete: leads.every((l) => before.has(l.assignmentId)),
+    leads: leads.map((lead) => {
+      const old = before.get(lead.assignmentId);
+      const lastCalledAt = later(lead.lastCalledAt, old?.lastCalledAt);
+      return { ...old, ...lead, lastCalledAt, lastActivityAt: later(old?.lastActivityAt, lead.lastCalledAt), bucket: lead.bucket === 'new' && lastCalledAt ? 'approach' : lead.bucket };
+    }),
+  };
+}
+
+type MeetingDbRow = { id: string; start_time: string; created_at: string | null; lead_id: string | null };
+
+/** Runs reads that may each fail on their own; `failed` gathers the names of those that did. */
+function parts() {
+  const failed: string[] = [];
+  const part = async <T,>(name: string, otherwise: T, load: () => Promise<T>): Promise<T> => {
+    try {
+      return await load();
+    } catch {
+      if (!failed.includes(name)) failed.push(name);
+      return otherwise;
+    }
+  };
+  return { failed, part };
+}
+
+/** What an admin sets up: products, stages, outcomes, columns, rules. It rarely changes, so it is kept for a day. */
+export type Settings = Pick<DashboardData, 'resolutions' | 'products' | 'columns' | 'hygiene'> & {
+  /** 0 when a part could not be read, so the next refresh tries again. */
+  savedAt: number;
+  /** The LMS link depends on them. */
+  roles: string;
+  /** Outcomes an admin moved to another priority stage, by id. */
+  buckets: Record<string, BucketKey>;
+  lmsUrl: string | null;
+  /** Ambassador names by account id, looked up as leads need them. */
+  names: Record<string, string>;
+  failed: string[];
+};
+const NO_SETTINGS: Settings = { savedAt: 0, roles: '', resolutions: [], buckets: {}, products: [], columns: [], hygiene: [], lmsUrl: null, names: {}, failed: [] };
+export const settingsCurrent = (settings: Settings | null, roles: string): settings is Settings =>
+  !!settings && settings.roles === roles && Date.now() - settings.savedAt < DAY && settings.savedAt <= Date.now();
+
+/** A part that can't be read keeps what `known` had. */
+export async function fetchSettings(roles: string, known: Settings | null): Promise<Settings> {
+  const old = known ?? NO_SETTINGS;
+  const { failed, part } = parts();
+  const [outcomes, products, columns, rules, lmsUrl] = await Promise.all([
+    part('outcomes', { resolutions: old.resolutions, buckets: old.buckets }, async () => {
+      const [names, moved] = await Promise.all([
+        rowsOf<{ id: string; name: string }>(supabase.from('lead_resolutions').select('id, name').eq('is_active', true).order('name')),
+        rowsOf<{ resolution_id: string; bucket: BucketKey }>(supabase.from('crm_resolution_buckets').select('resolution_id, bucket')),
+      ]);
+      const buckets = Object.fromEntries(moved.map((m) => [m.resolution_id, m.bucket]));
+      return { buckets, resolutions: names.map((r) => ({ id: r.id, name: r.name, bucket: buckets[r.id] ?? defaultBucket(r.name) })) };
+    }),
+    part('products', old.products, async () => {
+      const [rows, stages] = await Promise.all([
+        rowsOf<{ id: string; code: string }>(supabase.from('lead_products').select('id, code').eq('is_active', true).order('code')),
+        rowsOf<{ product_id: string; name: string }>(supabase.from('lead_stages').select('product_id, name').eq('is_active', true).order('position')),
+      ]);
+      return rows.map((p) => ({ code: p.code, stages: stages.filter((s) => s.product_id === p.id).map((s) => s.name) }));
+    }),
+    part('data hygiene rules', old.columns, async () =>
+      (
+        await rowsOf<{ field_key: string; label: string | null; source: string | null; computed_from: string[] | null; field_type: string | null; options: string[] | null }>(
+          supabase.from('lead_table_columns').select('field_key, label, source, computed_from, field_type, options').order('position'),
+        )
+      ).map((c) => ({ key: c.field_key, label: c.label ?? c.field_key, source: c.source ?? '', computedFrom: Array.isArray(c.computed_from) ? c.computed_from : [], type: c.field_type ?? 'text', options: Array.isArray(c.options) ? c.options : [] })),
+    ),
+    part('data hygiene rules', old.hygiene, async () =>
+      (
+        await rowsOf<{ field_key: string; label: string; from_bucket: BucketKey | null }>(supabase.from('crm_hygiene_rules').select('field_key, label, from_bucket').eq('is_active', true))
+      ).map((h) => ({ key: h.field_key, label: h.label, fromBucket: h.from_bucket ?? 'followup' })),
+    ),
+    fetchLmsUrl(roles.split(',')),
+  ]);
+  // With no rules set up, the web checks Email plus the first 12 custom columns.
+  const hygiene: DashboardData['hygiene'] = rules.length
+    ? rules
+    : [{ key: 'email', label: 'Email', fromBucket: 'followup' }, ...columns.filter((c) => c.source === 'custom').slice(0, 12).map((c) => ({ key: c.key, label: c.label, fromBucket: 'followup' as const }))];
+  const complete = !failed.length && lmsUrl !== undefined;
+  return { savedAt: complete ? Date.now() : 0, roles, ...outcomes, products, columns, hygiene, lmsUrl: lmsUrl === undefined ? (old.roles === roles ? old.lmsUrl : null) : lmsUrl, names: complete ? {} : old.names, failed };
+}
+
+type Events = Pick<DashboardData, 'calls' | 'meetings' | 'references' | 'failed'>;
+/** My calls, meetings and references of the last 60 days. With `known`, only the newest calls are read again and a
+ * part that can't be read keeps what it had. */
+export async function fetchEvents(userId: string, known: Events | null, everyCall: boolean): Promise<Events> {
+  const since = new Date(Date.now() - 60 * DAY).toISOString();
+  const recent = (at: string) => Date.parse(at) >= Date.parse(since);
+  const oldCalls = known?.calls.filter((c) => recent(c.at)) ?? [];
+  // The phone sync adds calls from up to a day before the latest one it has; the second day is to be safe.
+  const callsFrom = everyCall || !oldCalls.length ? since : new Date(Math.max(Date.parse(since), Date.parse(oldCalls[0].at) - 2 * DAY)).toISOString();
+  const { failed, part } = parts();
+  const meetings = (table: string, kind: MeetingRow['kind']) =>
+    part('meetings', known?.meetings.filter((m) => m.kind === kind && recent(m.at)) ?? [], async () =>
+      (await rowsOf<MeetingDbRow>(supabase.from(table).select('id, start_time, created_at, lead_id').eq('host_user_id', userId).gte('start_time', since).limit(PAGE))).map(
+        (m): MeetingEvent => ({ id: m.id, kind, at: m.start_time, sentAt: m.created_at ?? m.start_time, leadId: m.lead_id, leadName: 'Lead' }),
+      ),
+    );
+
+  const [calls, zoom, meet, references] = await Promise.all([
+    part('calls', oldCalls, async () => {
+      const read = await allRows<{ id: string; called_at: string; is_connected: boolean | null; direction: string | null; duration_seconds: number | null; lead_product_assignment_id: string | null }>((from, to) =>
+        supabase
+          .from('lead_call_log')
+          .select('id, called_at, is_connected, direction, duration_seconds, lead_product_assignment_id')
+          .eq('user_id', userId)
+          .gte('called_at', callsFrom)
+          .order('called_at', { ascending: false })
+          .order('id')
+          .range(from, to),
+      );
+      const fresh = read.map((c): CallEvent => ({ id: c.id, at: c.called_at, connected: !!c.is_connected, outgoing: c.direction !== 'incoming', seconds: Number(c.duration_seconds) || 0, assignmentId: c.lead_product_assignment_id }));
+      return [...fresh, ...oldCalls.filter((c) => Date.parse(c.at) < Date.parse(callsFrom))];
+    }),
+    meetings('lead_zoom_meetings', 'Zoom'),
+    meetings('lead_google_meetings', 'Google Meet'),
+    part('references', known?.references.filter((r) => recent(r.at)) ?? [], async () =>
+      (
+        await rowsOf<{ created_at: string; first_name: string | null; last_name: string | null }>(
+          supabase.from('leads').select('created_at, first_name, last_name').eq('lead_database', 'reference_leads').eq('created_by', userId).gte('created_at', since).limit(PAGE),
+        )
+      ).map((r) => ({ name: fullName(r), at: r.created_at })),
+    ),
+  ]);
+  return { calls, meetings: [...zoom, ...meet], references, failed };
+}
+
+/** The API lists every meeting you host from the last 7 days on; the direct read goes back 60 days and knows
+ * when the link was sent. Together they give the fullest list. */
+export function mergeMeetings(direct: MeetingEvent[], fromApi: MeetingRow[], leads: MyLeadRow[]): MeetingEvent[] {
+  const names = new Map(leads.map((l) => [l.leadId, l.name]));
+  const byId = new Map(direct.map((m) => [m.id, { ...m, leadName: names.get(m.leadId ?? '') || m.leadName }]));
+  for (const m of fromApi) {
+    const known = byId.get(m.id);
+    byId.set(m.id, known ? { ...known, leadName: m.leadName } : { id: m.id, kind: m.kind, at: m.startTime, sentAt: null, leadId: null, leadName: m.leadName });
+  }
+  return [...byId.values()];
+}
+
+/** null = could not be read. A person with no saved targets gets the CRM's defaults. */
+export async function fetchTargets(userId: string): Promise<MyTargets | null> {
+  try {
+    const { data, error } = await supabase
+      .from('crm_targets')
+      .select('demos, references_per_week, ambassadors, calls_per_day, meetings, focused_calls, activity_targets')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (error) return null;
+    return {
+      demos: Number(data?.demos) || DEFAULT_TARGETS.demos,
+      references: Number(data?.references_per_week) || DEFAULT_TARGETS.references,
+      ambassadors: Number(data?.ambassadors) || DEFAULT_TARGETS.ambassadors,
+      callsPerDay: Number(data?.calls_per_day) || DEFAULT_TARGETS.callsPerDay,
+      meetings: Number(data?.meetings) || DEFAULT_TARGETS.meetings,
+      focusedCalls: Number(data?.focused_calls) || DEFAULT_TARGETS.focusedCalls,
+      activity: (data?.activity_targets as Record<string, number> | null) ?? {},
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Message templates of every product; null = could not be read. */
+export async function fetchTemplates(): Promise<MessageTemplate[] | null> {
+  type Named = { name?: string; code?: string };
+  type Row = { id: string; name: string; channel: MessageTemplate['channel']; subject: string | null; body: string; stage: Named | Named[] | null; product: Named | Named[] | null };
+  const one = (v: Named | Named[] | null) => (Array.isArray(v) ? v[0] : v);
+  try {
+    const rows = await rowsOf<Row>(supabase.from('lead_message_templates').select('id, name, channel, subject, body, stage:lead_stages(name), product:lead_products(code)').order('name'));
+    return rows.map((r) => ({ id: r.id, name: r.name, channel: r.channel, subject: r.subject, body: r.body ?? '', stage: one(r.stage)?.name ?? null, product: one(r.product)?.code ?? '' }));
+  } catch {
+    return null;
+  }
+}
+
+/** Where the LMS module opens; null when it is off for these roles, undefined when that could not be read. */
+async function fetchLmsUrl(roles: string[]): Promise<string | null | undefined> {
+  try {
+    const { data, error } = await supabase.from('lms_module_settings').select('enabled_roles, url').eq('id', 1).maybeSingle();
+    if (error) return undefined;
+    if (!data?.url) return null;
+    const enabled: string[] = Array.isArray(data.enabled_roles) ? data.enabled_roles : [];
+    return roles.some((r) => enabled.includes(r)) ? String(data.url) : null;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The one write made directly: the database lets people mark only their own notifications, as the web does for them.
+ * False when nothing was saved. */
+export async function markNotificationsRead(userId: string, ids: string[]): Promise<boolean> {
+  try {
+    const { data, error } = await supabase.from('crm_notifications').update({ read_at: new Date().toISOString() }).eq('user_id', userId).in('id', ids).select('id');
+    return !error && !!data?.length;
+  } catch {
+    return false;
+  }
+}
+
+/** null = could not be read (kept separate from "no notifications"). */
+export async function fetchNotifications(userId: string): Promise<CrmNotification[] | null> {
+  try {
+    const { data, error } = await supabase.from('crm_notifications').select('id, title, body, read_at, created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(50);
+    if (error) return null;
+    return (data ?? []).map((n) => ({ id: n.id, title: n.title, body: n.body, createdAt: n.created_at, read: !!n.read_at }));
+  } catch {
+    return null;
+  }
+}

@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, TextInput } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useRef, useState, type ComponentRef } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -15,8 +17,11 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const submit = async () => {
+    if (busy) return;
     if (!email.trim() || !password) return setError('Enter your email and password.');
     setBusy(true);
     setError(null);
@@ -27,6 +32,9 @@ export default function LoginScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]}>
+      <StatusBar style="dark" />
+      <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
       <ThemedView style={styles.container} type="background">
         <ThemedView style={[styles.mark, { backgroundColor: theme.accent }]}>
           <ThemedText style={styles.markText}>A</ThemedText>
@@ -49,8 +57,11 @@ export default function LoginScreen() {
               placeholder="you@altuscorp.in"
               placeholderTextColor={theme.faint}
               autoCapitalize="none"
+              autoCorrect={false}
               autoComplete="email"
               keyboardType="email-address"
+              returnKeyType="next"
+              onSubmitEditing={() => passwordRef.current?.focus()}
               style={[styles.input, { color: theme.text }]}
             />
           </ThemedView>
@@ -58,15 +69,25 @@ export default function LoginScreen() {
             <ThemedText type="small" themeColor="faint" style={styles.fieldLabel}>
               PASSWORD
             </ThemedText>
-            <TextInput
-              value={password}
-              onChangeText={setPassword}
-              placeholder="••••••••"
-              placeholderTextColor={theme.faint}
-              secureTextEntry
-              autoComplete="password"
-              style={[styles.input, { color: theme.text }]}
-            />
+            <ThemedView style={styles.passwordRow} type="card">
+              <TextInput
+                ref={passwordRef}
+                value={password}
+                onChangeText={setPassword}
+                placeholder="••••••••"
+                placeholderTextColor={theme.faint}
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="password"
+                returnKeyType="go"
+                onSubmitEditing={() => void submit()}
+                style={[styles.input, styles.passwordInput, { color: theme.text }]}
+              />
+              <Pressable onPress={() => setShowPassword((value) => !value)} hitSlop={10} accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}>
+                <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={theme.faint} />
+              </Pressable>
+            </ThemedView>
           </ThemedView>
         </ThemedView>
 
@@ -83,13 +104,18 @@ export default function LoginScreen() {
           {busy ? <ActivityIndicator color="#ffffff" /> : <ThemedText style={styles.buttonText}>Sign in</ThemedText>}
         </Pressable>
       </ThemedView>
+      </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  container: { flex: 1, justifyContent: 'center', paddingHorizontal: Spacing.four },
+  scroll: { flexGrow: 1 },
+  container: { flex: 1, justifyContent: 'center', paddingHorizontal: Spacing.four, paddingVertical: Spacing.four },
+  passwordRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  passwordInput: { flex: 1 },
   mark: { width: 44, height: 44, borderRadius: Radius.small, alignItems: 'center', justifyContent: 'center', marginBottom: Spacing.three },
   markText: { color: '#ffffff', fontWeight: '700', fontSize: 20 },
   title: { fontSize: 26, lineHeight: 32, fontWeight: '700', letterSpacing: 0.3 },

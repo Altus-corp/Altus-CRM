@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "altus-crm-mobile",
+    "name": "Altus CRM",
     "slug": "altus-crm-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,12 +8,22 @@
     "scheme": "altuscrmmobile",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/images/icon.png",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Used to scan visiting cards and attach photos to leads.",
+        "NSLocationWhenInUseUsageDescription": "Used at sign-in for accounts that may only be used from an approved location."
+      }
     },
     "android": {
       "package": "com.altuscorp.altuscrmmobile",
+      "allowBackup": false,
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ],
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#C8102E",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -29,13 +39,24 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#C8102E",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 120
         }
       ],
       "expo-sqlite",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "expo-status-bar",
+      "expo-sharing",
+      "expo-mail-composer",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Used to scan visiting cards and attach photos to leads.",
+          "photosPermission": false,
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

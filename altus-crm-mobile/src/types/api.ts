@@ -15,6 +15,34 @@ export type MyLeadRow = {
   bucket: BucketKey;
   nextFollowUp: string | null;
   lastCalledAt: string | null;
+  // Not in the mobile API's list response — filled in by src/lib/extras.ts when readable.
+  createdAt?: string | null;
+  focusedOn?: string | null;
+  isNew?: boolean;
+  source?: string;
+  priority?: string;
+  assignedAt?: string | null;
+  updatedAt?: string | null;
+  /** Latest activity of any kind: call, note, outcome change… */
+  lastActivityAt?: string | null;
+  resolutionId?: string | null;
+  leadNumber?: string;
+  /** An ambassador's own CRM login exists. Undefined = not loaded. */
+  hasAccount?: boolean;
+  /** Tagged to, or sent in by, an ambassador. */
+  fromAmbassador?: boolean;
+  /** That ambassador's name, 'None', or 'Name not available'. Undefined = not loaded. */
+  ambassador?: string;
+  /** Synced phone calls in the last 60 days. */
+  callCount?: number;
+  connectedCount?: number;
+  firstName?: string;
+  lastName?: string;
+  custom?: Record<string, string>;
+  /** Data Hygiene: keys of the required fields that are empty. */
+  missing?: string[];
+  /** Differs once the lead may have changed since it was read. */
+  stamp?: string;
 };
 
 export type MobileLeadDetail = MyLeadRow & {
@@ -69,4 +97,25 @@ export const BANT_TONE: Record<string, 'yellow' | 'grey' | 'green'> = {
   'Not Known': 'grey',
   Confirmed: 'green',
   High: 'green',
+};
+
+export type CrmNotification = { id: string; title: string; body: string | null; createdAt: string; read: boolean };
+export type MyTargets = { demos: number; references: number; ambassadors: number; callsPerDay: number; meetings: number; focusedCalls: number; activity: Record<string, number> };
+
+// What the dashboards need beyond the lead list — read directly from Supabase (src/lib/extras.ts).
+export type CallEvent = { id: string; at: string; connected: boolean; outgoing: boolean; seconds: number; assignmentId: string | null };
+export type MessageTemplate = { id: string; name: string; channel: 'email' | 'whatsapp'; product: string; stage: string | null; subject: string | null; body: string };
+/** sentAt (when the link was created) is null when only the mobile API returned the meeting. */
+export type MeetingEvent = { id: string; kind: MeetingRow['kind']; at: string; sentAt: string | null; leadId: string | null; leadName: string };
+export type DashboardData = {
+  calls: CallEvent[];
+  meetings: MeetingEvent[];
+  references: { name: string; at: string }[];
+  resolutions: { id: string; name: string; bucket: BucketKey }[];
+  hygiene: { key: string; label: string; fromBucket: BucketKey }[];
+  columns: { key: string; label: string; source: string; computedFrom: string[]; type: string; options: string[] }[];
+  /** Active products with their own life-cycle stages. */
+  products: { code: string; stages: string[] }[];
+  /** Names of the parts that could not be loaded. */
+  failed: string[];
 };
