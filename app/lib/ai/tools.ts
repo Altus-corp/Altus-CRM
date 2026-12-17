@@ -3,6 +3,7 @@ import { createAdminClient } from "@/app/lib/supabase/admin";
 import { istDayRange, istTodayKey } from "@/app/lib/altus-call-utils";
 import { syncTeamCallLogs } from "@/app/lib/lead-call-log";
 import type { ToolDefinition } from "./types";
+import { restrictIds, type AssistantScope } from "./scope";
 
 // Every tool here is a fixed, read-only lookup — the assistant can only ever
 // call one of these, never arbitrary SQL. Keeps the bot from ever being able
@@ -63,15 +64,15 @@ async function namesByUserId(admin: ReturnType<typeof createAdminClient>, userId
   return new Map((data ?? []).map((person) => [person.id, [person.first_name, person.last_name].filter(Boolean).join(" ") || person.full_name || "Unnamed user"]));
 }
 
-async function getOverdueFollowups(admin: ReturnType<typeof createAdminClient>, args: { limit?: number }) {
+async function getOverdueFollowups(admin: ReturnType<typeof createAdminClient>, args: { limit?: number }, scope: AssistantScope) {
   const limit = Math.min(Math.max(args.limit ?? 20, 1), 50);
-  const { data, error } = await admin
+  let query = admin
     .from("lead_product_assignments")
     .select("id, assigned_to, next_follow_up_at, lead:leads(first_name, last_name, phone), product:lead_products(code)")
     .eq("is_active", true)
-    .lt("next_follow_up_at", new Date().toISOString())
-    .order("next_follow_up_at", { ascending: true })
-    .limit(limit);
+    .lt("next_follow_up_at", new Date().toISOString());
+  if (scope.visibleIds) query = query.in("assigned_to", scope.visibleIds);
+  const { data, error } = await query.order("next_follow_up_at", { ascending: true }).limit(limit);
   if (error) throw new Error(error.message);
   const rows = data ?? [];
   const names = await namesByUserId(admin, rows.flatMap((row) => (row.assigned_to ? [row.assigned_to] : [])));
@@ -91,16 +92,17 @@ async function getOverdueFollowups(admin: ReturnType<typeof createAdminClient>, 
   };
 }
 
-async function getLeadsByResolution(admin: ReturnType<typeof createAdminClient>, args: { resolution_name: string; limit?: number }) {
+async function getLeadsByResolution(admin: ReturnType<typeof createAdminClient>, args: { resolution_name: string; limit?: number }, scope: AssistantScope) {
   const limit = Math.min(Math.max(args.limit ?? 20, 1), 50);
   const { data: resolution } = await admin.from("lead_resolutions").select("id, name").ilike("name", args.resolution_name).maybeSingle();
   if (!resolution) return { error: `No resolution matching "${args.resolution_name}" exists.` };
-  const { data, error, count } = await admin
+  let query = admin
     .from("lead_product_assignments")
     .select("id, assigned_to, lead:leads(first_name, last_name, phone), product:lead_products(code)", { count: "exact" })
     .eq("is_active", true)
-    .eq("latest_resolution_id", resolution.id)
-    .limit(limit);
+    .eq("latest_resolution_id", resolution.id);
+  if (scope.visibleIds) query = query.in("assigned_to", scope.visibleIds);
+  const { data, error, count } = await query.limit(limit);
   if (error) throw new Error(error.message);
   const rows = data ?? [];
   const names = await namesByUserId(admin, rows.flatMap((row) => (row.assigned_to ? [row.assigned_to] : [])));
@@ -115,19 +117,19 @@ async function getLeadsByResolution(admin: ReturnType<typeof createAdminClient>,
   };
 }
 
-async function getStuckLeads(admin: ReturnType<typeof createAdminClient>, args: { kind?: "ringing" | "stall"; min_streak?: number; limit?: number }) {
+async function getStuckLeads(admin: ReturnType<typeof createAdminClient>, args: { kind?: "ringing" | "stall"; min_streak?: number; limit?: number }, scope: AssistantScope) {
   const kind = args.kind === "stall" ? "stall" : "ringing";
   const column = kind === "stall" ? "stall_streak" : "ringing_streak";
   const releaseAt = kind === "stall" ? 10 : 5;
   const minStreak = Math.max(args.min_streak ?? 3, 1);
   const limit = Math.min(Math.max(args.limit ?? 20, 1), 50);
-  const { data, error } = await admin
+  let query = admin
     .from("lead_product_assignments")
     .select(`id, assigned_to, ${column}, lead:leads(first_name, last_name, phone), product:lead_products(code)`)
     .eq("is_active", true)
-    .gte(column, minStreak)
-    .order(column, { ascending: false })
-    .limit(limit);
+    .gte(column, minStreak);
+  if (scope.visibleIds) query = query.in("assigned_to", scope.visibleIds);
+  const { data, error } = await query.order(column, { ascending: false }).limit(limit);
   if (error) throw new Error(error.message);
   const rows = data ?? [];
   const names = await namesByUserId(admin, rows.flatMap((row) => (row.assigned_to ? [row.assigned_to] : [])));
@@ -142,13 +144,16 @@ async function getStuckLeads(admin: ReturnType<typeof createAdminClient>, args: 
   };
 }
 
-async function getSalesPersonSummary(admin: ReturnType<typeof createAdminClient>, args: { sales_person_name?: string }) {
+async function getSalesPersonSummary(admin: ReturnType<typeof createAdminClient>, args: { sales_person_name?: string }, scope: AssistantScope) {
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60_000).toISOString();
   let targetIds: string[] | null = null;
   if (args.sales_person_name) {
     const { data: profiles } = await admin.from("profiles").select("id, first_name, last_name, full_name").or(`full_name.ilike.%${args.sales_person_name}%,first_name.ilike.%${args.sales_person_name}%,last_name.ilike.%${args.sales_person_name}%`);
     if (!profiles?.length) return { error: `No sales person matching "${args.sales_person_name}" was found.` };
-    targetIds = profiles.map((person) => person.id);
+    targetIds = restrictIds(profiles.map((person) => person.id), scope);
+    if (!targetIds.length) return { error: "You can only ask about your own performance (or your team's)." };
+  } else if (scope.visibleIds) {
+    targetIds = scope.visibleIds;
   }
   const { data: activeRows, error: activeError } = await admin.from("lead_product_assignments").select("assigned_to, next_follow_up_at").eq("is_active", true).not("assigned_to", "is", null);
   if (activeError) throw new Error(activeError.message);
@@ -173,11 +178,13 @@ async function getSalesPersonSummary(admin: ReturnType<typeof createAdminClient>
   const results = [...summaryByOwner.entries()]
     .map(([id, stats]) => ({ sales_person: names.get(id) ?? "Unknown", ...stats }))
     .sort((a, b) => b.active - a.active);
-  return targetIds ? { summary: results[0] ?? { sales_person: args.sales_person_name, active: 0, overdue: 0, closed_this_week: 0 } } : { leaderboard: results.slice(0, 20) };
+  return args.sales_person_name ? { summary: results[0] ?? { sales_person: args.sales_person_name, active: 0, overdue: 0, closed_this_week: 0 } } : { leaderboard: results.slice(0, 20) };
 }
 
-async function getLeadCountsByStage(admin: ReturnType<typeof createAdminClient>, args: { product_code?: string }) {
-  const { data, error } = await admin.from("lead_product_assignments").select("stage:lead_stages(name), product:lead_products(code)").eq("is_active", true);
+async function getLeadCountsByStage(admin: ReturnType<typeof createAdminClient>, args: { product_code?: string }, scope: AssistantScope) {
+  let query = admin.from("lead_product_assignments").select("assigned_to, stage:lead_stages(name), product:lead_products(code)").eq("is_active", true);
+  if (scope.visibleIds) query = query.in("assigned_to", scope.visibleIds);
+  const { data, error } = await query;
   if (error) throw new Error(error.message);
   const counts = new Map<string, number>();
   for (const row of data ?? []) {
@@ -190,7 +197,7 @@ async function getLeadCountsByStage(admin: ReturnType<typeof createAdminClient>,
   return { product_filter: args.product_code ?? "all products", counts: Object.fromEntries(counts) };
 }
 
-async function searchLead(admin: ReturnType<typeof createAdminClient>, args: { query: string }) {
+async function searchLead(admin: ReturnType<typeof createAdminClient>, args: { query: string }, scope: AssistantScope) {
   const term = args.query.trim();
   if (!term) return { error: "Provide a name, phone, or email to search for." };
   const digits = term.replace(/\D/g, "");
@@ -202,27 +209,32 @@ async function searchLead(admin: ReturnType<typeof createAdminClient>, args: { q
   if (!leads?.length) return { error: "No matching lead found." };
   const leadIds = leads.map((lead) => lead.id);
   const { data: assignments } = await admin.from("lead_product_assignments").select("lead_id, assigned_to, is_active, stage:lead_stages(name), resolution:lead_resolutions(name), product:lead_products(code)").in("lead_id", leadIds);
-  const names = await namesByUserId(admin, (assignments ?? []).flatMap((row) => (row.assigned_to ? [row.assigned_to] : [])));
-  return {
-    matches: leads.map((lead) => ({
+  const visibleAssignments = scope.visibleIds ? (assignments ?? []).filter((row) => row.assigned_to && scope.visibleIds!.includes(row.assigned_to)) : (assignments ?? []);
+  const names = await namesByUserId(admin, visibleAssignments.flatMap((row) => (row.assigned_to ? [row.assigned_to] : [])));
+  const matches = leads
+    .map((lead) => ({
       name: [lead.first_name, lead.last_name].filter(Boolean).join(" ") || "Unnamed lead",
       phone: lead.phone,
       email: lead.email,
-      products: (assignments ?? []).filter((row) => row.lead_id === lead.id).map((row) => {
+      products: visibleAssignments.filter((row) => row.lead_id === lead.id).map((row) => {
         const stage = Array.isArray(row.stage) ? row.stage[0] : row.stage;
         const resolution = Array.isArray(row.resolution) ? row.resolution[0] : row.resolution;
         const product = Array.isArray(row.product) ? row.product[0] : row.product;
         return { product: product?.code, stage: stage?.name ?? null, resolution: resolution?.name ?? null, active: row.is_active, assigned_to: row.assigned_to ? names.get(row.assigned_to) ?? "Unknown" : "Unassigned" };
       }),
-    })),
-  };
+    }))
+    // For a scoped viewer, only surface a lead if at least one of its products is actually theirs to see.
+    .filter((match) => !scope.visibleIds || match.products.length > 0);
+  if (!matches.length) return { error: "No matching lead found that you have access to." };
+  return { matches };
 }
 
-async function getLeadsBySalesPerson(admin: ReturnType<typeof createAdminClient>, args: { sales_person_name: string; resolution_name?: string; product_code?: string; limit?: number }) {
+async function getLeadsBySalesPerson(admin: ReturnType<typeof createAdminClient>, args: { sales_person_name: string; resolution_name?: string; product_code?: string; limit?: number }, scope: AssistantScope) {
   const limit = Math.min(Math.max(args.limit ?? 25, 1), 50);
   const { data: profiles } = await admin.from("profiles").select("id, first_name, last_name, full_name").or(`full_name.ilike.%${args.sales_person_name}%,first_name.ilike.%${args.sales_person_name}%,last_name.ilike.%${args.sales_person_name}%`);
   if (!profiles?.length) return { error: `No sales person matching "${args.sales_person_name}" was found.` };
-  const ids = profiles.map((person) => person.id);
+  const ids = restrictIds(profiles.map((person) => person.id), scope);
+  if (!ids.length) return { error: "You can only view your own leads (or your team's)." };
   const names = await namesByUserId(admin, ids);
   let resolutionId: string | null = null;
   if (args.resolution_name) {
@@ -263,13 +275,15 @@ async function getLeadsBySalesPerson(admin: ReturnType<typeof createAdminClient>
   };
 }
 
-async function getCallsToday(args: { sales_person_name?: string }) {
+async function getCallsToday(args: { sales_person_name?: string }, scope: AssistantScope) {
   const { admin, people, message } = await syncTeamCallLogs();
   if (!people.length) return { error: "No sales people are configured." };
-  const matchedPeople = args.sales_person_name
+  let matchedPeople = args.sales_person_name
     ? people.filter((person) => person.name.toLowerCase().includes(args.sales_person_name!.toLowerCase()))
     : people;
   if (args.sales_person_name && !matchedPeople.length) return { error: `No sales person matching "${args.sales_person_name}" was found.` };
+  if (scope.visibleIds) matchedPeople = matchedPeople.filter((person) => scope.visibleIds!.includes(person.userId));
+  if (!matchedPeople.length) return { error: "You can only view your own calls (or your team's)." };
   const day = istDayRange(istTodayKey());
   const ids = matchedPeople.map((person) => person.userId);
   const { data, error } = await admin
@@ -291,11 +305,13 @@ async function getCallsToday(args: { sales_person_name?: string }) {
     : { date: istTodayKey(), total_calls: rows.length, by_sales_person: perPerson };
 }
 
-async function listCallsToday(args: { sales_person_name: string; limit?: number }) {
+async function listCallsToday(args: { sales_person_name: string; limit?: number }, scope: AssistantScope) {
   const limit = Math.min(Math.max(args.limit ?? 30, 1), 50);
   const { admin, people, message } = await syncTeamCallLogs();
-  const matchedPeople = people.filter((person) => person.name.toLowerCase().includes(args.sales_person_name.toLowerCase()));
+  let matchedPeople = people.filter((person) => person.name.toLowerCase().includes(args.sales_person_name.toLowerCase()));
   if (!matchedPeople.length) return { error: `No sales person matching "${args.sales_person_name}" was found.` };
+  if (scope.visibleIds) matchedPeople = matchedPeople.filter((person) => scope.visibleIds!.includes(person.userId));
+  if (!matchedPeople.length) return { error: "You can only view your own calls (or your team's)." };
   const day = istDayRange(istTodayKey());
   const { data, error } = await admin
     .from("lead_call_log")
@@ -322,18 +338,18 @@ async function listCallsToday(args: { sales_person_name: string; limit?: number 
   };
 }
 
-export async function runTool(name: string, args: Record<string, unknown>): Promise<unknown> {
+export async function runTool(name: string, args: Record<string, unknown>, scope: AssistantScope): Promise<unknown> {
   const admin = createAdminClient();
   switch (name) {
-    case "get_overdue_followups": return getOverdueFollowups(admin, args);
-    case "get_leads_by_resolution": return getLeadsByResolution(admin, args as { resolution_name: string; limit?: number });
-    case "get_stuck_leads": return getStuckLeads(admin, args);
-    case "get_sales_person_summary": return getSalesPersonSummary(admin, args);
-    case "get_lead_counts_by_stage": return getLeadCountsByStage(admin, args);
-    case "search_lead": return searchLead(admin, args as { query: string });
-    case "get_leads_by_sales_person": return getLeadsBySalesPerson(admin, args as { sales_person_name: string; resolution_name?: string; product_code?: string; limit?: number });
-    case "get_calls_today": return getCallsToday(args as { sales_person_name?: string });
-    case "list_calls_today": return listCallsToday(args as { sales_person_name: string; limit?: number });
+    case "get_overdue_followups": return getOverdueFollowups(admin, args, scope);
+    case "get_leads_by_resolution": return getLeadsByResolution(admin, args as { resolution_name: string; limit?: number }, scope);
+    case "get_stuck_leads": return getStuckLeads(admin, args, scope);
+    case "get_sales_person_summary": return getSalesPersonSummary(admin, args, scope);
+    case "get_lead_counts_by_stage": return getLeadCountsByStage(admin, args, scope);
+    case "search_lead": return searchLead(admin, args as { query: string }, scope);
+    case "get_leads_by_sales_person": return getLeadsBySalesPerson(admin, args as { sales_person_name: string; resolution_name?: string; product_code?: string; limit?: number }, scope);
+    case "get_calls_today": return getCallsToday(args as { sales_person_name?: string }, scope);
+    case "list_calls_today": return listCallsToday(args as { sales_person_name: string; limit?: number }, scope);
     default: return { error: `Unknown tool: ${name}` };
   }
 }

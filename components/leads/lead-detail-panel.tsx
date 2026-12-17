@@ -9,7 +9,7 @@ import { displayProductCode } from "@/app/lib/product-display";
 import { isChannelPartnerColumn, isSeniorAmbassadorColumn } from "@/app/lib/channel-partner";
 import { completeLeadDetailColumns, storedDetailValue } from "@/app/lib/lead-detail-fields";
 import { LEAD_ADDRESS_COUNTRIES, leadAddressFieldKeyForColumn, locationCities, locationStates } from "@/app/lib/lead-address-fields";
-import { addProductToLeadDetails, attachTranscriptToProduct, createLeadContact, createLeadNote, makeLeadContactPrimary, manuallyAssignLeads, sendEmailToLeadContact, syncLeadCallTranscripts, syncLeadTranscriptByCallId, updateLeadContact, updateLeadDetails, updateLeadFollowUp, updateLeadProductInline, updateLeadResolutionInline, updateLeadStageInline } from "@/app/dashboard/leads/actions";
+import { addProductToLeadDetails, attachTranscriptToProduct, createLeadContact, createLeadNote, makeLeadContactPrimary, manuallyAssignLeads, sendEmailToLeadContact, syncLeadCallTranscripts, syncLeadTranscriptByCallId, updateLeadContact, updateLeadDetails, updateLeadFollowUp, updateLeadNote, updateLeadProductInline, updateLeadResolutionInline, updateLeadStageInline } from "@/app/dashboard/leads/actions";
 import type { LeadColumn, LeadRow } from "./leads-table";
 import { ChannelPartnerSelect } from "./channel-partner-select";
 import { SeniorAmbassadorSelect } from "./senior-ambassador-select";
@@ -22,7 +22,7 @@ import { VoiceDictationButton } from "./voice-dictation-button";
 import { ResolutionPicker } from "./resolution-picker";
 import { googleCalendarCreateUrl } from "@/app/lib/google-calendar-link";
 
-type Activity = { id: string; activity_type: string; note: string | null; follow_up_at: string | null; created_at: string; metadata: Record<string, unknown> | null; actor?: string | null };
+type Activity = { id: string; activity_type: string; note: string | null; follow_up_at: string | null; created_at: string; metadata: Record<string, unknown> | null; actor?: string | null; edited_at?: string | null; edited_by_name?: string | null };
 type Tab = "activity" | "details" | "notes" | "follow-up" | "transcript" | "contacts";
 type DetailEditableConfiguration = {
   products: { id: string; code: string; name: string }[];
@@ -208,11 +208,12 @@ function LegacyActivityTab({ activities, loading, assignedName, lead }: { activi
 void LegacyActivityTab;
 
 function ActivityTab({ activities, loading, assignedName, lead, transcripts, onSaved, readOnly = false }: { activities: Activity[]; loading: boolean; assignedName?: string; lead: LeadRow; transcripts: Transcript[]; onSaved: () => void; readOnly?: boolean }) {
-  return <><div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-base font-extrabold text-slate-900">Activity</h3><div className="flex items-center gap-2"><span className="rounded-full bg-red-50 px-3 py-1 text-[11px] font-bold text-red-600">{activities.length} recorded</span><LeadNoteActivity leadId={lead.id} assignmentId={lead.assignment_id} leadName={[lead.first_name, lead.last_name].filter(Boolean).join(" ") || undefined} onSaved={onSaved} readOnly={readOnly} /></div></div><div className="mt-4 grid gap-3 sm:grid-cols-3"><Info label="Lead status" value={lead.stage?.[0]?.name ?? "-"} icon={<CalendarDays className="h-4 w-4" />} /><Info label="Product" value={displayProductCode(lead.product?.[0]?.code, "-")} icon={<MapPin className="h-4 w-4" />} /><Info label="Assigned to" value={assignedName ?? "Unassigned"} icon={<UserRound className="h-4 w-4" />} /></div><div className="mt-6 space-y-5 border-l-2 border-slate-200 pl-7">{loading ? <p className="text-sm font-semibold text-slate-400">Loading activity...</p> : activities.length ? activities.map((activity) => <ActivityCard key={activity.id} activity={activity} productCode={lead.product?.[0]?.code ?? null} leadName={[lead.first_name, lead.last_name].filter(Boolean).join(" ") || undefined} transcript={transcripts.find((item) => item.altus_call_id === String(activity.metadata?.call_id ?? ""))} />) : <EmptyTab icon={<CalendarDays className="h-5 w-5" />} title="No activity yet" text="Calls, messages, updates, assignments, and notes will appear here." />}</div></>;
+  return <><div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-base font-extrabold text-slate-900">Activity</h3><div className="flex items-center gap-2"><span className="rounded-full bg-red-50 px-3 py-1 text-[11px] font-bold text-red-600">{activities.length} recorded</span><LeadNoteActivity leadId={lead.id} assignmentId={lead.assignment_id} leadName={[lead.first_name, lead.last_name].filter(Boolean).join(" ") || undefined} onSaved={onSaved} readOnly={readOnly} /></div></div><div className="mt-4 grid gap-3 sm:grid-cols-3"><Info label="Lead status" value={lead.stage?.[0]?.name ?? "-"} icon={<CalendarDays className="h-4 w-4" />} /><Info label="Product" value={displayProductCode(lead.product?.[0]?.code, "-")} icon={<MapPin className="h-4 w-4" />} /><Info label="Assigned to" value={assignedName ?? "Unassigned"} icon={<UserRound className="h-4 w-4" />} /></div><div className="mt-6 space-y-5 border-l-2 border-slate-200 pl-7">{loading ? <p className="text-sm font-semibold text-slate-400">Loading activity...</p> : activities.length ? activities.map((activity) => <ActivityCard key={activity.id} activity={activity} productCode={lead.product?.[0]?.code ?? null} leadName={[lead.first_name, lead.last_name].filter(Boolean).join(" ") || undefined} transcript={transcripts.find((item) => item.altus_call_id === String(activity.metadata?.call_id ?? ""))} leadId={lead.id} assignmentId={lead.assignment_id} readOnly={readOnly} onSaved={onSaved} />) : <EmptyTab icon={<CalendarDays className="h-5 w-5" />} title="No activity yet" text="Calls, messages, updates, assignments, and notes will appear here." />}</div></>;
 }
 
-function ActivityCard({ activity, transcript, productCode, leadName }: { activity: Activity; transcript?: Transcript; productCode: string | null; leadName?: string }) {
+function ActivityCard({ activity, transcript, productCode, leadName, leadId, assignmentId, readOnly = false, onSaved }: { activity: Activity; transcript?: Transcript; productCode: string | null; leadName?: string; leadId: string; assignmentId: string; readOnly?: boolean; onSaved: () => void }) {
   const [showTranscript, setShowTranscript] = useState(false);
+  const [isEditingNote, setIsEditingNote] = useState(false);
   const isCall = activity.activity_type === "call";
   const metadata = activity.metadata ?? {};
   const seconds = Number(metadata.duration_seconds ?? 0);
@@ -279,12 +280,44 @@ function ActivityCard({ activity, transcript, productCode, leadName }: { activit
   return <article className="relative">
     <ActivityDot icon={isNote ? <StickyNote className="h-3.5 w-3.5" /> : <ActivityIcon className="h-3.5 w-3.5" />} tone={isNote ? "amber" : "slate"} />
     <div className="rounded-xl border border-slate-100 bg-white p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-[13.5px] text-slate-800"><span className="font-extrabold">{activityLabels[activity.activity_type] ?? activity.activity_type}</span>{activity.actor && <> by <span className="font-extrabold">{activity.actor}</span></>}</p><div className="flex shrink-0 items-center gap-2">{followUpCalendarUrl && <a href={followUpCalendarUrl} target="_blank" rel="noreferrer" title="Add or edit this follow-up in Google Calendar" className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-[10px] font-extrabold text-red-600 hover:bg-red-100"><CalendarDays className="h-3 w-3" />Add to Google Calendar</a>}<span className="text-[11.5px] font-semibold text-slate-400">{formatCrmDate(activity.created_at)}</span></div></div>
-      {activity.note && <p className="mt-2 text-sm text-slate-600">{activity.note}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-[13.5px] text-slate-800"><span className="font-extrabold">{activityLabels[activity.activity_type] ?? activity.activity_type}</span>{activity.actor && <> by <span className="font-extrabold">{activity.actor}</span></>}</p><div className="flex shrink-0 items-center gap-2">{isNote && !readOnly && !isEditingNote && <button type="button" onClick={() => setIsEditingNote(true)} className="text-[11px] font-extrabold text-red-600 hover:underline">Edit</button>}{followUpCalendarUrl && <a href={followUpCalendarUrl} target="_blank" rel="noreferrer" title="Add or edit this follow-up in Google Calendar" className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-[10px] font-extrabold text-red-600 hover:bg-red-100"><CalendarDays className="h-3 w-3" />Add to Google Calendar</a>}<span className="text-[11.5px] font-semibold text-slate-400">{formatCrmDate(activity.created_at)}</span></div></div>
+      {isNote && isEditingNote
+        ? <NoteEditForm leadId={leadId} assignmentId={assignmentId} activityId={activity.id} initialNote={activity.note ?? ""} onCancel={() => setIsEditingNote(false)} onSaved={() => { setIsEditingNote(false); onSaved(); }} />
+        : <>
+          {activity.note && <p className="mt-2 text-sm text-slate-600">{activity.note}</p>}
+          {activity.edited_at && <p className="mt-1 text-[11px] font-semibold text-slate-400">Edited{activity.edited_by_name ? ` by ${activity.edited_by_name}` : ""} · {formatCrmDate(activity.edited_at)}</p>}
+        </>}
       {attachments.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{attachments.map((attachment) => <a key={attachment.url} href={attachment.url} target="_blank" rel="noreferrer" className="rounded border border-red-200 px-2.5 py-1 text-xs font-extrabold text-red-600 hover:bg-red-50">Open attachment: {attachment.name}</a>)}</div>}
       {activity.follow_up_at && <p className="mt-2 text-xs font-semibold text-red-600">Follow-up: {formatCrmDate(activity.follow_up_at)}</p>}
     </div>
   </article>;
+}
+
+function NoteEditForm({ leadId, assignmentId, activityId, initialNote, onCancel, onSaved }: { leadId: string; assignmentId: string; activityId: string; initialNote: string; onCancel: () => void; onSaved: () => void }) {
+  const [note, setNote] = useState(initialNote);
+  const [message, setMessage] = useState("");
+  const [isPending, startTransition] = useTransition();
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    startTransition(async () => {
+      const formData = new FormData();
+      formData.set("activityId", activityId); formData.set("leadId", leadId); formData.set("assignmentId", assignmentId); formData.set("note", note);
+      const result = await updateLeadNote(formData);
+      if (result.ok) onSaved();
+      else setMessage(result.message);
+    });
+  };
+  return <form onSubmit={submit} className="mt-2">
+    <textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} required className="min-h-24 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-red-400" />
+    <div className="mt-2 flex items-center justify-between gap-3">
+      <span className="text-[11px] text-slate-400">{note.length}/2000</span>
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={onCancel} disabled={isPending} className="h-8 rounded-lg border border-slate-200 px-3 text-xs font-extrabold text-slate-600 disabled:opacity-50">Cancel</button>
+        <button type="submit" disabled={isPending || !note.trim()} className="h-8 rounded-lg bg-[#d90000] px-3 text-xs font-extrabold text-white disabled:opacity-50">{isPending ? "Saving…" : "Save"}</button>
+      </div>
+    </div>
+    {message && <p className="mt-2 text-xs font-bold text-red-600">{message}</p>}
+  </form>;
 }
 
 function ActivityDot({ icon, tone }: { icon: React.ReactNode; tone: "blue" | "green" | "purple" | "amber" | "slate" }) {

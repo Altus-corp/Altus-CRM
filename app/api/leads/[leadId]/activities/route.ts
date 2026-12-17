@@ -23,13 +23,26 @@ export async function GET(request: Request, context: { params: Promise<{ leadId:
       if (assignmentError || !assignment) return Response.json({ ok: false, error: "This lead is not assigned to you or your team." }, { status: 403 });
       supabase = admin;
     }
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from("lead_activities")
-      .select("id, activity_type, note, follow_up_at, created_at, metadata, created_by, created_by_name, created_by_email")
+      .select("id, activity_type, note, follow_up_at, created_at, metadata, created_by, created_by_name, created_by_email, edited_at, edited_by_name")
       .eq("lead_id", leadId)
       .eq("lead_product_assignment_id", assignmentId)
       .order("created_at", { ascending: false })
       .limit(50);
+    // The edited_at/edited_by_name columns may not exist yet if the note-editing
+    // migration hasn't been run — fall back so activity still loads either way.
+    if (error?.code === "42703") {
+      const fallback = await supabase
+        .from("lead_activities")
+        .select("id, activity_type, note, follow_up_at, created_at, metadata, created_by, created_by_name, created_by_email")
+        .eq("lead_id", leadId)
+        .eq("lead_product_assignment_id", assignmentId)
+        .order("created_at", { ascending: false })
+        .limit(50);
+      data = fallback.data?.map((activity) => ({ ...activity, edited_at: null, edited_by_name: null })) ?? null;
+      error = fallback.error;
+    }
     if (error) return Response.json({ ok: false, error: error.message }, { status: 400 });
     const actorIds = [...new Set((data ?? []).map((activity) => activity.created_by).filter((id): id is string => Boolean(id)))];
     const { data: profiles } = actorIds.length

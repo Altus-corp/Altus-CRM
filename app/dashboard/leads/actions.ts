@@ -3375,6 +3375,317 @@ export async function createLeadNote(formData: FormData, presetUser?: Awaited<Re
   revalidatePath("/dashboard/team-leads");
 }
 
+export async function updateLeadNote(formData: FormData): Promise<{ ok: boolean; message: string }> {
+  const activityId = String(formData.get("activityId") ?? "");
+  const leadId = String(formData.get("leadId") ?? "");
+  const assignmentId = String(formData.get("assignmentId") ?? "");
+  const note = String(formData.get("note") ?? "").trim();
+  if (!activityId || !note || note.length > 2000)
+    return { ok: false, message: "Write a note of up to 2,000 characters." };
+  const viewer = await requireUser();
+  const { supabase, userId } = await getEditableLead(leadId, assignmentId, viewer);
+  const { data: existing, error: existingError } = await supabase
+    .from("lead_activities")
+    .select("id, activity_type")
+    .eq("id", activityId)
+    .eq("lead_id", leadId)
+    .maybeSingle();
+  if (existingError || !existing) return { ok: false, message: "This note is no longer available to edit." };
+  if (existing.activity_type !== "note") return { ok: false, message: "Only a note can be edited." };
+  const { error } = await supabase
+    .from("lead_activities")
+    .update({ note, edited_at: new Date().toISOString(), edited_by: userId, edited_by_name: viewer.displayName })
+    .eq("id", activityId);
+  if (error) return { ok: false, message: error.code === "42703" ? "Run the latest note-editing migration (edited_at/edited_by) in Supabase first." : error.message };
+  revalidatePath("/dashboard/leads");
+  revalidatePath("/dashboard/team-leads");
+  return { ok: true, message: "Note updated." };
+}
+
+/** True when the viewer may merge this lead: an admin always can; otherwise every active
+ * product assignment on the lead must be theirs, or a team member's if they manage a team.
+ * A lead with no active assignment (fully unassigned) can only be merged by an admin. */
+async function canMergeLead(
+  supabase: ReturnType<typeof createAdminClient>,
+  leadId: string,
+  user: Awaited<ReturnType<typeof requireUser>>,
+) {
+  if (user.roles.includes("admin")) return true;
+  const { data: assignments, error } = await supabase
+    .from("lead_product_assignments")
+    .select("assigned_to")
+    .eq("lead_id", leadId)
+    .eq("is_active", true);
+  if (error) throw new Error("Unable to check merge permission for this lead.");
+  if (!assignments?.length) return false;
+  const team = user.roles.includes("sales_manager") ? await getSalesManagerTeamMemberIds(user.userId) : [];
+  return assignments.every(
+    (assignment) => assignment.assigned_to === user.userId || (!!assignment.assigned_to && team.includes(assignment.assigned_to)),
+  );
+}
+
+export type MergeLeadCandidate = {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  products: string[];
+};
+
+/** Lets a sales person, their manager, or an admin find another lead to merge the given
+ * one into, by name/phone/email. Excludes the lead itself and anything already merged away. */
+export async function searchLeadMergeCandidates(leadId: string, query: string): Promise<MergeLeadCandidate[]> {
+  const user = await requireUser();
+  const term = query.trim();
+  if (!leadId || term.length < 2) return [];
+  const supabase = createAdminClient();
+  const { data: rows, error } = await supabase
+    .from("leads")
+    .select("id, first_name, last_name, phone, email, lead_product_assignments(product_id, is_active, lead_products(name))")
+    .is("merged_into_lead_id", null)
+    .neq("id", leadId)
+    .or(`first_name.ilike.%${term}%,last_name.ilike.%${term}%,phone.ilike.%${term}%,email.ilike.%${term}%`)
+    .limit(25);
+  if (error) throw new Error("Unable to search for leads to merge.");
+  const eligible = await Promise.all(
+    (rows ?? []).map(async (row) => ({ row, ok: await canMergeLead(supabase, row.id, user) })),
+  );
+  return eligible
+    .filter((item) => item.ok)
+    .map(({ row }) => ({
+      id: row.id,
+      name: [row.first_name, row.last_name].filter(Boolean).join(" "),
+      phone: row.phone,
+      email: row.email,
+      products: [
+        ...new Set(
+          (row.lead_product_assignments ?? [])
+            .filter((assignment) => assignment.is_active)
+            .map((assignment) => (assignment.lead_products as unknown as { name: string } | null)?.name)
+            .filter((name): name is string => Boolean(name)),
+        ),
+      ],
+    }));
+}
+
+/** Merges `absorbedLeadId` into `primaryLeadId`: the primary keeps its own identity and
+ * stays open; the absorbed lead's differing contact details are added to the primary as a
+ * secondary contact, its product assignments and activity history move onto the primary
+ * (so the timeline reads as one, in date order), and the absorbed lead is marked merged
+ * rather than deleted, so anything that still points at its id keeps resolving. */
+export async function mergeLeads(formData: FormData): Promise<{ ok: boolean; message: string }> {
+  const primaryLeadId = String(formData.get("primaryLeadId") ?? "");
+  const absorbedLeadId = String(formData.get("absorbedLeadId") ?? "");
+  if (!primaryLeadId || !absorbedLeadId || primaryLeadId === absorbedLeadId)
+    return { ok: false, message: "Choose two different leads to merge." };
+  const user = await requireUser();
+  const supabase = createAdminClient();
+
+  const [{ data: primary, error: primaryError }, { data: absorbed, error: absorbedError }] = await Promise.all([
+    supabase.from("leads").select("id, first_name, last_name, email, phone, merged_into_lead_id").eq("id", primaryLeadId).single(),
+    supabase.from("leads").select("id, first_name, last_name, email, phone, merged_into_lead_id").eq("id", absorbedLeadId).single(),
+  ]);
+  if (primaryError || !primary || absorbedError || !absorbed)
+    return { ok: false, message: "One of these leads is no longer available." };
+  if (primary.merged_into_lead_id || absorbed.merged_into_lead_id)
+    return { ok: false, message: "One of these leads has already been merged." };
+
+  const [primaryOk, absorbedOk] = await Promise.all([
+    canMergeLead(supabase, primaryLeadId, user),
+    canMergeLead(supabase, absorbedLeadId, user),
+  ]);
+  if (!primaryOk || !absorbedOk)
+    return { ok: false, message: "You can only merge leads assigned to you, your team, or — if unassigned — as an admin." };
+
+  // 1. Carry the absorbed lead's own contact details onto the primary as a secondary
+  // contact, but only the parts that actually differ (that's the whole point of the merge —
+  // e.g. a second phone number the same person used on the Ambassador form).
+  const differs =
+    absorbed.phone !== primary.phone || (absorbed.email ?? null) !== (primary.email ?? null);
+  if (differs) {
+    const { error: contactError } = await supabase.from("lead_contacts").insert({
+      lead_id: primaryLeadId,
+      first_name: absorbed.first_name,
+      last_name: absorbed.last_name,
+      email: absorbed.email !== primary.email ? absorbed.email : null,
+      phone: absorbed.phone !== primary.phone ? absorbed.phone : null,
+      contact_type: "secondary",
+      created_by: user.userId,
+    });
+    if (contactError) return { ok: false, message: "Could not carry the duplicate lead's contact details across." };
+  }
+
+  // Any additional contacts already recorded on the absorbed lead move across too. A
+  // second "primary" extra-contact can't coexist with the real one's, so it's demoted.
+  const { data: extraContacts, error: extraContactsError } = await supabase
+    .from("lead_contacts")
+    .select("id, contact_type")
+    .eq("lead_id", absorbedLeadId);
+  if (extraContactsError) return { ok: false, message: "Could not read the duplicate lead's extra contacts." };
+  for (const contact of extraContacts ?? []) {
+    await supabase
+      .from("lead_contacts")
+      .update({ lead_id: primaryLeadId, contact_type: "secondary" })
+      .eq("id", contact.id);
+  }
+
+  // 2. Every activity, note and call — whichever product it happened under — funnels onto
+  // ONE assignment on the primary, so the merged lead reads as a single timeline in date
+  // order no matter which product tab is open (every activity/call query in this app is
+  // scoped to one product assignment, so leaving history split across assignments would
+  // make the merge look like it never happened). This must run BEFORE the absorbed lead's
+  // own assignments are touched below: deleting a clashing one cascade-deletes activities
+  // still pointing at it.
+  const { data: primaryAssignments, error: primaryAssignmentsError } = await supabase
+    .from("lead_product_assignments")
+    .select("id, product_id")
+    .eq("lead_id", primaryLeadId)
+    .order("created_at", { ascending: true });
+  if (primaryAssignmentsError) return { ok: false, message: "Could not read the primary lead's product assignments." };
+  const targetAssignmentId = primaryAssignments?.[0]?.id ?? null;
+  if (targetAssignmentId) {
+    const { error: moveActivitiesError } = await supabase
+      .from("lead_activities")
+      .update({ lead_id: primaryLeadId, lead_product_assignment_id: targetAssignmentId })
+      .eq("lead_id", absorbedLeadId);
+    if (moveActivitiesError) return { ok: false, message: "Could not move the duplicate lead's activity history across." };
+    const { error: moveCallsError } = await supabase
+      .from("lead_call_log")
+      .update({ lead_id: primaryLeadId, lead_product_assignment_id: targetAssignmentId })
+      .eq("lead_id", absorbedLeadId);
+    if (moveCallsError) return { ok: false, message: "Could not move the duplicate lead's call history across." };
+    const { error: moveGoogleMeetingsError } = await supabase
+      .from("lead_google_meetings")
+      .update({ lead_id: primaryLeadId, lead_product_assignment_id: targetAssignmentId })
+      .eq("lead_id", absorbedLeadId);
+    if (moveGoogleMeetingsError) return { ok: false, message: "Could not move the duplicate lead's Google Meet history across." };
+    const { error: moveProposalsError } = await supabase
+      .from("lead_proposals")
+      .update({ lead_id: primaryLeadId, lead_product_assignment_id: targetAssignmentId })
+      .eq("lead_id", absorbedLeadId);
+    if (moveProposalsError) return { ok: false, message: "Could not move the duplicate lead's proposals across." };
+  } else {
+    // The primary itself has no product assignment yet (shouldn't normally happen) — still
+    // move the lead_id across so nothing is orphaned, even though no tab shows it until one exists.
+    // lead_proposals requires a product assignment, so it's left on the absorbed lead in this case.
+    await supabase.from("lead_activities").update({ lead_id: primaryLeadId }).eq("lead_id", absorbedLeadId);
+    await supabase.from("lead_call_log").update({ lead_id: primaryLeadId }).eq("lead_id", absorbedLeadId);
+    await supabase.from("lead_google_meetings").update({ lead_id: primaryLeadId }).eq("lead_id", absorbedLeadId);
+  }
+  // Zoom meetings and call transcripts aren't tied to a specific product assignment, so
+  // moving the lead_id alone is enough to bring them under the primary either way.
+  await supabase.from("lead_zoom_meetings").update({ lead_id: primaryLeadId }).eq("lead_id", absorbedLeadId);
+  await supabase.from("lead_call_transcripts").update({ lead_id: primaryLeadId }).eq("lead_id", absorbedLeadId);
+
+  // 3. Move the absorbed lead's product assignments across too, so "Products & Life Cycle"
+  // still lists everything it was working — its activity history has already moved above,
+  // so a clashing product (the primary already works it) can simply be dropped.
+  const { data: absorbedAssignments, error: absorbedAssignmentsError } = await supabase
+    .from("lead_product_assignments")
+    .select("id, product_id")
+    .eq("lead_id", absorbedLeadId);
+  if (absorbedAssignmentsError) return { ok: false, message: "Could not read the duplicate lead's product assignments." };
+  for (const assignment of absorbedAssignments ?? []) {
+    const clash = (primaryAssignments ?? []).find((item) => item.product_id === assignment.product_id);
+    if (clash) await supabase.from("lead_product_assignments").delete().eq("id", assignment.id);
+    else await supabase.from("lead_product_assignments").update({ lead_id: primaryLeadId }).eq("id", assignment.id);
+  }
+
+  // 4. Leave a record of the merge on the primary's timeline, and mark the absorbed lead
+  // merged — never deleted, so anything still pointing at its id keeps resolving to it.
+  const mergedIntoAssignmentId = targetAssignmentId;
+  if (mergedIntoAssignmentId) {
+    await supabase.from("lead_activities").insert({
+      lead_id: primaryLeadId,
+      lead_product_assignment_id: mergedIntoAssignmentId,
+      activity_type: "note",
+      note: `Merged duplicate lead "${[absorbed.first_name, absorbed.last_name].filter(Boolean).join(" ")}"${absorbed.phone ? ` (${absorbed.phone})` : ""} into this record.`,
+      created_by: user.userId,
+    });
+  }
+  await supabase.from("lead_merges").insert({
+    primary_lead_id: primaryLeadId,
+    absorbed_lead_id: absorbedLeadId,
+    absorbed_first_name: absorbed.first_name,
+    absorbed_last_name: absorbed.last_name,
+    absorbed_email: absorbed.email,
+    absorbed_phone: absorbed.phone,
+    merged_by: user.userId,
+    merged_by_name: user.displayName,
+  });
+  const { error: markMergedError } = await supabase
+    .from("leads")
+    .update({ merged_into_lead_id: primaryLeadId, is_closed: true })
+    .eq("id", absorbedLeadId);
+  if (markMergedError)
+    return { ok: false, message: markMergedError.code === "42703" ? "Run the latest lead-merge migration in Supabase first." : markMergedError.message };
+
+  revalidatePath("/dashboard/leads");
+  revalidatePath("/dashboard/team-leads");
+  return { ok: true, message: "Leads merged." };
+}
+
+/** Repairs a lead merged before this fix shipped. Earlier, a duplicate lead's activity,
+ * calls, meetings, transcripts and proposals either stayed under their own product
+ * assignment (only folding lead_id, not the assignment) or — for meetings/transcripts/
+ * proposals, which weren't touched at all yet — never moved off the absorbed lead's id in
+ * the first place, so they vanished once that lead was marked merged and closed. This pulls
+ * all of it onto the primary's oldest assignment. Only runs for a lead with a recorded merge
+ * (lead_merges); safe to call again — it's a no-op once everything is already combined. */
+export async function resyncMergedLeadHistory(leadId: string): Promise<{ ok: boolean; message: string }> {
+  const user = await requireUser();
+  const supabase = createAdminClient();
+  if (!(await canMergeLead(supabase, leadId, user)))
+    return { ok: false, message: "You can only do this for a lead assigned to you, your team, or — if unassigned — as an admin." };
+
+  const { data: merges, error: mergesError } = await supabase.from("lead_merges").select("absorbed_lead_id").eq("primary_lead_id", leadId);
+  if (mergesError) return { ok: false, message: mergesError.code === "42P01" ? "Run the latest lead-merge migration in Supabase first." : mergesError.message };
+  if (!merges?.length) return { ok: false, message: "This lead has no recorded merge to combine history from." };
+  const absorbedIds = merges.map((merge) => merge.absorbed_lead_id);
+
+  const { data: assignments, error: assignmentsError } = await supabase
+    .from("lead_product_assignments")
+    .select("id")
+    .eq("lead_id", leadId)
+    .order("created_at", { ascending: true });
+  if (assignmentsError || !assignments?.length) return { ok: false, message: "This lead has no product assignment to attach history to." };
+  const targetAssignmentId = assignments[0].id;
+  const otherAssignmentIds = assignments.slice(1).map((assignment) => assignment.id);
+
+  // 1. Pull across anything that, under an older version of the merge, never left the
+  // absorbed lead's own id at all (meetings, transcripts and proposals weren't moved yet).
+  for (const absorbedId of absorbedIds) {
+    const moves = await Promise.all([
+      supabase.from("lead_activities").update({ lead_id: leadId, lead_product_assignment_id: targetAssignmentId }).eq("lead_id", absorbedId),
+      supabase.from("lead_call_log").update({ lead_id: leadId, lead_product_assignment_id: targetAssignmentId }).eq("lead_id", absorbedId),
+      supabase.from("lead_google_meetings").update({ lead_id: leadId, lead_product_assignment_id: targetAssignmentId }).eq("lead_id", absorbedId),
+      supabase.from("lead_proposals").update({ lead_id: leadId, lead_product_assignment_id: targetAssignmentId }).eq("lead_id", absorbedId),
+      supabase.from("lead_zoom_meetings").update({ lead_id: leadId }).eq("lead_id", absorbedId),
+      supabase.from("lead_call_transcripts").update({ lead_id: leadId }).eq("lead_id", absorbedId),
+      supabase.from("lead_contacts").update({ lead_id: leadId, contact_type: "secondary" }).eq("lead_id", absorbedId),
+    ]);
+    const failed = moves.find((move) => move.error);
+    if (failed?.error) return { ok: false, message: failed.error.message };
+  }
+
+  // 2. Fold anything already on this lead but still siloed under one of its other product
+  // assignments (the original bug: activities/calls moved lead_id but not the assignment).
+  if (otherAssignmentIds.length) {
+    const folds = await Promise.all([
+      supabase.from("lead_activities").update({ lead_product_assignment_id: targetAssignmentId }).eq("lead_id", leadId).in("lead_product_assignment_id", otherAssignmentIds),
+      supabase.from("lead_call_log").update({ lead_product_assignment_id: targetAssignmentId }).eq("lead_id", leadId).in("lead_product_assignment_id", otherAssignmentIds),
+      supabase.from("lead_google_meetings").update({ lead_product_assignment_id: targetAssignmentId }).eq("lead_id", leadId).in("lead_product_assignment_id", otherAssignmentIds),
+      supabase.from("lead_proposals").update({ lead_product_assignment_id: targetAssignmentId }).eq("lead_id", leadId).in("lead_product_assignment_id", otherAssignmentIds),
+    ]);
+    const failed = folds.find((fold) => fold.error);
+    if (failed?.error) return { ok: false, message: failed.error.message };
+  }
+
+  revalidatePath("/dashboard/leads");
+  revalidatePath("/dashboard/team-leads");
+  return { ok: true, message: "Combined this lead's activity, calls, meetings, transcripts and proposals into one timeline." };
+}
+
 /** Called by the new owner of a transferred lead (see lead_history_access_grants, written by
  * deleteUserAccount) to ask an admin for the previous owner's pre-transfer activity history,
  * hidden by default. Notifies every admin; grantLeadHistoryAccess below lets one of them

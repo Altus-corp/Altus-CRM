@@ -45,7 +45,7 @@ export default async function DashboardLayout({
       <DashboardShell navigation={getDashboardNavigation(roles)} roles={roles} displayName={displayName} email={email} roleLabel={roleLabel} ambassadorOwnerLabel={ambassadorOwner?.label} ambassadorOwnerPhone={ambassadorOwner?.phone} todayAssignedLeads={todayAssignedLeads} products={sharedConfig?.products ?? []}>
         {children}
       </DashboardShell>
-      {roles.includes("admin") && <CrmAssistant />}
+      <CrmAssistant />
     </>
   );
 }

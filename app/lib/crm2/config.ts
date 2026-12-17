@@ -33,7 +33,7 @@ export const DEFAULT_RESOLUTION_BUCKETS: Record<string, BucketKey> = {
   "follow up": "followup", "call back": "followup", "call for next": "followup", "i will get back": "followup", "demo given": "followup", "meeting scheduled": "followup", "invite again": "followup", tentative: "followup", registered: "followup",
   ringing: "approach", busy: "approach", "no busy": "approach", escalated: "approach", "did not attend": "approach",
   "not interested": "lost", lost: "lost", dnd: "lost", "wrong number": "lost", "junk lead": "lost", "meeting cancelled": "lost", abandoned: "lost", cancelled: "lost", "old, graduate": "lost",
-  "fully paid": "closing",
+  "fully paid": "closing", "partial paid": "closing", "partially paid": "closing",
 };
 
 /** Same rule app/dashboard/leads/actions.ts's updateLeadResolutionInline enforces server-side: "Verbal

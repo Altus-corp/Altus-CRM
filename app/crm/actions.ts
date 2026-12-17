@@ -19,17 +19,23 @@ import {
   manuallyAssignLeads,
   createLeadContact,
   grantLeadHistoryAccess,
+  mergeLeads,
   requestLeadHistoryAccess,
+  resyncMergedLeadHistory,
   saveLeadChannelPartners,
+  searchLeadMergeCandidates,
   sendLeadProposalEmail,
   setLeadProposalApproval,
   syncLeadCallTranscripts,
   updateLeadBantField,
   updateLeadDetails,
   updateLeadFollowUp,
+  updateLeadNote,
   updateLeadResolutionInline,
   updateLeadStageInline,
 } from "@/app/dashboard/leads/actions";
+import type { MergeLeadCandidate } from "@/app/dashboard/leads/actions";
+export type { MergeLeadCandidate };
 import type { ManagedUser } from "@/app/dashboard/users/users-table";
 import { saveTeam } from "@/app/dashboard/team/actions";
 import { createOwnAmbassador } from "@/app/dashboard/my-ambassador/actions";
@@ -197,6 +203,27 @@ export async function v2AddDecisionMakerContact(t: Target, contact: { firstName:
 export async function v2AddNote(t: Target, note: string): Promise<ActionResult> {
   try { await createLeadNote(fd({ leadId: t.leadId, assignmentId: t.assignmentId, note })); return { ok: true, message: "Note saved" }; }
   catch (e) { return { ok: false, message: e instanceof Error ? e.message : "Could not save the note." }; }
+}
+
+export async function v2UpdateNote(t: Target, activityId: string, note: string): Promise<ActionResult> {
+  return updateLeadNote(fd({ leadId: t.leadId, assignmentId: t.assignmentId, activityId, note }));
+}
+
+/** See app/dashboard/leads/actions.ts — find another lead to merge this one's duplicate into. */
+export async function v2SearchLeadMergeCandidates(leadId: string, query: string): Promise<MergeLeadCandidate[]> {
+  try { return await searchLeadMergeCandidates(leadId, query); }
+  catch { return []; }
+}
+
+export async function v2MergeLeads(primaryLeadId: string, absorbedLeadId: string): Promise<ActionResult> {
+  return mergeLeads(fd({ primaryLeadId, absorbedLeadId }));
+}
+
+/** See app/dashboard/leads/actions.ts — folds a merged lead's history (split across products
+ * before that fix shipped) into one timeline. Safe to call on any lead; no-ops if nothing to fix. */
+export async function v2ResyncMergedLeadHistory(leadId: string): Promise<ActionResult> {
+  try { return await resyncMergedLeadHistory(leadId); }
+  catch (e) { return { ok: false, message: e instanceof Error ? e.message : "Could not combine this lead's history." }; }
 }
 
 /** See app/dashboard/leads/actions.ts — asks an admin to unlock a transferred lead's
