@@ -2,11 +2,11 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppHeader } from '@/components/app-header';
 import { OpenLeadCard, useTakeLead } from '@/components/open-leads';
 import { EmptyNotice, ErrorNotice } from '@/components/states';
+import { useInsets } from '@/hooks/use-insets';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth-context';
 import { searchLeads, type FoundLead } from '@/lib/new-leads';
@@ -19,7 +19,7 @@ export default function FindLeadsScreen() {
   const { q } = useLocalSearchParams<{ q?: string }>();
   const theme = useTheme();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const insets = useInsets();
   const { user } = useAuth();
   const [query, setQuery] = useState(q ?? '');
   const [attempt, setAttempt] = useState(0);

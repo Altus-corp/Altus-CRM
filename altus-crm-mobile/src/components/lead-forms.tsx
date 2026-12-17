@@ -9,8 +9,8 @@ import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { callNumber } from '@/lib/call';
 import { whatsappUrl } from '@/lib/contact';
-import { leadContacts, leadProducts, saveAttachment, saveContact, saveProducts, saveProposal, scheduleMeeting, uploadForLead, type ContactBook, type LeadContact, type LeadProducts, type Picked, type UploadedFile } from '@/lib/crm-actions';
-import type { LeadProposal } from '@/lib/lead-detail';
+import { leadContacts, leadProducts, rescheduleMeeting, saveAttachment, saveContact, saveProducts, saveProposal, scheduleMeeting, uploadForLead, type ContactBook, type LeadContact, type LeadProducts, type Picked, type UploadedFile } from '@/lib/crm-actions';
+import type { LeadMeeting, LeadProposal } from '@/lib/lead-detail';
 import { productLabel } from '@/lib/table';
 import type { MyLeadRow } from '@/types/api';
 
@@ -75,6 +75,33 @@ export function MeetingSheet({ kind, ...props }: SheetProps & { kind: 'meet' | '
         withFiles(lead.assignmentId, files, async ([file]) =>
           finish(await scheduleMeeting(lead.assignmentId, { kind, ...values, startTime: indiaTime(values.startTime), duration: Number(values.duration), file }), 'Meeting scheduled', props))
       }
+    />
+  );
+}
+
+export function RescheduleSheet({ meeting, ...props }: SheetProps & { meeting: LeadMeeting }) {
+  const { lead } = props;
+  const meet = meeting.kind === 'Google Meet';
+  return (
+    <FormSheet
+      title={`Reschedule ${meet ? 'Google Meet' : 'Zoom meeting'}`}
+      intro={lead.email ? `The new time is emailed to ${lead.email} and to you. The join link stays the same.` : 'This lead has no email address. Add one first, or the meeting cannot be moved.'}
+      fields={[
+        { key: 'startTime', label: 'New day and time', kind: 'when', required: true },
+        { key: 'duration', label: 'Minutes', kind: 'number', required: true, max: 3 },
+        { key: 'topic', label: 'Title', required: true, max: 200 },
+        { key: 'notes', label: meet ? 'Description' : 'Agenda', kind: 'long' },
+        { key: 'extraEmails', label: 'Tell others too', kind: 'email', max: 2000, hint: 'Email addresses of anyone else you invited before, separated by commas.' },
+      ]}
+      initial={{ topic: meeting.topic, startTime: new Date(meeting.at).toISOString(), duration: String(meeting.minutes || 30), notes: meeting.notes ?? '' }}
+      submit="Reschedule and send"
+      busyLabel="Rescheduling…"
+      onClose={props.onClose}
+      onSubmit={async (values) => {
+        if (Date.parse(values.startTime) <= Date.now()) return 'Choose a time that is still to come.';
+        const body = { kind: meet ? 'meet' : 'zoom', ...values, startTime: indiaTime(values.startTime), duration: Number(values.duration) };
+        return finish(await rescheduleMeeting(lead.assignmentId, meeting.id, body), 'Meeting rescheduled', props);
+      }}
     />
   );
 }

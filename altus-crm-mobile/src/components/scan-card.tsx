@@ -1,10 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SmallButton } from '@/components/dash-ui';
 import { ThemedText } from '@/components/themed-text';
+import { useInsets } from '@/hooks/use-insets';
 import { useTheme } from '@/hooks/use-theme';
 import { scanCard, type CardFields } from '@/lib/new-leads';
 import { cardPhoto } from '@/lib/photo';
@@ -14,7 +14,7 @@ type Side = 'front' | 'back';
 /** Photos of a visiting card, read by the server. Nothing is saved here: the result fills in a form to correct. */
 export function ScanCard({ onRead, onSkip }: { onRead: (fields: CardFields) => void; onSkip: () => void }) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useInsets();
   const [photos, setPhotos] = useState<Record<Side, string | null>>({ front: null, back: null });
   const [preparing, setPreparing] = useState<Side | null>(null);
   const [reading, setReading] = useState(false);

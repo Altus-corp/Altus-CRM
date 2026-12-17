@@ -1,19 +1,23 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { useInsets } from '@/hooks/use-insets';
+import { useKeyboardSpace } from '@/hooks/use-keyboard-space';
 import { useTheme } from '@/hooks/use-theme';
 import type { IconName } from '@/lib/table';
 
 // The PWA's bottom sheet (.win.sm on a phone): rounded top, title, close button, scrolling body.
 export function Sheet({ title, onClose, children, footer, ownScroll }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; /** The children scroll themselves (a FlatList). */ ownScroll?: boolean }) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useInsets();
+  const { ref: keyboardRef, onLayout: onKeyboardLayout, open: typing, space } = useKeyboardSpace();
+  // The navigation bar is behind the keyboard while that is open.
+  const bottom = typing ? 0 : insets.bottom;
   return (
     <Modal transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
-      <KeyboardAvoidingView behavior="padding" style={styles.flex}>
+      <View ref={keyboardRef} onLayout={onKeyboardLayout} collapsable={false} style={[styles.flex, { paddingBottom: space }]}>
         <View style={styles.wrap}>
           <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
           <View style={[styles.sheet, { backgroundColor: theme.card }]}>
@@ -24,14 +28,14 @@ export function Sheet({ title, onClose, children, footer, ownScroll }: { title: 
               </Pressable>
             </View>
             {ownScroll ? children : (
-              <ScrollView style={styles.body} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: footer ? 0 : insets.bottom }}>
+              <ScrollView style={styles.body} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: footer ? 0 : bottom }}>
                 {children}
               </ScrollView>
             )}
-            {!!footer && <View style={[styles.footer, { paddingBottom: insets.bottom + 12, borderTopColor: theme.border }]}>{footer}</View>}
+            {!!footer && <View style={[styles.footer, { paddingBottom: bottom + 12, borderTopColor: theme.border }]}>{footer}</View>}
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }

@@ -4,7 +4,7 @@ import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
 
 import { bantDetailKey } from '@/components/bant-sheet';
 import { Note, SmallButton, TonePill } from '@/components/dash-ui';
-import { AttachmentSheet, InviteSheet, MeetingSheet, ProductsSheet, ProposalEmailSheet, ProposalSheet, ProposalWhatsAppSheet } from '@/components/lead-forms';
+import { AttachmentSheet, InviteSheet, MeetingSheet, ProductsSheet, ProposalEmailSheet, ProposalSheet, ProposalWhatsAppSheet, RescheduleSheet } from '@/components/lead-forms';
 import { Sheet } from '@/components/sheet';
 import { EmptyNotice, ErrorNotice } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
@@ -311,18 +311,20 @@ function TextSheet({ title, text, onClose }: { title: string; text: string; onCl
 /* ---------- Meetings ---------- */
 export function MeetingsTab({ lead, extras, onRetry, onSaved }: ListProps) {
   const [kind, setKind] = useState<'meet' | 'zoom' | null>(null);
+  const [moving, setMoving] = useState<LeadMeeting | null>(null);
   const [now] = useState(() => Date.now());
   return (
     <>
       <View style={styles.wrap}><SmallButton icon="videocam-outline" label="Schedule Google Meet" onPress={() => setKind('meet')} /><SmallButton icon="videocam-outline" label="Schedule Zoom" onPress={() => setKind('zoom')} /></View>
       {kind && <MeetingSheet kind={kind} lead={lead} onClose={() => setKind(null)} onSaved={onSaved} />}
+      {moving && <RescheduleSheet meeting={moving} lead={lead} onClose={() => setMoving(null)} onSaved={onSaved} />}
       <Loaded items={extras.meetings} what="the meetings" empty="No meetings with this lead yet." onRetry={onRetry}>
-        {(items) => items.map((m) => <Meeting key={m.id} item={m} upcoming={Date.parse(m.at) > now} />)}
+        {(items) => items.map((m) => <Meeting key={m.id} item={m} upcoming={Date.parse(m.at) > now} onReschedule={() => setMoving(m)} />)}
       </Loaded>
     </>
   );
 }
-function Meeting({ item, upcoming }: { item: LeadMeeting; upcoming: boolean }) {
+function Meeting({ item, upcoming, onReschedule }: { item: LeadMeeting; upcoming: boolean; onReschedule: () => void }) {
   const [shown, setShown] = useState<'details' | 'transcript' | null>(null);
   const { recordingUrl, transcriptUrl } = item;
   const details = [item.joinUrl, item.meetingId && `Meeting ID: ${item.meetingId}`, item.password && `Password: ${item.password}`].filter(Boolean).join('\n\n');
@@ -337,6 +339,7 @@ function Meeting({ item, upcoming }: { item: LeadMeeting; upcoming: boolean }) {
       {!!item.notes && <Clamped text={item.notes} />}
       <View style={styles.wrap}>
         {upcoming && !!item.joinUrl && <SmallButton icon="videocam-outline" label="Join" active onPress={() => open(item.joinUrl)} />}
+        {upcoming && <SmallButton icon="calendar-outline" label="Reschedule" onPress={onReschedule} />}
         {!!recordingUrl && <SmallButton icon="play-outline" label="Recording" onPress={() => open(recordingUrl)} />}
         {item.transcript ? <SmallButton icon="document-text-outline" label="Transcript" onPress={() => setShown('transcript')} /> : !!transcriptUrl && <SmallButton icon="document-text-outline" label="Transcript" onPress={() => open(transcriptUrl)} />}
         <SmallButton icon="information-circle-outline" label="Details" onPress={() => setShown('details')} />

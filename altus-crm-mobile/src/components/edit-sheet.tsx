@@ -10,12 +10,12 @@ import { fdateFull } from '@/lib/format';
 import type { DetailField } from '@/lib/lead-detail';
 import { normResolution } from '@/lib/metrics';
 
-type Props = { /** Absent for a lead that isn't saved yet: the value is only handed back. */ assignmentId?: string; field: DetailField; onClose: () => void; onSaved: (values: { key: string; value: string }[]) => void };
+type Props = { /** Absent for a lead that isn't saved yet: the value is only handed back. */ assignmentId?: string; field: DetailField; saveLabel?: string; onClose: () => void; onSaved: (values: { key: string; value: string }[]) => void };
 
 const toDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** Change one field of a lead. The server checks the value and writes the activity log, as on the web. */
-export function EditSheet({ assignmentId, field, onClose, onSaved }: Props) {
+export function EditSheet({ assignmentId, field, saveLabel = 'Save', onClose, onSaved }: Props) {
   const theme = useTheme();
   const { kind = 'text', raw = '', options = [], clears = [] } = field.edit ?? {};
   const [text, setText] = useState(raw);
@@ -68,7 +68,7 @@ export function EditSheet({ assignmentId, field, onClose, onSaved }: Props) {
       footer={
         !listed && (
           <Pressable disabled={busy} onPress={() => void save(text.trim())} style={[styles.save, { backgroundColor: theme.accent, opacity: busy ? 0.5 : 1 }]}>
-            <ThemedText style={styles.saveText}>{busy ? 'Saving…' : 'Save'}</ThemedText>
+            <ThemedText style={styles.saveText}>{busy ? 'Saving…' : saveLabel}</ThemedText>
           </Pressable>
         )
       }>

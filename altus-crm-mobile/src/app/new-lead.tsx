@@ -1,8 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, BackHandler, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, TextInput, View, type KeyboardTypeOptions } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Alert, BackHandler, Pressable, ScrollView, StyleSheet, TextInput, View, type KeyboardTypeOptions } from 'react-native';
 
 import { SmallButton } from '@/components/dash-ui';
 import { EditSheet } from '@/components/edit-sheet';
@@ -10,6 +9,8 @@ import { ScanCard } from '@/components/scan-card';
 import { Sheet, SheetRow } from '@/components/sheet';
 import { EmptyNotice, ErrorNotice, LoadingView } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
+import { useInsets } from '@/hooks/use-insets';
+import { useKeyboardSpace } from '@/hooks/use-keyboard-space';
 import { useTheme } from '@/hooks/use-theme';
 import { useData } from '@/lib/data-context';
 import { leadSections, type DetailField } from '@/lib/lead-detail';
@@ -35,7 +36,11 @@ export default function NewLeadScreen() {
   const { from } = useLocalSearchParams<{ from?: string }>();
   const theme = useTheme();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const insets = useInsets();
+  const { ref: keyboardRef, onLayout: onKeyboardLayout, open: typing, space } = useKeyboardSpace();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  // Where things are, to keep the field being typed in on screen.
+  const at = useRef({ offset: 0, height: 0, card: 0, fields: {} as Partial<Record<keyof Form, { y: number; height: number }>>, focused: null as keyof Form | null });
   const { dash, reload } = useData();
   const [scanning, setScanning] = useState(from === 'card');
   const [scanned, setScanned] = useState(false);
@@ -62,6 +67,16 @@ export default function NewLeadScreen() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- first load; state is set once the server answers
     void load();
   }, [load]);
+
+  const showField = () => {
+    const { offset, height, card: top, fields, focused } = at.current;
+    const field = focused && fields[focused];
+    if (!field || !height) return;
+    const start = top + field.y - 10;
+    const end = top + field.y + field.height + 14;
+    if (start < offset) scroll.current?.scrollTo({ y: Math.max(0, start) });
+    else if (end > offset + height) scroll.current?.scrollTo({ y: end - height });
+  };
 
   const close = useCallback(() => (router.canGoBack() ? router.back() : router.replace('/home')), [router]);
   const filled = Object.values(form).some((v) => v.trim()) || productIds.length > 0 || Object.values(custom).some(Boolean);
@@ -147,16 +162,25 @@ export default function NewLeadScreen() {
       ) : !options ? (
         loadError ? <ErrorNotice message={loadError} onRetry={() => void load()} /> : <LoadingView />
       ) : (
-        <KeyboardAvoidingView behavior="padding" style={styles.flex}>
-          <ScrollView style={styles.flex} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+        <View ref={keyboardRef} onLayout={onKeyboardLayout} collapsable={false} style={[styles.flex, { paddingBottom: space }]}>
+          <ScrollView
+            ref={scroll}
+            style={styles.flex}
+            contentContainerStyle={styles.page}
+            keyboardShouldPersistTaps="handled"
+            scrollEventThrottle={32}
+            onScroll={(e) => { at.current.offset = e.nativeEvent.contentOffset.y; }}
+            onLayout={(e) => { at.current.height = e.nativeEvent.layout.height; showField(); }}>
             {scanned && <ThemedText style={styles.note} themeColor="textSecondary">Check what was read from the card, then choose a product and save.</ThemedText>}
-            <View style={card}>
+            <View style={card} onLayout={(e) => { at.current.card = e.nativeEvent.layout.y; }}>
               {FIELDS.map((f) => (
-                <View key={f.key}>
+                <View key={f.key} onLayout={(e) => { at.current.fields[f.key] = e.nativeEvent.layout; }}>
                   <ThemedText style={styles.label} themeColor="textSecondary">{f.label}</ThemedText>
                   <TextInput
                     value={form[f.key]}
                     onChangeText={(value) => setForm((prev) => ({ ...prev, [f.key]: value }))}
+                    onFocus={() => { at.current.focused = f.key; showField(); }}
+                    onBlur={() => { if (at.current.focused === f.key) at.current.focused = null; }}
                     accessibilityLabel={f.label}
                     maxLength={f.max}
                     keyboardType={f.keyboard}
@@ -201,13 +225,13 @@ export default function NewLeadScreen() {
               </View>
             ))}
           </ScrollView>
-          <View style={[styles.footer, { backgroundColor: theme.card, borderTopColor: theme.border, paddingBottom: insets.bottom + 10 }]}>
+          <View style={[styles.footer, { backgroundColor: theme.card, borderTopColor: theme.border, paddingBottom: (typing ? 0 : insets.bottom) + 10 }]}>
             {!!error && <ThemedText style={styles.error} themeColor="accent">{error}</ThemedText>}
             <Pressable disabled={busy} onPress={() => void save()} style={[styles.save, { backgroundColor: theme.accent, opacity: busy ? 0.6 : 1 }]}>
               <ThemedText style={styles.saveText}>{busy ? 'Saving…' : 'Save lead'}</ThemedText>
             </Pressable>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       )}
 
       {picking && (

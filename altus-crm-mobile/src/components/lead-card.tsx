@@ -1,12 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { FlatList, Linking, Pressable, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
 import { Pill } from '@/components/pill';
 import { Sheet } from '@/components/sheet';
 import { ThemedText } from '@/components/themed-text';
+import { useInsets } from '@/hooks/use-insets';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth-context';
 import { callLead } from '@/lib/call';
@@ -112,7 +112,7 @@ const SHEET_FIELDS = leadFields().filter((f) => DEFAULT_FIELDS.includes(f.key) &
 /** The leads behind a number. */
 export function LeadListSheet({ title, leads, onClose }: { title: string; leads: MyLeadRow[]; onClose: () => void }) {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const insets = useInsets();
   const { user } = useAuth();
   return (
     <Sheet title={`${title} (${leads.length})`} onClose={onClose} ownScroll>

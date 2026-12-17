@@ -2,7 +2,6 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
 import { BantSheet } from '@/components/bant-sheet';
@@ -14,6 +13,7 @@ import { Pill } from '@/components/pill';
 import { Sheet } from '@/components/sheet';
 import { ErrorNotice, LoadingView } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
+import { useInsets } from '@/hooks/use-insets';
 import { useTheme } from '@/hooks/use-theme';
 import { api } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
@@ -59,7 +59,7 @@ function withEdit(l: MobileLeadDetail, key: string, value: string): MobileLeadDe
 function LeadScreen({ assignmentId }: { assignmentId: string }) {
   const theme = useTheme();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const insets = useInsets();
   const { user } = useAuth();
   const { leads, reload, reloadLead } = useData();
   const [fresh, setFresh] = useState<MobileLeadDetail | null>(null);

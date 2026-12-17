@@ -28,10 +28,12 @@ type Props = {
   options?: Option[];
   onClose: () => void;
   onSaved: () => void;
+  /** Several leads at once: hands the outcome back instead of saving it. */
+  onPicked?: (body: Record<string, unknown>, name: string) => void;
 };
 
 /** Pick an outcome for a lead and save it through the CRM's own API. Used by Log Call and the lead cards. */
-export function LogCall({ assignmentId, title, options: known, onClose, onSaved }: Props) {
+export function LogCall({ assignmentId, title, options: known, onClose, onSaved, onPicked }: Props) {
   const theme = useTheme();
   const { dash } = useData();
   const [fetched, setFetched] = useState<Option[] | null>(null);
@@ -87,14 +89,15 @@ export function LogCall({ assignmentId, title, options: known, onClose, onSaved 
     });
   };
 
+  const bodyOf = (outcome: Option) => ({
+    resolutionId: outcome.id,
+    note,
+    followUpAt: followUp && followUpAt ? followUpAt.toISOString() : null,
+    conversionAmount: money ? amount : null,
+  });
   const save = async (outcome: Option) => {
     setBusy(true);
-    const result = await api.post<{ message: string }>(`/api/mobile/leads/${assignmentId}/calls`, {
-      resolutionId: outcome.id,
-      note,
-      followUpAt: followUp && followUpAt ? followUpAt.toISOString() : null,
-      conversionAmount: money ? amount : null,
-    });
+    const result = await api.post<{ message: string }>(`/api/mobile/leads/${assignmentId}/calls`, bodyOf(outcome));
     setBusy(false);
     if (result.ok) onSaved();
     else setError(result.error);
@@ -106,6 +109,7 @@ export function LogCall({ assignmentId, title, options: known, onClose, onSaved 
     if (reason && !note.trim()) return setError('Add a note explaining why this was cancelled.');
     if (money && !(Number(amount) > 0)) return setError('Enter the conversion amount.');
     setError(null);
+    if (onPicked) return onPicked(bodyOf(picked), picked.name);
     const when = followUp && followUpAt ? `\nFollow-up: ${followUpAt.toLocaleString()}` : '';
     Alert.alert('Save this outcome?', `${picked.name}${when}\n\nThis updates the lead in the CRM and is visible to your team.`, [
       { text: 'Cancel', style: 'cancel' },
@@ -122,7 +126,7 @@ export function LogCall({ assignmentId, title, options: known, onClose, onSaved 
       footer={
         picked && (
           <Pressable disabled={busy} onPress={submit} style={[styles.save, { backgroundColor: theme.accent, opacity: busy ? 0.5 : 1 }]}>
-            <ThemedText style={styles.saveText}>{busy ? 'Saving…' : 'Save'}</ThemedText>
+            <ThemedText style={styles.saveText}>{busy ? 'Saving…' : onPicked ? 'Next' : 'Save'}</ThemedText>
           </Pressable>
         )
       }>

@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, View } from 'react-native';
 
 import { AddLeadButton } from '@/components/add-lead';
+import { BulkChange } from '@/components/bulk-change';
 import { FilterBar, KpiBar } from '@/components/filter-bar';
 import { LeadCard } from '@/components/lead-card';
 import { CompareSheet, ExportSheet, SelectBar, WhatsAppSheet } from '@/components/lead-tools';
@@ -67,7 +68,7 @@ export function LeadPage({ pid, rows, group: defaultGroup, sort: defaultSort = {
   const theme = useTheme();
   const router = useRouter();
   const { user } = useAuth();
-  const { loaded, error, refreshing, refresh, reloadLead, dash } = useData();
+  const { loaded, error, refreshing, refresh, reload, reloadLead, dash } = useData();
   const [visitFilters, setVisitFilters] = useState<FilterState>({});
   const [savedFilters, setSavedFilters] = useSavedFilters(`altus:filters:${pid}`);
   const [columns, setColumns] = useSavedList(`altus:columns:${pid}`, defaultFields);
@@ -77,7 +78,7 @@ export function LeadPage({ pid, rows, group: defaultGroup, sort: defaultSort = {
   const [closed, setClosed] = useState<string[]>([]);
   const [sort, setSort] = useState<SortState>(defaultSort);
   const [view, setView] = useState<ViewKey>('list');
-  const [sheet, setSheet] = useState<'group' | 'sort' | 'columns' | 'export' | 'compare' | 'whatsapp' | null>(null);
+  const [sheet, setSheet] = useState<'group' | 'sort' | 'columns' | 'export' | 'compare' | 'whatsapp' | 'change' | null>(null);
   const [duplicates, setDuplicates] = useState(false);
   // null: not picking leads. Otherwise the assignment ids picked so far.
   const [picked, setPicked] = useState<string[] | null>(null);
@@ -193,6 +194,7 @@ export function LeadPage({ pid, rows, group: defaultGroup, sort: defaultSort = {
           total={shown.length}
           leads={chosen}
           onAll={() => setPicked(chosen.length === shown.length ? [] : shown.map((l) => l.assignmentId))}
+          onChange={() => setSheet('change')}
           onWhatsApp={() => setSheet('whatsapp')}
           onExport={() => setSheet('export')}
           onDone={() => setPicked(null)}
@@ -241,6 +243,17 @@ export function LeadPage({ pid, rows, group: defaultGroup, sort: defaultSort = {
         <ExportSheet table={table()} selected={chosen.length > 0} duplicates={duplicates} onDuplicates={() => { setDuplicates(!duplicates); setView('list'); }} onTranspose={() => setSheet('compare')} onClose={closeSheet} />
       )}
       {sheet === 'compare' && <CompareSheet table={table()} onClose={closeSheet} />}
+      {sheet === 'change' && (
+        <BulkChange
+          leads={chosen}
+          onClose={closeSheet}
+          onDone={(left) => {
+            closeSheet();
+            setPicked(left.length ? left : null);
+            void reload();
+          }}
+        />
+      )}
       {sheet === 'whatsapp' && <WhatsAppSheet leads={chosen} onClose={closeSheet} />}
     </View>
   );
