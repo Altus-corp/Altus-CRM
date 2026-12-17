@@ -14,10 +14,19 @@
 // caller shows the guesses for the user to fix before applying, so an imperfect guess is a quick edit, not
 // a wrong save.
 //
+// Before either engine sees an image, it goes through two fixes for the most common real-world failures:
+// - Enhancement (sharp): grayscale + contrast-normalize + sharpen, and a 2x upscale for anything under 1600px
+//   wide (WhatsApp recompresses photos down this far routinely). This is what lets a stylised foil/coloured
+//   font (gold-on-green, embossed metallic, etc.) read as cleanly as an ordinary black-on-white card.
+// - Rotation search: a phone photo of a landscape card taken in portrait (or vice versa) has no reliable EXIF
+//   to auto-correct, so if the straight (0°) reading scores poorly (few real words, no email/phone shape
+//   found), the same image is retried at 90/180/270 and the best-scoring reading wins.
+//
 // OCR.space key: free sign-up at https://ocr.space/ocrapi/freekey (no card required, 25,000 requests/month),
 // set as OCR_SPACE_API_KEY. Required in Vercel's environment variables for scanning to work in production.
 import path from "node:path";
-import { createWorker } from "tesseract.js";
+import { createWorker, type Worker } from "tesseract.js";
+import sharp from "sharp";
 
 export type ScannedCardFields = { firstName: string; lastName: string; email: string; phone: string; company: string };
 type OcrSpaceResult = { ParsedResults?: { ParsedText?: string }[]; IsErroredOnProcessing?: boolean; ErrorMessage?: string | string[] };
@@ -88,7 +97,7 @@ function parseFields(text: string): ScannedCardFields {
   // Cards usually print the company name in all-caps/larger type even without a Pvt/Ltd-style suffix —
   // fall back to the longest all-caps line left once the obvious contact-detail lines are removed.
   if (!company) {
-    const caps = remaining.filter((l) => l.length > 3 && l === l.toUpperCase() && /[A-Z]/.test(l) && l !== l.replace(/[a-z]/g, ""));
+    const caps = remaining.filter((l) => l.length > 3 && l === l.toUpperCase() && /[A-Z]/.test(l));
     company = caps.sort((a, b) => b.length - a.length)[0] ?? "";
   }
   const nameLine = remaining.find((l) => l !== company && NAME_SHAPE_RE.test(l) && l !== l.toUpperCase() && !NOT_NAME_RE.test(l)) ?? "";
@@ -102,7 +111,71 @@ const BUSY_TEXT_LENGTH = 350;
 const BUSY_LINE_COUNT = 14;
 const LOW_CONFIDENCE = 65;
 
-async function ocrSpaceText(apiKey: string, dataUrl: string): Promise<string> {
+// A reading this weak (near-empty, or just a couple of OCR-garbled words) means the image was probably fed
+// in sideways or upside down — worth burning the extra time/cost to try the other three rotations too.
+const ROTATION_SCORE_THRESHOLD = 8;
+
+// Rough "does this look like readable English, not noise" score — used only to pick the best of several
+// rotation attempts of the SAME image, never to judge OCR quality in absolute terms. A real email or phone
+// match is the strongest possible signal (that shape essentially never appears by accident in garbled text),
+// so it's weighted far above a plain word count.
+// An all-consonant or repeated-letter run ("SNR", "RRR") is how OCR noise usually looks once misread glyphs
+// happen to land on real letters — requiring a vowel and rejecting a single repeated letter filters most of
+// that out without needing an actual dictionary.
+function looksLikeWord(w: string): boolean {
+  return /[aeiouAEIOU]/.test(w) && !/^(.)\1+$/.test(w);
+}
+
+function scoreOcrText(text: string): number {
+  if (!text.trim()) return 0;
+  const words = (text.match(/[A-Za-z]{3,}/g) ?? []).filter(looksLikeWord).length;
+  const hasEmail = /[a-zA-Z0-9.+_-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(text) ? 25 : 0;
+  const hasPhone = /\+?\d[\d\s().-]{7,}\d/.test(text) ? 15 : 0;
+  const garbage = (text.match(/[^\sA-Za-z0-9@.,+()\-:/&'’]/g) ?? []).length;
+  return words + hasEmail + hasPhone - garbage * 0.5;
+}
+
+function dataUrlToBuffer(dataUrl: string): Buffer {
+  const base64 = dataUrl.includes(",") ? dataUrl.slice(dataUrl.indexOf(",") + 1) : dataUrl;
+  return Buffer.from(base64, "base64");
+}
+
+function bufferToDataUrl(buf: Buffer, mime: "image/png" | "image/jpeg"): string {
+  return `data:${mime};base64,${buf.toString("base64")}`;
+}
+
+// Shared first step for both engines: auto-orient from EXIF, upscale a small/blurry photo for more pixels
+// per character, cap an oversized one (so a rotation-search retry isn't 4x the work on a huge original), and
+// flatten the card's own background colour/foil print into plain contrast (grayscale + normalize + sharpen)
+// so a stylised gold-on-green or embossed-metallic font reads as cleanly as a plain black-on-white card.
+// Returns the pipeline un-encoded — callers finish it with whatever format/compression fits their engine.
+async function enhancedPipeline(dataUrl: string, maxWidth: number): Promise<ReturnType<typeof sharp>> {
+  const oriented = sharp(dataUrlToBuffer(dataUrl)).rotate();
+  const meta = await oriented.metadata();
+  const width = meta.width ?? 0;
+  const scaled = width && width < 1600 ? oriented.resize({ width: Math.round(width * 2), kernel: "lanczos3" }) : width > maxWidth ? oriented.resize({ width: maxWidth }) : oriented;
+  return scaled.grayscale().normalize().sharpen({ sigma: 1.2 });
+}
+
+// Local tesseract has no upload-size limit, so this stays lossless PNG at a size generous enough for small
+// print, capped only to keep a 4x rotation-search retry from getting too slow on a huge original.
+async function enhanceForTesseract(dataUrl: string): Promise<Buffer> {
+  return (await enhancedPipeline(dataUrl, 2200)).png().toBuffer();
+}
+
+// OCR.space's free tier (what OCR_SPACE_API_KEY normally is, per the sign-up link above) caps uploads at
+// ~1MB — a sharpened grayscale image saved as lossless PNG blows past that easily (a 2200px-wide one ran to
+// 7+MB in testing), so this path re-encodes as a compressed JPEG at a size tuned to stay safely under it.
+async function enhanceForOcrSpace(dataUrl: string): Promise<Buffer> {
+  return (await enhancedPipeline(dataUrl, 1600)).jpeg({ quality: 80 }).toBuffer();
+}
+
+async function rotateBuffer(buf: Buffer, deg: 90 | 180 | 270, format: "png" | "jpeg" = "png"): Promise<Buffer> {
+  const rotated = sharp(buf).rotate(deg);
+  return format === "jpeg" ? rotated.jpeg({ quality: 80 }).toBuffer() : rotated.png().toBuffer();
+}
+
+async function ocrSpaceText(apiKey: string, dataUrl: string, timeoutMs = 20_000): Promise<string> {
   const form = new FormData();
   form.set("apikey", apiKey);
   form.set("base64Image", dataUrl);
@@ -112,10 +185,55 @@ async function ocrSpaceText(apiKey: string, dataUrl: string): Promise<string> {
   // Without an explicit timeout, a slow or unresponsive OCR.space call hangs the whole request until
   // Vercel's own function timeout kills it — which looks to the user like the scan is stuck on "Reading…"
   // forever instead of falling back to the tesseract reading already in hand.
-  const r = await fetch("https://api.ocr.space/parse/image", { method: "POST", body: form, signal: AbortSignal.timeout(20_000) });
+  const r = await fetch("https://api.ocr.space/parse/image", { method: "POST", body: form, signal: AbortSignal.timeout(timeoutMs) });
   const j = (await r.json()) as OcrSpaceResult;
   if (j.IsErroredOnProcessing) throw new Error([j.ErrorMessage].flat().filter(Boolean).join(" ") || "OCR failed.");
   return j.ParsedResults?.[0]?.ParsedText ?? "";
+}
+
+// Tries the image as given, and only pays for the other three rotations if that first reading looks weak.
+async function bestRotationOcrSpace(buf: Buffer, apiKey: string): Promise<string> {
+  const base = await withTimeout(ocrSpaceText(apiKey, bufferToDataUrl(buf, "image/jpeg"), 20_000), 20_000, "reading the card image");
+  let bestText = base;
+  let bestScore = scoreOcrText(base);
+  if (bestScore >= ROTATION_SCORE_THRESHOLD) return bestText;
+  const attempts = await Promise.all(
+    ([90, 180, 270] as const).map(async (deg) => {
+      try {
+        const rotated = await rotateBuffer(buf, deg, "jpeg");
+        return await ocrSpaceText(apiKey, bufferToDataUrl(rotated, "image/jpeg"), 15_000);
+      } catch {
+        return ""; // a single failed rotation attempt shouldn't lose the reading already in hand
+      }
+    }),
+  );
+  for (const text of attempts) {
+    const score = scoreOcrText(text);
+    if (score > bestScore) {
+      bestText = text;
+      bestScore = score;
+    }
+  }
+  return bestText;
+}
+
+// Same idea for the local tesseract path, reusing the one worker already started for this request. Unlike
+// OCR.space, tesseract reports its own confidence per reading, which is a far more reliable "is this the
+// right way up" signal than counting words in the output (garbled noise can easily look word-shaped) — so
+// rotation here is picked by confidence, with LOW_CONFIDENCE as the bar for "good enough, stop looking".
+async function bestRotationTesseract(worker: Worker, buf: Buffer): Promise<{ text: string; confidence: number }> {
+  const base = await withTimeout(worker.recognize(bufferToDataUrl(buf, "image/png")), 45_000, "reading the card image");
+  let best = { text: base.data.text, confidence: base.data.confidence ?? 0 };
+  if (process.env.CARD_OCR_DEBUG) console.error(`[0deg] conf=${best.confidence}\n${best.text}\n---`);
+  if (best.confidence >= LOW_CONFIDENCE) return best;
+  for (const deg of [90, 180, 270] as const) {
+    const rotated = await rotateBuffer(buf, deg);
+    const { data } = await withTimeout(worker.recognize(bufferToDataUrl(rotated, "image/png")), 45_000, "reading the card image");
+    const confidence = data.confidence ?? 0;
+    if (process.env.CARD_OCR_DEBUG) console.error(`[${deg}deg] conf=${confidence}\n${data.text}\n---`);
+    if (confidence > best.confidence) best = { text: data.text, confidence };
+  }
+  return best;
 }
 
 // Neither tesseract.js's worker setup nor its recognize() call accept an abort signal, so a stuck step
@@ -146,20 +264,22 @@ async function recognizeImages(images: string[]): Promise<string> {
     // OCR.space is a plain HTTPS call with no native module or worker thread involved, so it's the only
     // engine that actually works on Vercel — required here, not just an optional sharper second pass.
     if (!apiKey) throw new Error("Card scanning isn't configured on this server. Set OCR_SPACE_API_KEY in Vercel's environment variables.");
-    return (await Promise.all(images.map((img) => withTimeout(ocrSpaceText(apiKey, img), 25_000, "reading the card image")))).join("\n").trim();
+    const enhanced = await Promise.all(images.map(enhanceForOcrSpace));
+    return (await Promise.all(enhanced.map((buf) => bestRotationOcrSpace(buf, apiKey)))).join("\n").trim();
   }
 
   // Local dev: a normal Node process, not Vercel's sandboxed runtime, so tesseract.js's worker thread works
   // fine here — read the trained-data file straight off disk (no network round-trip to worry about locally).
+  const enhanced = await Promise.all(images.map(enhanceForTesseract));
   const langPath = path.join(process.cwd(), "public", "tessdata");
   const worker = await withTimeout(createWorker("eng", 1, { langPath, gzip: false, cachePath: "/tmp" }), 20_000, "setting up the OCR engine");
   try {
     const texts: string[] = [];
     let confidenceSum = 0;
-    for (const img of images) {
-      const { data } = await withTimeout(worker.recognize(img), 20_000, "reading the card image");
-      texts.push(data.text);
-      confidenceSum += data.confidence ?? 0;
+    for (const buf of enhanced) {
+      const { text, confidence } = await bestRotationTesseract(worker, buf);
+      texts.push(text);
+      confidenceSum += confidence;
     }
     let text = texts.join("\n").trim();
     const confidence = confidenceSum / images.length;
@@ -168,7 +288,8 @@ async function recognizeImages(images: string[]): Promise<string> {
 
     if (looksBusy && apiKey) {
       try {
-        const sharper = (await Promise.all(images.map((img) => ocrSpaceText(apiKey, img)))).join("\n").trim();
+        const forSpace = await Promise.all(images.map(enhanceForOcrSpace));
+        const sharper = (await Promise.all(forSpace.map((buf) => bestRotationOcrSpace(buf, apiKey)))).join("\n").trim();
         if (sharper) text = sharper;
       } catch {
         // OCR.space failed or is unavailable — keep whatever tesseract already read instead of failing outright.
