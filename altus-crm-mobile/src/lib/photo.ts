@@ -18,16 +18,6 @@ async function takePicture(options: ImagePickerOptions) {
   return (await launchCameraAsync({ mediaTypes: ['images'], ...options })).assets?.[0] ?? null;
 }
 
-/** For the CRM window, as base64. */
-export async function takePhoto(): Promise<string | null> {
-  try {
-    return (await takePicture({ quality: 0.6, base64: true }))?.base64 ?? null;
-  } catch {
-    Alert.alert("Couldn't open the camera", 'Use Upload instead and choose a photo of the card.');
-    return null;
-  }
-}
-
 /** One side of a visiting card as a data URL, made small enough to send. */
 export async function cardPhoto(from: 'camera' | 'gallery'): Promise<string | null> {
   try {

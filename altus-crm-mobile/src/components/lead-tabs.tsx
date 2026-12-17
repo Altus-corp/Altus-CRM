@@ -1,24 +1,26 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState, type ReactNode } from 'react';
-import { Linking, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
 
 import { bantDetailKey } from '@/components/bant-sheet';
 import { Note, SmallButton, TonePill } from '@/components/dash-ui';
+import { AttachmentSheet, InviteSheet, MeetingSheet, ProductsSheet, ProposalEmailSheet, ProposalSheet, ProposalWhatsAppSheet } from '@/components/lead-forms';
 import { Sheet } from '@/components/sheet';
 import { EmptyNotice, ErrorNotice } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
+import { requestHistory } from '@/lib/crm-actions';
 import { useData } from '@/lib/data-context';
 import { fdate, fdatetime } from '@/lib/format';
 import { leadSections, stageField, typedNote, type CallSummary, type DetailField, type LeadActivity, type LeadExtras, type LeadMeeting, type LeadProposal } from '@/lib/lead-detail';
+import { openFile } from '@/lib/open-link';
 import { productLabel, type IconName } from '@/lib/table';
-import { openLeadOnWeb, openWeb } from '@/lib/web-window';
 import { BantTone, BucketTone, Tones, type ToneName } from '@/constants/theme';
 import { BANT_FIELD_LABELS, bantCustomKey, type BantField, type MyLeadRow } from '@/types/api';
 
 // The tabs of the lead screen, following the web's lead window.
 
-const open = (url: string) => (/^https?:/.test(url) ? void Linking.openURL(url) : openWeb(url, 'File'));
+const open = (url: string) => void openFile(url);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function Card({ children, tone }: { children: ReactNode; tone?: ToneName }) {
@@ -46,11 +48,12 @@ function Loaded<T>({ items, what, empty, onRetry, children }: { items: T[] | nul
 }
 
 /* ---------- Overview ---------- */
-type OverviewProps = { lead: MyLeadRow; owner: string; onBant: (field: BantField) => void; onResolution: () => void; onEdit: (field: DetailField) => void };
-export function OverviewTab({ lead, owner, onBant, onResolution, onEdit }: OverviewProps) {
+type OverviewProps = { lead: MyLeadRow; owner: string; onBant: (field: BantField) => void; onResolution: () => void; onEdit: (field: DetailField) => void; onSaved: () => void };
+export function OverviewTab({ lead, owner, onBant, onResolution, onEdit, onSaved }: OverviewProps) {
   const theme = useTheme();
   const { dash } = useData();
   const [opened, setOpened] = useState(['Mandatory Details']);
+  const [inviting, setInviting] = useState(false);
   const columns = dash?.columns ?? [];
   const [decision, ...rest] = leadSections(lead, columns, dash?.products ?? [], owner);
   const empty = (dash?.hygiene ?? []).filter((h) => lead.missing?.includes(h.key)).map((h) => h.label);
@@ -100,8 +103,9 @@ export function OverviewTab({ lead, owner, onBant, onResolution, onEdit }: Overv
       })}
       <Card>
         <Title>Ambassador &amp; invites</Title>
-        <Note>{lead.fromAmbassador ? 'This lead is linked to an ambassador. Open the full lead for the details.' : 'No ambassador is linked to this lead.'}</Note>
-        <View style={styles.wrap}><SmallButton icon="location-outline" label="Send physical invite" onPress={() => openLeadOnWeb(lead, 'invite')} /><SmallButton icon="open-outline" label="Open full lead" onPress={() => openLeadOnWeb(lead)} /></View>
+        <Note>{lead.fromAmbassador ? 'This lead is linked to an ambassador.' : 'No ambassador is linked to this lead.'}</Note>
+        <View style={styles.wrap}><SmallButton icon="location-outline" label="Send physical invite" onPress={() => setInviting(true)} /></View>
+        {inviting && <InviteSheet lead={lead} onClose={() => setInviting(false)} onSaved={onSaved} />}
       </Card>
       <Note>Tap a field with a pencil or an arrow to change it.</Note>
     </>
@@ -139,8 +143,9 @@ function Field({ field, onEdit }: { field: DetailField; onEdit: (field: DetailFi
 }
 
 /* ---------- Products & Life Cycle ---------- */
-export function ProductsTab({ lead, products, onSwitch, onEdit }: { lead: MyLeadRow; products: MyLeadRow[]; onSwitch: (assignmentId: string) => void; onEdit: (field: DetailField) => void }) {
+export function ProductsTab({ lead, products, onSwitch, onEdit, onSaved, onGone }: { lead: MyLeadRow; products: MyLeadRow[]; onSwitch: (assignmentId: string) => void; onEdit: (field: DetailField) => void; onSaved: () => void; onGone: () => void }) {
   const { dash } = useData();
+  const [changing, setChanging] = useState(false);
   const stage = stageField(lead, dash?.products ?? []);
   return (
     <>
@@ -164,7 +169,8 @@ export function ProductsTab({ lead, products, onSwitch, onEdit }: { lead: MyLead
         );
       })}
       <Note>Products of this lead that are assigned to you.</Note>
-      <View style={styles.wrap}><SmallButton icon="add" label="Add or remove a product" onPress={() => openLeadOnWeb(lead, 'products')} /></View>
+      <View style={styles.wrap}><SmallButton icon="add" label="Add or remove a product" onPress={() => setChanging(true)} /></View>
+      {changing && <ProductsSheet lead={lead} onClose={() => setChanging(false)} onSaved={onSaved} onGone={onGone} />}
     </>
   );
 }
@@ -182,10 +188,18 @@ const ACTIVITY: Record<string, [label: string, icon: IconName, tone: ToneName]> 
 };
 const FIRST = 6;
 
-type ListProps = { lead: MyLeadRow; extras: LeadExtras; onRetry: () => void };
-export function ActivityTab({ lead, extras, onRetry, notesOnly }: ListProps & { notesOnly?: boolean }) {
+type ListProps = { lead: MyLeadRow; extras: LeadExtras; onRetry: () => void; /** Something was added: load the lead again. */ onSaved: () => void };
+export function ActivityTab({ lead, extras, onRetry, onSaved, notesOnly }: ListProps & { notesOnly?: boolean }) {
   const theme = useTheme();
   const [all, setAll] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const ask = async () => {
+    setAsking(true);
+    const result = await requestHistory(lead.assignmentId);
+    setAsking(false);
+    if (result.ok) onSaved();
+    Alert.alert(result.ok ? 'Request sent' : "Couldn't send the request", result.ok ? result.message : result.error);
+  };
   const items = notesOnly ? (extras.activity?.filter((a) => a.type === 'note' || typedNote(a)) ?? null) : extras.activity;
   return (
     <>
@@ -193,7 +207,7 @@ export function ActivityTab({ lead, extras, onRetry, notesOnly }: ListProps & { 
         <Card tone="butter">
           <Title>Earlier activity on this lead is hidden</Title>
           <Note>{extras.hidden === 'range' ? 'An admin has shared activity for a specific date range.' : extras.hidden === 'requested' ? 'Requested — waiting for admin approval.' : "This lead was transferred to you. Activity from before the transfer isn't shown."}</Note>
-          {extras.hidden === 'none' && <View style={styles.wrap}><SmallButton icon="lock-open-outline" label="Request access" onPress={() => openLeadOnWeb(lead, 'activity')} /></View>}
+          {extras.hidden === 'none' && <View style={styles.wrap}><SmallButton icon="lock-open-outline" label={asking ? 'Sending…' : 'Request access'} onPress={() => { if (!asking) void ask(); }} /></View>}
         </Card>
       )}
       <Loaded items={items} what="the activity" empty={notesOnly ? 'No notes yet.' : 'No activity yet.'} onRetry={onRetry}>
@@ -295,11 +309,13 @@ function TextSheet({ title, text, onClose }: { title: string; text: string; onCl
 }
 
 /* ---------- Meetings ---------- */
-export function MeetingsTab({ lead, extras, onRetry }: ListProps) {
+export function MeetingsTab({ lead, extras, onRetry, onSaved }: ListProps) {
+  const [kind, setKind] = useState<'meet' | 'zoom' | null>(null);
   const [now] = useState(() => Date.now());
   return (
     <>
-      <View style={styles.wrap}><SmallButton icon="videocam-outline" label="Schedule Google Meet" onPress={() => openLeadOnWeb(lead, 'meet')} /><SmallButton icon="videocam-outline" label="Schedule Zoom" onPress={() => openLeadOnWeb(lead, 'zoom')} /></View>
+      <View style={styles.wrap}><SmallButton icon="videocam-outline" label="Schedule Google Meet" onPress={() => setKind('meet')} /><SmallButton icon="videocam-outline" label="Schedule Zoom" onPress={() => setKind('zoom')} /></View>
+      {kind && <MeetingSheet kind={kind} lead={lead} onClose={() => setKind(null)} onSaved={onSaved} />}
       <Loaded items={extras.meetings} what="the meetings" empty="No meetings with this lead yet." onRetry={onRetry}>
         {(items) => items.map((m) => <Meeting key={m.id} item={m} upcoming={Date.parse(m.at) > now} />)}
       </Loaded>
@@ -331,25 +347,13 @@ function Meeting({ item, upcoming }: { item: LeadMeeting; upcoming: boolean }) {
   );
 }
 
-/* ---------- Contacts, attachments, proposals ---------- */
-export function ContactsTab({ lead }: { lead: MyLeadRow }) {
+/* ---------- Attachments, proposals ---------- */
+export function AttachmentsTab({ lead, extras, onRetry, onSaved }: ListProps) {
+  const [adding, setAdding] = useState(false);
   return (
     <>
-      <Card>
-        <TonePill tone="mint" label="Primary" />
-        <ThemedText style={styles.value}>{lead.name || 'Unnamed lead'}</ThemedText>
-        <ThemedText selectable style={styles.text} themeColor="ink2">{[lead.phone, lead.email].filter(Boolean).join('\n') || 'No phone or email.'}</ThemedText>
-      </Card>
-      <Note>Any other contacts of this lead are in the full contact list.</Note>
-      <View style={styles.wrap}><SmallButton icon="person-add-outline" label="See or add contacts" onPress={() => openLeadOnWeb(lead, 'contacts')} /></View>
-    </>
-  );
-}
-
-export function AttachmentsTab({ lead, extras, onRetry }: ListProps) {
-  return (
-    <>
-      <View style={styles.wrap}><SmallButton icon="attach" label="Add attachment" onPress={() => openLeadOnWeb(lead, 'attachments')} /></View>
+      <View style={styles.wrap}><SmallButton icon="attach" label="Add attachment" onPress={() => setAdding(true)} /></View>
+      {adding && <AttachmentSheet lead={lead} onClose={() => setAdding(false)} onSaved={onSaved} />}
       <Loaded items={extras.activity?.filter((a) => a.meta.attachments?.length) ?? null} what="the attachments" empty="No attachments yet." onRetry={onRetry}>
         {(items) => items.map((a) => (
           <Card key={a.id}>
@@ -363,10 +367,15 @@ export function AttachmentsTab({ lead, extras, onRetry }: ListProps) {
   );
 }
 
-export function ProposalsTab({ lead, extras, onRetry }: ListProps) {
+export function ProposalsTab({ lead, extras, onRetry, onSaved }: ListProps) {
+  const [form, setForm] = useState<{ kind: 'upload' } | { kind: 'email' | 'whatsapp'; proposal: LeadProposal } | null>(null);
+  const sheet = { lead, onClose: () => setForm(null), onSaved };
   return (
     <>
-      <View style={styles.wrap}><SmallButton icon="paper-plane-outline" label="Upload or send a proposal" onPress={() => openLeadOnWeb(lead, 'proposals')} /></View>
+      <View style={styles.wrap}><SmallButton icon="cloud-upload-outline" label="Upload proposal" onPress={() => setForm({ kind: 'upload' })} /></View>
+      {form?.kind === 'upload' && <ProposalSheet {...sheet} />}
+      {form?.kind === 'email' && <ProposalEmailSheet {...sheet} proposal={form.proposal} />}
+      {form?.kind === 'whatsapp' && <ProposalWhatsAppSheet {...sheet} proposal={form.proposal} />}
       <Loaded<LeadProposal> items={extras.proposals} what="the proposals" empty="No proposals yet." onRetry={onRetry}>
         {(items) => items.map((p) => (
           <Card key={p.id}>
@@ -375,8 +384,10 @@ export function ProposalsTab({ lead, extras, onRetry }: ListProps) {
             <View style={styles.wrap}>
               <TonePill tone={p.approved ? 'mint' : 'rose'} label={p.approved ? 'Approved' : 'Not approved'} />
               <SmallButton icon="document-outline" label="Open file" onPress={() => open(p.url)} />
+              {p.approved && <SmallButton icon="mail-outline" label="Email" onPress={() => setForm({ kind: 'email', proposal: p })} />}
+              {p.approved && <SmallButton icon="logo-whatsapp" label="WhatsApp" onPress={() => setForm({ kind: 'whatsapp', proposal: p })} />}
             </View>
-            <Note>{fdatetime(p.at)}</Note>
+            <Note>{p.approved ? fdatetime(p.at) : `${fdatetime(p.at)} · an admin has to approve it before it can be sent`}</Note>
           </Card>
         ))}
       </Loaded>

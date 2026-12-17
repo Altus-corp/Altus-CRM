@@ -5,8 +5,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { useData } from '@/lib/data-context';
+import { openSite } from '@/lib/open-link';
 import { modulesWith } from '@/lib/sections';
-import { openWeb } from '@/lib/web-window';
 
 // The PWA's .modgrid: three-across module tiles, the current one tinted red.
 export function ModuleGrid({ current, onPicked }: { current?: string; onPicked?: () => void }) {
@@ -23,7 +23,7 @@ export function ModuleGrid({ current, onPicked }: { current?: string; onPicked?:
             disabled={m.soon}
             onPress={() => {
               onPicked?.();
-              if (m.web) openWeb(m.web);
+              if (m.site) openSite(m.site);
               // Dashboards and Sales start on a tab screen: go back to it instead of opening a second copy.
               else if (typeof m.href === 'string') router.dismissTo(m.href);
               else if (m.href) router.navigate(m.href);

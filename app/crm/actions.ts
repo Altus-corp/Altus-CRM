@@ -3,6 +3,7 @@
 // notification and activity log of the current CRM keeps working unchanged.
 import { createHmac, randomUUID } from "node:crypto";
 import { requireAdmin, requireUser } from "@/app/lib/auth";
+import { verifiedMobileUser } from "@/app/lib/verified-mobile-user";
 import { createClient } from "@/app/lib/supabase/server";
 import { createAdminClient } from "@/app/lib/supabase/admin";
 import { createSmtpTransport, getUserSmtpPassword, getUserSmtpSettings } from "@/app/lib/smtp-settings";
@@ -57,15 +58,15 @@ export async function v2ChangeLeadType(leadId: string, leadType: string): Promis
   return { ok: true, message: "Lead type updated." };
 }
 
-async function productScope() {
-  const user = await requireUser();
+async function productScope(presetUser?: Awaited<ReturnType<typeof requireUser>>) {
+  const user = verifiedMobileUser(presetUser) ?? await requireUser();
   const admin = user.roles.includes("admin");
   const owners = [user.userId, ...(user.roles.includes("sales_manager") ? await getSalesManagerTeamMemberIds(user.userId) : [])];
   return { user, admin, owners };
 }
 
-export async function v2LeadProductAssignments(leadId: string) {
-  const { admin, owners } = await productScope();
+export async function v2LeadProductAssignments(leadId: string, presetUser?: Awaited<ReturnType<typeof requireUser>>) {
+  const { admin, owners } = await productScope(presetUser);
   const db = createAdminClient();
   if (!admin) {
     const { data, error } = await db.from("lead_product_assignments").select("id").eq("lead_id", leadId).eq("is_active", true).in("assigned_to", owners).limit(1);
@@ -88,9 +89,9 @@ export async function v2RemoveProduct(leadId: string, assignmentId: string): Pro
   } catch (e) { return { ok: false, message: e instanceof Error ? e.message : "Unable to remove product." }; }
 }
 
-export async function v2SelectLeadProducts(leadId: string, assignmentId: string, expected: string[], selected: string[]): Promise<ActionResult> {
+export async function v2SelectLeadProducts(leadId: string, assignmentId: string, expected: string[], selected: string[], presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<ActionResult> {
   try {
-    const { user, admin, owners } = await productScope();
+    const { user, admin, owners } = await productScope(presetUser);
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (![leadId, assignmentId, ...expected, ...selected].every((id) => uuid.test(id)) || expected.length > 100 || selected.length > 100) return { ok: false, message: "Invalid product selection." };
     const { error } = await createAdminClient().rpc("crm_select_products", { p_lead: leadId, p_source: assignmentId, p_actor: user.userId, p_allowed_owners: owners, p_admin: admin, p_expected: expected, p_selected: selected });
@@ -528,9 +529,9 @@ export type SignatoryOption = { userId: string; name: string; designation: strin
 /** Uploads this user's own signature image (any authenticated CRM user — exec, manager, admin) through the
  * same CDN ticket flow lead attachments use, keyed by their user id. Selectable afterwards as the "Altus
  * Corp" signatory when generating a Digital Ambassador Agreement. */
-export async function v2UploadMySignature(formData: FormData): Promise<ActionResult> {
+export async function v2UploadMySignature(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<ActionResult> {
   try {
-    const user = await requireUser();
+    const user = verifiedMobileUser(presetUser) ?? await requireUser();
     const file = formData.get("file");
     const designation = String(formData.get("designation") ?? "").trim().slice(0, 160) || null;
     if (!(file instanceof File) || !file.size) return { ok: false, message: "Choose an image file." };

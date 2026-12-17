@@ -1,29 +1,29 @@
+import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 
+import { EmailSettingsSheet, SignatureSheet } from '@/components/account-forms';
 import { Avatar } from '@/components/avatar';
 import { Sheet, SheetRow } from '@/components/sheet';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth-context';
 import { ROLE_LABELS } from '@/lib/roles';
-import { openWeb, signatureOnWeb } from '@/lib/web-window';
 import { isAmbassador } from '@/types/api';
 
-/** The web's avatar menu: who is signed in, their settings (the web's own screens) and sign out. */
+/** The web's avatar menu: who is signed in, their settings and sign out. */
 export function AccountSheet({ onClose }: { onClose: () => void }) {
   const theme = useTheme();
   const { user, logout } = useAuth();
   const roles = user?.roles ?? [];
-  const web = (open: () => void) => {
-    onClose();
-    open();
-  };
+  const [form, setForm] = useState<'signature' | 'email' | null>(null);
   const signOut = () =>
     Alert.alert('Sign out?', 'You will need your password to sign in again.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Sign out', style: 'destructive', onPress: () => { onClose(); void logout(); } },
     ]);
 
+  if (form === 'signature') return <SignatureSheet onClose={() => setForm(null)} />;
+  if (form === 'email') return <EmailSettingsSheet onClose={() => setForm(null)} />;
   return (
     <Sheet
       title="My account"
@@ -49,9 +49,8 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
       </View>
       {!isAmbassador(roles) && (
         <>
-          <SheetRow icon="create-outline" label="My signature" onPress={() => web(signatureOnWeb)} />
-          <SheetRow icon="mail-outline" label="My email (SMTP)" onPress={() => web(() => openWeb('/dashboard/settings', 'My email (SMTP)'))} />
-          <SheetRow icon="open-outline" label="Classic CRM" onPress={() => web(() => openWeb('/dashboard', 'Classic CRM'))} />
+          <SheetRow icon="create-outline" label="My signature" onPress={() => setForm('signature')} />
+          <SheetRow icon="mail-outline" label="My email (SMTP)" onPress={() => setForm('email')} />
         </>
       )}
     </Sheet>

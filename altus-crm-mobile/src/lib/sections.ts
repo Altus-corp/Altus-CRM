@@ -6,16 +6,16 @@ import { isLive, productLabel, type IconName } from './table';
 import type { DashboardData, MyLeadRow } from '@/types/api';
 
 // The PWA's module picker and "N sections" lists for a sales executive (config.ts MODULES / DASHES,
-// pages.tsx sidebar()). `web` sections have no mobile API yet, so they open in the CRM window (web-window.ts).
+// pages.tsx sidebar()). `site` modules are other websites, opened in the phone's browser.
 export type ModuleId = 'dashboards' | 'sales' | 'ambassadors';
-export type Section = { id: string; label: string; icon: IconName; group?: string; count?: number; href?: Href; web?: string };
+export type Section = { id: string; label: string; icon: IconName; group?: string; count?: number; href?: Href };
 
-type Module = { id: string; label: string; icon: IconName; href?: Href; web?: string; soon?: boolean };
+type Module = { id: string; label: string; icon: IconName; href?: Href; site?: string; soon?: boolean };
 export const MODULES: Module[] = [
   { id: 'dashboards', label: 'Dashboards', icon: 'grid-outline', href: '/home' },
   { id: 'sales', label: 'Sales', icon: 'trending-up-outline', href: '/' },
   { id: 'ambassadors', label: 'Ambassadors', icon: 'people-outline', href: { pathname: '/sales/[page]', params: { page: 'amb-dashboard' } } },
-  { id: 'billing', label: 'Billing', icon: 'receipt-outline', web: 'https://os.altuscorp.in/billing' },
+  { id: 'billing', label: 'Billing', icon: 'receipt-outline', site: 'https://os.altuscorp.in/billing' },
   { id: 'incentives', label: 'Incentives', icon: 'gift-outline', soon: true },
   { id: 'marketing-kpi', label: 'Marketing KPI', icon: 'radio-button-on-outline', soon: true },
   { id: 'sales-kpi', label: 'Sales KPI', icon: 'speedometer-outline', soon: true },
@@ -24,7 +24,7 @@ export const MODULES: Module[] = [
 /** LMS sits before Billing, for the roles an admin switched it on for (modulesFor in the web's config.ts). */
 export function modulesWith(lmsUrl: string | null): Module[] {
   if (!lmsUrl) return MODULES;
-  return MODULES.flatMap((m) => (m.id === 'billing' ? [{ id: 'lms', label: 'LMS', icon: 'school-outline' as const, web: lmsUrl }, m] : [m]));
+  return MODULES.flatMap((m) => (m.id === 'billing' ? [{ id: 'lms', label: 'LMS', icon: 'school-outline' as const, site: lmsUrl }, m] : [m]));
 }
 
 const dash = (id: string): Href => ({ pathname: '/insights/[id]', params: { id } });
@@ -43,7 +43,6 @@ export function sectionsFor(module: ModuleId, rows: MyLeadRow[], active: Dashboa
       { id: 'amb-accounts', label: 'Ambassador Accounts', icon: 'key-outline', href: sales('amb-accounts'), count: salesRows('amb-accounts', rows).filter((r) => r.hasAccount === false).length },
       { id: 'amb-leads', label: 'Ambassador Leads', icon: 'list-outline', href: sales('amb-leads'), count: count('amb-leads') },
       { id: 'amb-targets', label: 'Targets & Actuals', icon: 'radio-button-on-outline', href: { pathname: '/insights/[id]', params: { id: 'targets', module: 'ambassadors' } } },
-      { id: 'amb-classic', label: 'Ambassador workspace (classic)', icon: 'open-outline', web: '/dashboard/my-ambassador' },
     ];
   }
   const live = rows.filter(isLive);

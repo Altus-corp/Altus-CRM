@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { AmbassadorLeadsSheet, AmbassadorSheet } from '@/components/ambassador-forms';
 import { Note, SmallButton } from '@/components/dash-ui';
 import { LeadPage } from '@/components/lead-page';
 import { ErrorNotice } from '@/components/states';
@@ -7,7 +9,6 @@ import { useData } from '@/lib/data-context';
 import { DEFAULT_FIELDS } from '@/lib/lead-fields';
 import { normResolution } from '@/lib/metrics';
 import { salesRows } from '@/lib/sections';
-import { addAmbassadorOnWeb, createAccountOnWeb, openWeb } from '@/lib/web-window';
 import { LEAD_FILTERS, accountLabel, type FilterDef, type Kpi } from '@/lib/table';
 import type { ToneName } from '@/constants/theme';
 import type { MyLeadRow } from '@/types/api';
@@ -33,13 +34,15 @@ const ACCOUNT_FIELDS = [...DEFAULT_FIELDS, 'account'];
 
 export function Ambassadors({ page }: { page: string }) {
   const { leads, dash, refresh } = useData();
+  const [form, setForm] = useState<'record' | 'account' | 'leads' | null>(null);
   const rows = salesRows(page, leads ?? []);
   // Account status and ambassador links come with the lead details; without them these pages would be wrong, not empty.
   const missing = dash?.failed.includes('lead details') && <ErrorNotice message="Couldn't load the ambassador details. Account status and ambassador leads may be missing." onRetry={() => void refresh()} />;
   const addButtons = (
     <View style={styles.row}>
-      <SmallButton icon="person-add-outline" label="Add Ambassador" onPress={addAmbassadorOnWeb} />
-      <SmallButton icon="key-outline" label="Create account" onPress={createAccountOnWeb} />
+      {(form === 'record' || form === 'account') && <AmbassadorSheet kind={form} onClose={() => setForm(null)} />}
+      <SmallButton icon="person-add-outline" label="Add Ambassador" onPress={() => setForm('record')} />
+      <SmallButton icon="key-outline" label="Create account" onPress={() => setForm('account')} />
     </View>
   );
 
@@ -63,8 +66,9 @@ export function Ambassadors({ page }: { page: string }) {
             {missing}
             <Note>Your own leads that are linked to an ambassador. See all also shows your ambassadors&apos; leads that are assigned to other people, and the ambassador&apos;s name.</Note>
             <View style={styles.row}>
-              <SmallButton icon="list-outline" label="See all" onPress={() => openWeb('/crm/ambassadors/leads', 'Ambassador Leads')} />
+              <SmallButton icon="list-outline" label="See all" onPress={() => setForm('leads')} />
             </View>
+            {form === 'leads' && <AmbassadorLeadsSheet onClose={() => setForm(null)} />}
           </>
         }
       />

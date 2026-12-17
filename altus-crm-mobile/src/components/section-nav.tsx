@@ -10,7 +10,6 @@ import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth-context';
 import { useData } from '@/lib/data-context';
 import { MODULES, sectionsFor, type ModuleId, type Section } from '@/lib/sections';
-import { openWeb } from '@/lib/web-window';
 import { isAmbassador } from '@/types/api';
 
 type Props = {
@@ -25,7 +24,7 @@ type Props = {
 const SHORT: Record<string, string> = {
   hot: 'Hot Pipeline', calling: 'Calling', targets: 'Targets', resolution: 'Resolution', 'best-time': 'Best Time', meetings: 'Meetings', custom: 'My Dashboard',
   'focus-leads': 'Focused', unassigned: 'Unassigned', 'custom-leads': 'Customized', activity: 'Activity', templates: 'Templates',
-  'amb-accounts': 'Accounts', 'amb-leads': 'Amb. Leads', 'amb-targets': 'Targets', 'amb-classic': 'Classic',
+  'amb-accounts': 'Accounts', 'amb-leads': 'Amb. Leads', 'amb-targets': 'Targets',
 };
 
 // Every screen draws its own bar, so the scroll position is shared: it stays put when you change section.
@@ -65,7 +64,6 @@ export function SectionNav({ module, page, pushed }: Props) {
   const go = (s: Section) => {
     setAll(false);
     if (s.id === page) return;
-    if (s.web) return openWeb(s.web, s.label);
     if (!s.href) return;
     // Plain paths are the tab screens: go back to them, as navigate() would open a second copy on top. From one
     // pushed page to another: replace it, so Back doesn't walk through every section visited.
@@ -126,7 +124,7 @@ export function SectionNav({ module, page, pushed }: Props) {
               hint={s.group ? `${s.group} ›` : undefined}
               label={s.label}
               active={s.id === page}
-              trailing={s.web ? <Ionicons name="open-outline" size={16} color={theme.faint} /> : s.count}
+              trailing={s.count}
               onPress={() => go(s)}
             />
           ))}

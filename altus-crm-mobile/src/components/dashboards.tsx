@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { AmbassadorTargetCards } from '@/components/ambassador-forms';
 import { ArrangeList, Block, DashPanel, DayBars, FrozenTable, Note, Progress, SmallButton, StackBar, StatList, Tiles, TonePill, type Cell, type GridRow } from '@/components/dash-ui';
 import { LeadListSheet } from '@/components/lead-card';
 import { PrintContext, PrintSection } from '@/components/print-section';
@@ -20,7 +21,6 @@ import {
   resolutionReport, targetRows, type DateRange, type TargetRow,
 } from '@/lib/metrics';
 import { useSavedList } from '@/lib/prefs';
-import { openWeb } from '@/lib/web-window';
 import { isLive } from '@/lib/table';
 import { BucketTone, Tones, type ToneName } from '@/constants/theme';
 import type { BucketKey, DashboardData, MyLeadRow, MyTargets } from '@/types/api';
@@ -289,17 +289,22 @@ const signed = (gap: number) => (gap >= 0 ? `+${gap} surplus` : `${gap} deficit`
 function Targets({ all, data, targets, range, period }: DX) {
   const theme = useTheme();
   const [open, setOpen] = useState<TargetRow | null>(null);
+  const [team, setTeam] = useState(true);
   const rows = targetRows(all, data, targets, range);
   const refs = rows[0];
   // Web rule: references, meetings and focused calls decide this; activity targets don't.
   const met = rows.slice(0, 3).every((r) => r.gap >= 0) ? 1 : 0;
   const undated = data.meetings.filter((m) => !m.sentAt).length;
+  const choice = (
+    <View style={styles.row}>
+      <SmallButton icon="trending-up-outline" label="Sales team" active={team} onPress={() => setTeam(true)} />
+      <SmallButton icon="people-outline" label="Ambassadors" active={!team} onPress={() => setTeam(false)} />
+    </View>
+  );
+  if (!team) return <>{choice}<Note>{`Weekly targets scaled to ${period}.`}</Note><AmbassadorTargetCards from={range.from} to={range.to} /></>;
   return (
     <>
-      <View style={styles.row}>
-        <SmallButton icon="trending-up-outline" label="Sales team" active onPress={() => undefined} />
-        <SmallButton icon="people-outline" label="Ambassadors" onPress={() => openWeb('/crm/dashboards/targets', 'Targets & Actuals')} />
-      </View>
+      {choice}
       <View style={styles.row}>
         <TonePill tone={refs.gap >= 0 ? 'sage' : 'rose'} label={`References · ${refs.actual}/${refs.target} · ${signed(refs.gap)}`} />
         <TonePill tone={met ? 'sage' : 'rose'} label={`People on all targets · ${met}/1 · ${signed(met - 1)}`} />

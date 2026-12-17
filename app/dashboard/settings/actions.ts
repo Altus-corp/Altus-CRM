@@ -2,11 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/app/lib/auth";
+import { verifiedMobileUser } from "@/app/lib/verified-mobile-user";
 import { createAdminClient } from "@/app/lib/supabase/admin";
 import { createSmtpTransport, encryptSmtpPassword, getUserSmtpPassword } from "@/app/lib/smtp-settings";
 
-export async function saveSmtpSettings(formData: FormData): Promise<{ ok: boolean; message: string }> {
-  const { userId } = await requireUser();
+export async function saveSmtpSettings(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
+  const { userId } = verifiedMobileUser(presetUser) ?? await requireUser();
   const host = String(formData.get("host") ?? "").trim();
   const port = Number(formData.get("port") ?? 587);
   const username = String(formData.get("username") ?? "").trim();
@@ -28,8 +29,8 @@ export async function saveSmtpSettings(formData: FormData): Promise<{ ok: boolea
   }
 }
 
-export async function removeSmtpSettings(): Promise<{ ok: boolean; message: string }> {
-  const { userId } = await requireUser();
+export async function removeSmtpSettings(presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
+  const { userId } = verifiedMobileUser(presetUser) ?? await requireUser();
   const { error } = await createAdminClient().from("user_smtp_settings").delete().eq("user_id", userId);
   if (error) return { ok: false, message: error.message };
   revalidatePath("/dashboard/settings");

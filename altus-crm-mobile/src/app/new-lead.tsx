@@ -15,7 +15,6 @@ import { useData } from '@/lib/data-context';
 import { leadSections, type DetailField } from '@/lib/lead-detail';
 import { NOT_ON_SERVER, addLeadOptions, createLead, type AddLeadOptions } from '@/lib/new-leads';
 import { productLabel } from '@/lib/table';
-import { addLeadOnWeb } from '@/lib/web-window';
 import type { MyLeadRow } from '@/types/api';
 
 const EMPTY = { firstName: '', lastName: '', phone: '', email: '', companyName: '' };
@@ -135,7 +134,7 @@ export default function NewLeadScreen() {
       </View>
 
       {loadError === NOT_ON_SERVER ? (
-        <EmptyNotice text={`${NOT_ON_SERVER} Until then, add leads on the CRM's own page.`} actionLabel="Open the CRM page" onAction={() => { close(); addLeadOnWeb(); }} />
+        <EmptyNotice text={NOT_ON_SERVER} actionLabel="Try again" onAction={() => void load()} />
       ) : scanning ? (
         <ScanCard
           onSkip={() => setScanning(false)}

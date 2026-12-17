@@ -8,10 +8,10 @@ import { SmallButton } from '@/components/dash-ui';
 import { FilterBar } from '@/components/filter-bar';
 import { Pill } from '@/components/pill';
 import { EmptyNotice, ErrorNotice, LoadingView } from '@/components/states';
+import { TemplateSheet } from '@/components/template-form';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { fetchTemplates } from '@/lib/extras';
-import { openWeb } from '@/lib/web-window';
 import { applyFilters, productLabel, type FilterDef, type FilterState } from '@/lib/table';
 import type { MessageTemplate } from '@/types/api';
 
@@ -22,7 +22,7 @@ const FILTERS: FilterDef<MessageTemplate>[] = [
   { key: 'stage', label: 'Stage', icon: 'layers-outline', get: (t) => t.stage ?? 'All stages' },
 ];
 
-/** The team's message templates: read, copy, share. They are written and edited on the web. */
+/** The team's message templates: read, copy, share, add and change. */
 export function Templates() {
   const theme = useTheme();
   const [templates, setTemplates] = useState<MessageTemplate[] | null>(null);
@@ -31,6 +31,8 @@ export function Templates() {
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  /** The id of a template, or '' for a new one. */
+  const [editing, setEditing] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const result = await fetchTemplates();
@@ -64,11 +66,12 @@ export function Templates() {
           <FilterBar defs={FILTERS} rows={rows} state={filters} onChange={setFilters} query={query} onQuery={setQuery} />
           <View style={styles.row}>
             <ThemedText style={[styles.name, styles.flex]}>{`${shown.length} template${shown.length === 1 ? '' : 's'}`}</ThemedText>
-            <SmallButton icon="create-outline" label="Add or edit" onPress={() => openWeb('/dashboard/message-templates', 'Message Templates')} />
+            <SmallButton icon="add" label="Add template" onPress={() => setEditing('')} />
+            {editing !== null && <TemplateSheet id={editing || undefined} onClose={() => setEditing(null)} onSaved={refresh} />}
           </View>
         </View>
       }
-      ListEmptyComponent={status === 'failed' ? undefined : <EmptyNotice text={rows.length ? 'No templates match.' : 'No message templates yet. Tap Add or edit to create one.'} />}
+      ListEmptyComponent={status === 'failed' ? undefined : <EmptyNotice text={rows.length ? 'No templates match.' : 'No message templates yet. Tap Add template to create one.'} />}
       renderItem={({ item }) => {
         const open = item.id === openId;
         return (
@@ -88,6 +91,7 @@ export function Templates() {
               <View style={styles.pills}>
                 <SmallButton icon="copy-outline" label={copiedId === item.id ? 'Copied' : 'Copy'} active={copiedId === item.id} onPress={() => void copy(item)} />
                 <SmallButton icon="share-social-outline" label="Share" onPress={() => void Share.share({ message: text(item) })} />
+                <SmallButton icon="create-outline" label="Edit" onPress={() => setEditing(item.id)} />
               </View>
             )}
           </Pressable>

@@ -7,7 +7,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/avatar';
 import { BantSheet } from '@/components/bant-sheet';
 import { EditSheet } from '@/components/edit-sheet';
-import { ActivityTab, AttachmentsTab, CallsTab, ContactsTab, MeetingsTab, OverviewTab, ProductsTab, ProposalsTab } from '@/components/lead-tabs';
+import { ContactsTab } from '@/components/lead-forms';
+import { ActivityTab, AttachmentsTab, CallsTab, MeetingsTab, OverviewTab, ProductsTab, ProposalsTab } from '@/components/lead-tabs';
 import { LogCall } from '@/components/log-call';
 import { Pill } from '@/components/pill';
 import { Sheet } from '@/components/sheet';
@@ -22,7 +23,6 @@ import { useData } from '@/lib/data-context';
 import { fetchLeadExtras, type DetailField, type LeadExtras } from '@/lib/lead-detail';
 import { neighbours } from '@/lib/lead-nav';
 import { productLabel, type IconName } from '@/lib/table';
-import { openLeadOnWeb } from '@/lib/web-window';
 import { BucketTone } from '@/constants/theme';
 import type { BantField, MobileLeadDetail, MyLeadRow } from '@/types/api';
 
@@ -83,7 +83,7 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
     setFresh(result.lead);
     setExtras(await fetchLeadExtras(assignmentId, result.lead.leadId, { id: userId, name: userName }));
   }, [assignmentId, userId, userName]);
-  // Also when coming back from the CRM window, where this lead may have been changed.
+  // Also when coming back from another screen, where this lead may have been changed.
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
   const lead = combine(leads?.find((l) => l.assignmentId === assignmentId), fresh);
@@ -101,11 +101,12 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
   };
 
   const near = neighbours(assignmentId);
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/home'));
   const go = (id: string) => router.replace(`/lead/${id}`);
   const header = (
     <View style={{ backgroundColor: theme.accent, paddingTop: insets.top }}>
       <View style={[styles.bar, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
-        <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/home'))} style={styles.back} hitSlop={8} accessibilityLabel="Back">
+        <Pressable onPress={leave} style={styles.back} hitSlop={8} accessibilityLabel="Back">
           <Ionicons name="chevron-back" size={20} color={theme.accent} />
           <ThemedText style={styles.barTitle} themeColor="accent">Lead</ThemedText>
         </Pressable>
@@ -116,7 +117,6 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
             <BarButton icon="chevron-forward" label="Next lead" onPress={() => go(near.next)} />
           </>
         )}
-        {lead && <BarButton icon="open-outline" label="Open full lead" onPress={() => openLeadOnWeb(lead)} />}
       </View>
     </View>
   );
@@ -133,7 +133,7 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
   const mine = (leads ?? []).filter((l) => l.leadId === lead.leadId);
   const products = mine.length ? mine : [lead];
   const whatsapp = lead.phone ? whatsappUrl(lead.phone) : null;
-  const list = extras && { lead, extras, onRetry: () => void load() };
+  const list = extras && { lead, extras, onRetry: () => void load(), onSaved: saved };
 
   return (
     <View style={[styles.flex, { backgroundColor: theme.background }]}>
@@ -179,11 +179,11 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
 
         <View style={styles.content}>
           {tab === 'overview' ? (
-            <OverviewTab lead={lead} owner={userName} onBant={setBant} onResolution={() => setSheet('call')} onEdit={setEditing} />
+            <OverviewTab lead={lead} owner={userName} onBant={setBant} onResolution={() => setSheet('call')} onEdit={setEditing} onSaved={saved} />
           ) : tab === 'products' ? (
-            <ProductsTab lead={lead} products={products} onSwitch={go} onEdit={setEditing} />
+            <ProductsTab lead={lead} products={products} onSwitch={go} onEdit={setEditing} onSaved={saved} onGone={() => { void updateLists(); leave(); }} />
           ) : tab === 'contacts' ? (
-            <ContactsTab lead={lead} />
+            <ContactsTab lead={lead} onSaved={saved} />
           ) : !list ? (
             !error && <ActivityIndicator color={theme.accent} style={styles.loading} />
           ) : tab === 'activity' ? (
@@ -231,7 +231,6 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
           assignmentId={assignmentId}
           field={editing}
           onClose={() => setEditing(null)}
-          onWeb={() => { setEditing(null); openLeadOnWeb(lead); }}
           onSaved={(values) => {
             setEditing(null);
             setFresh((prev) => prev && values.reduce((l, v) => withEdit(l, v.key, v.value), { ...lead, ...prev }));

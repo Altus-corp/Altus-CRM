@@ -10,12 +10,12 @@ import { fdateFull } from '@/lib/format';
 import type { DetailField } from '@/lib/lead-detail';
 import { normResolution } from '@/lib/metrics';
 
-type Props = { /** Absent for a lead that isn't saved yet: the value is only handed back. */ assignmentId?: string; field: DetailField; onClose: () => void; /** Edit it in the CRM window instead. */ onWeb?: () => void; onSaved: (values: { key: string; value: string }[]) => void };
+type Props = { /** Absent for a lead that isn't saved yet: the value is only handed back. */ assignmentId?: string; field: DetailField; onClose: () => void; onSaved: (values: { key: string; value: string }[]) => void };
 
 const toDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** Change one field of a lead. The server checks the value and writes the activity log, as on the web. */
-export function EditSheet({ assignmentId, field, onClose, onWeb, onSaved }: Props) {
+export function EditSheet({ assignmentId, field, onClose, onSaved }: Props) {
   const theme = useTheme();
   const { kind = 'text', raw = '', options = [], clears = [] } = field.edit ?? {};
   const [text, setText] = useState(raw);
@@ -23,7 +23,6 @@ export function EditSheet({ assignmentId, field, onClose, onWeb, onSaved }: Prop
   const [iosPicker, setIosPicker] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [unavailable, setUnavailable] = useState(false);
 
   const save = async (value: string) => {
     if (busy) return;
@@ -38,7 +37,6 @@ export function EditSheet({ assignmentId, field, onClose, onWeb, onSaved }: Prop
     else {
       // 404/405: the server doesn't have the mobile edit endpoint yet.
       const missing = /unexpected response \((404|405)\)/.test(result.error);
-      setUnavailable(missing);
       setError(missing ? "Quick editing isn't switched on yet on the server. Nothing was saved." : result.error);
     }
   };
@@ -75,7 +73,6 @@ export function EditSheet({ assignmentId, field, onClose, onWeb, onSaved }: Prop
         )
       }>
       {!!error && <ThemedText style={styles.message} themeColor="accent">{error}</ThemedText>}
-      {unavailable && onWeb && <SheetRow icon="open-outline" label="Edit it in the full lead" onPress={onWeb} />}
       {listed ? (
         <>
           {busy && <ThemedText style={styles.message} themeColor="textSecondary">Saving…</ThemedText>}

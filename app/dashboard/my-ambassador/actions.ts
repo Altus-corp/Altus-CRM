@@ -4,6 +4,7 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/app/lib/auth";
 import { sendAccountCredentials } from "@/app/lib/email";
+import { verifiedMobileUser } from "@/app/lib/verified-mobile-user";
 import { createAdminClient } from "@/app/lib/supabase/admin";
 import { notifyLeadMovedToAmbassador } from "@/app/lib/lead-notifications";
 import { indiaToday } from "@/app/lib/lead-event-schedule";
@@ -346,8 +347,8 @@ async function requireAdmin() {
 // Sales Managers and Sales Executives can create/import their own Ambassador
 // records through the same template admins use, but never assign Ambassador
 // ownership to anyone else — that still requires an admin.
-async function requireAmbassadorManager() {
-  const user = await requireUser();
+async function requireAmbassadorManager(presetUser?: Awaited<ReturnType<typeof requireUser>>) {
+  const user = verifiedMobileUser(presetUser) ?? await requireUser();
   const isAdmin = user.roles.includes("admin");
   if (!isAdmin && !user.roles.some((role) => role === "sales_executive" || role === "sales_manager")) {
     throw new Error("Only an admin, Sales Manager, or Sales Executive can manage Ambassador records.");
@@ -451,8 +452,8 @@ async function createAmbassadorAccountFor(
   return { ok: true, message: `${fullName}'s Ambassador login was created and their temporary password was emailed.` };
 }
 
-async function requireAccountCreator() {
-  const actor = await requireUser();
+async function requireAccountCreator(presetUser?: Awaited<ReturnType<typeof requireUser>>) {
+  const actor = verifiedMobileUser(presetUser) ?? await requireUser();
   if (!actor.roles.some((role) => role === "admin" || role === "sales_executive" || role === "sales_manager")) {
     throw new Error("Only an admin, Sales Manager, or Sales Executive can create Ambassador accounts.");
   }
@@ -462,9 +463,10 @@ async function requireAccountCreator() {
 export async function createAmbassadorAccount(
   _previousState: CreateAmbassadorAccountState,
   formData: FormData,
+  presetUser?: Awaited<ReturnType<typeof requireUser>>, // mobile only
 ): Promise<CreateAmbassadorAccountState> {
   let actor;
-  try { actor = await requireAccountCreator(); } catch (error) { return { error: error instanceof Error ? error.message : "Not authorized." }; }
+  try { actor = await requireAccountCreator(presetUser); } catch (error) { return { error: error instanceof Error ? error.message : "Not authorized." }; }
 
   const firstName = cleanText(formData.get("firstName"), 120);
   const lastName = cleanText(formData.get("lastName"), 120);
@@ -775,9 +777,9 @@ export async function createAmbassador(input: AmbassadorInput, actor?: { userId:
 
 // Manual single-record add for Sales Managers/Executives; always owned by
 // the caller, same as importAmbassadors.
-export async function createOwnAmbassador(input: AmbassadorInput) {
+export async function createOwnAmbassador(input: AmbassadorInput, presetUser?: Awaited<ReturnType<typeof requireUser>>) {
   try {
-    const actor = await requireAmbassadorManager();
+    const actor = await requireAmbassadorManager(presetUser);
     return await saveRecord(input, actor);
   } catch (error) { return { ok: false, message: error instanceof Error ? error.message : "Unable to save Ambassador." }; }
 }

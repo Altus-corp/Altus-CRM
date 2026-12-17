@@ -37,7 +37,7 @@ function RootLayoutNav() {
       <Stack.Screen name="notifications" options={{ headerShown: false }} />
       <Stack.Screen name="new-lead" options={{ headerShown: false, gestureEnabled: false }} />
       <Stack.Screen name="find-leads" options={{ headerShown: false }} />
-      <Stack.Screen name="web-window" options={{ headerShown: false }} />
+      <Stack.Screen name="bulk-upload" options={{ headerShown: false }} />
     </Stack>
   );
 }

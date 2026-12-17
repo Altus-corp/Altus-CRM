@@ -2,17 +2,18 @@
 
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/app/lib/auth";
+import { verifiedMobileUser } from "@/app/lib/verified-mobile-user";
 import { createAdminClient } from "@/app/lib/supabase/admin";
 
-async function requireTemplateEditor() {
-  const user = await requireUser();
+async function requireTemplateEditor(presetUser?: Awaited<ReturnType<typeof requireUser>>) {
+  const user = verifiedMobileUser(presetUser) ?? await requireUser();
   if (!user.roles.some((role) => role === "admin" || role === "sales_executive" || role === "sales_manager")) throw new Error("You do not have permission to manage templates.");
   return user;
 }
 
-export async function saveMessageTemplate(formData: FormData): Promise<{ ok: boolean; message: string }> {
+export async function saveMessageTemplate(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
   try {
-    const user = await requireTemplateEditor();
+    const user = await requireTemplateEditor(presetUser);
     const id = String(formData.get("id") ?? "");
     const productId = String(formData.get("productId") ?? "");
     const stageId = String(formData.get("stageId") ?? "") || null;
@@ -41,9 +42,9 @@ export async function saveMessageTemplate(formData: FormData): Promise<{ ok: boo
   }
 }
 
-export async function deleteMessageTemplate(formData: FormData): Promise<{ ok: boolean; message: string }> {
+export async function deleteMessageTemplate(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
   try {
-    const user = await requireTemplateEditor();
+    const user = await requireTemplateEditor(presetUser);
     const id = String(formData.get("id") ?? "");
     const supabase = createAdminClient();
     const { data: template } = await supabase.from("lead_message_templates").select("created_by").eq("id", id).maybeSingle();
