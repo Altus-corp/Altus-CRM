@@ -13,8 +13,8 @@ import { useInsets } from '@/hooks/use-insets';
 import { useKeyboardSpace } from '@/hooks/use-keyboard-space';
 import { useTheme } from '@/hooks/use-theme';
 import { useData } from '@/lib/data-context';
-import { leadSections, type DetailField } from '@/lib/lead-detail';
-import { NOT_ON_SERVER, addLeadOptions, createLead, type AddLeadOptions } from '@/lib/new-leads';
+import { customFromCard, leadSections, type DetailField } from '@/lib/lead-detail';
+import { NOT_ON_SERVER, addLeadOptions, createLead, type AddLeadOptions, type CardDetails } from '@/lib/new-leads';
 import { productLabel } from '@/lib/table';
 import type { MyLeadRow } from '@/types/api';
 
@@ -54,6 +54,8 @@ export default function NewLeadScreen() {
   const [picking, setPicking] = useState(false);
   const [search, setSearch] = useState('');
   const [more, setMore] = useState(false);
+  // A scanned card's other details, until the lead fields they go in are loaded.
+  const [cardDetails, setCardDetails] = useState<CardDetails | null>(null);
   const [editing, setEditing] = useState<DetailField | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,6 +79,17 @@ export default function NewLeadScreen() {
     if (start < offset) scroll.current?.scrollTo({ y: Math.max(0, start) });
     else if (end > offset + height) scroll.current?.scrollTo({ y: end - height });
   };
+
+  useEffect(() => {
+    if (!cardDetails || !dash) return;
+    const fromCard = customFromCard(cardDetails, dash.columns);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- applied once, when both the card and the fields are there
+    setCardDetails(null);
+    if (!Object.keys(fromCard).length) return;
+    // Anything already typed in stays.
+    setCustom((prev) => ({ ...fromCard, ...prev }));
+    setMore(true);
+  }, [cardDetails, dash]);
 
   const close = useCallback(() => (router.canGoBack() ? router.back() : router.replace('/home')), [router]);
   const filled = Object.values(form).some((v) => v.trim()) || productIds.length > 0 || Object.values(custom).some(Boolean);
@@ -153,8 +166,9 @@ export default function NewLeadScreen() {
       ) : scanning ? (
         <ScanCard
           onSkip={() => setScanning(false)}
-          onRead={(read) => {
+          onRead={(read, details) => {
             setForm({ firstName: read.firstName, lastName: read.lastName, phone: read.phone, email: read.email, companyName: read.company });
+            if (details) setCardDetails(details);
             setScanned(true);
             setScanning(false);
           }}
@@ -171,7 +185,7 @@ export default function NewLeadScreen() {
             scrollEventThrottle={32}
             onScroll={(e) => { at.current.offset = e.nativeEvent.contentOffset.y; }}
             onLayout={(e) => { at.current.height = e.nativeEvent.layout.height; showField(); }}>
-            {scanned && <ThemedText style={styles.note} themeColor="textSecondary">Check what was read from the card, then choose a product and save.</ThemedText>}
+            {scanned && <ThemedText style={styles.note} themeColor="textSecondary">Check what was read from the card, and its other details under More details, then choose a product and save.</ThemedText>}
             <View style={card} onLayout={(e) => { at.current.card = e.nativeEvent.layout.y; }}>
               {FIELDS.map((f) => (
                 <View key={f.key} onLayout={(e) => { at.current.fields[f.key] = e.nativeEvent.layout; }}>

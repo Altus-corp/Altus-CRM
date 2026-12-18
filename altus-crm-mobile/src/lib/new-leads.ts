@@ -7,6 +7,12 @@ export type NewLead = {
   productIds: string[]; stageId?: string; ambassadorId?: string; customData: Record<string, string>;
 };
 export type CardFields = { firstName: string; lastName: string; email: string; phone: string; company: string };
+/** The card's other details, named after the CRM's lead fields. "" when not on the card; absent from an older server. */
+export type CardDetails = {
+  designation: string; website: string; linkedin: string;
+  addressLine1: string; addressLine2: string; addressLine3: string; addressLine4: string;
+  landmark: string; city: string; state: string; pincode: string; country: string;
+};
 /** A lead of someone else, or of no one yet. */
 export type OpenLead = { assignmentId: string; leadId: string; name: string; company: string; phone: string; email: string; product: string; isAmbassador: boolean };
 export type FoundLead = OpenLead & { assignedToId: string | null; assignedToName: string | null; ambassadorName: string | null };
@@ -22,7 +28,7 @@ const checked = <T>(result: ApiResult<T>): ApiResult<T> => (!result.ok && result
 
 export const addLeadOptions = async () => checked(await api.get<AddLeadOptions>('/api/mobile/leads/create'));
 export const createLead = async (lead: NewLead) => checked(await api.post<{ message: string }>('/api/mobile/leads/create', lead));
-export const scanCard = async (front: string | null, back: string | null) => checked(await api.post<{ fields: CardFields }>('/api/mobile/card-scan', { front, back }));
+export const scanCard = async (front: string | null, back: string | null) => checked(await api.post<{ fields: CardFields; details?: CardDetails }>('/api/mobile/card-scan', { front, back }));
 export const searchLeads = async (query: string) => checked(await api.get<{ results: FoundLead[] }>(`/api/mobile/leads/search?q=${encodeURIComponent(query)}`));
 export const unassignedLeads = async (cursor: number) =>
   checked(await api.get<{ leads: UnassignedLead[]; total: number; nextCursor: number | null }>(`/api/mobile/leads/unassigned?cursor=${cursor}`));

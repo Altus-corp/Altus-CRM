@@ -7,7 +7,8 @@ export const maxDuration = 60;
 
 const MAX_IMAGE = 4 * 1024 * 1024;
 
-/** Reads a visiting card: { front: "data:image/…;base64,…", back?: "…" }. Nothing is saved; the app shows the result to correct. */
+/** Reads a visiting card: { front: "data:image/…;base64,…", back?: "…" }. Nothing is saved; the app shows the result to correct.
+ * `details` (designation, website, address…) fills the form's other lead fields; older apps ignore it. */
 export async function POST(request: NextRequest) {
   const user = await requireMobileUser(request);
   if (!user) return mobileError("Session is invalid or expired.", 401);
@@ -19,7 +20,7 @@ export async function POST(request: NextRequest) {
     return mobileError("This photo can't be used. Take a new one.");
 
   const result = await scanVisitingCardImages(images);
-  return result.ok ? mobileJson({ fields: result.fields }) : mobileError(result.message);
+  return result.ok ? mobileJson({ fields: result.fields, details: result.details }) : mobileError(result.message);
 }
 
 export { mobileOptions as OPTIONS } from "@/app/api/mobile/_lib/respond";

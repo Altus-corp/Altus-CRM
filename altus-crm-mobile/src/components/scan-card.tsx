@@ -6,13 +6,13 @@ import { SmallButton } from '@/components/dash-ui';
 import { ThemedText } from '@/components/themed-text';
 import { useInsets } from '@/hooks/use-insets';
 import { useTheme } from '@/hooks/use-theme';
-import { scanCard, type CardFields } from '@/lib/new-leads';
+import { scanCard, type CardDetails, type CardFields } from '@/lib/new-leads';
 import { cardPhoto } from '@/lib/photo';
 
 type Side = 'front' | 'back';
 
 /** Photos of a visiting card, read by the server. Nothing is saved here: the result fills in a form to correct. */
-export function ScanCard({ onRead, onSkip }: { onRead: (fields: CardFields) => void; onSkip: () => void }) {
+export function ScanCard({ onRead, onSkip }: { onRead: (fields: CardFields, details?: CardDetails) => void; onSkip: () => void }) {
   const theme = useTheme();
   const insets = useInsets();
   const [photos, setPhotos] = useState<Record<Side, string | null>>({ front: null, back: null });
@@ -35,7 +35,7 @@ export function ScanCard({ onRead, onSkip }: { onRead: (fields: CardFields) => v
     setError(null);
     const result = await scanCard(photos.front, photos.back);
     setReading(false);
-    if (result.ok) onRead(result.fields);
+    if (result.ok) onRead(result.fields, result.details);
     else setError(result.error);
   };
 

@@ -1,6 +1,7 @@
 import { isPlace, placeOptions } from './address';
 import { fdateFull, fdatetime } from './format';
 import { normResolution as norm } from './metrics';
+import type { CardDetails } from './new-leads';
 import { supabase } from './supabase-client';
 import { productLabel } from './table';
 import type { DashboardData, MeetingRow, MyLeadRow } from '@/types/api';
@@ -186,6 +187,42 @@ function editOf(c: Column, columns: Column[], custom: Record<string, string>): F
 export function stageField(l: MyLeadRow, products: DashboardData['products']): DetailField {
   const options = products.find((p) => p.code === l.product)?.stages ?? [];
   return { key: 'stage', label: 'Life cycle', value: l.stage ?? '', edit: options.length ? { kind: 'stage', raw: l.stage ?? '', options } : undefined };
+}
+
+// A scanned card's details and the names (as sectionKey gives them) of the lead fields they go in. Country and
+// state come before city: the city's choices depend on them.
+const CARD_FIELDS: [keyof CardDetails, string[]][] = [
+  ['designation', ['designation', 'jobtitle', 'position']],
+  ['website', ['website']],
+  ['linkedin', ['linkedinid', 'linkedin', 'linkedinprofile', 'linkedinurl']],
+  ['addressLine1', ['addressline1']],
+  ['addressLine2', ['addressline2']],
+  ['addressLine3', ['addressline3']],
+  ['addressLine4', ['addressline4']],
+  ['landmark', ['nearbylandmark']],
+  ['pincode', ['pincode']],
+  ['country', ['country']],
+  ['state', ['state']],
+  ['city', ['city']],
+];
+
+/** A scanned card's details → values for this CRM's own lead fields, only those it has and that can be typed in.
+ *  A dropdown takes the value only when it is one of its choices. */
+export function customFromCard(details: CardDetails, columns: DashboardData['columns']): Record<string, string> {
+  const custom: Record<string, string> = {};
+  for (const [field, names] of CARD_FIELDS) {
+    const value = (details[field] ?? '').trim();
+    const column = value && columns.find((c) => c.source === 'custom' && names.includes(sectionKey(c.label)));
+    const edit = column ? editOf(column, columns, custom) : undefined;
+    if (!column || !edit) continue;
+    if (edit.kind === 'dropdown') {
+      const choice = edit.options?.find((o) => o.toLowerCase() === value.toLowerCase());
+      if (choice) custom[column.key] = choice;
+    } else if (edit.kind === 'text' || edit.kind === 'textarea' || edit.kind === 'link' || (edit.kind === 'number' && /^\d+$/.test(value))) {
+      custom[column.key] = value;
+    }
+  }
+  return custom;
 }
 
 export function leadSections(l: MyLeadRow, columns: DashboardData['columns'], products: DashboardData['products'], owner: string): DetailSection[] {

@@ -27,7 +27,8 @@
 import path from "node:path";
 import { createWorker, type Worker } from "tesseract.js";
 import sharp from "sharp";
-import { readCardWithGemini } from "./visiting-card-gemini";
+import { readCardWithGemini, type GeminiCard } from "./visiting-card-gemini";
+import { INDIA_CITIES_BY_STATE } from "./lead-address-fields";
 
 export type ScannedCardFields = { firstName: string; lastName: string; email: string; phone: string; company: string };
 type OcrSpaceResult = { ParsedResults?: { ParsedText?: string }[]; IsErroredOnProcessing?: boolean; ErrorMessage?: string | string[] };
@@ -243,6 +244,214 @@ function parseCard(rawText: string): { fields: ScannedCardFields; confident: boo
   const [firstName = "", ...rest] = softenCaps(nameLine).split(/\s+/).filter(Boolean);
   const confident = !!firstName && !!(phone || email) && (personal.length ? nameScore >= 10 : true) && (clues.length ? !!best : true);
   return { fields: { firstName, lastName: rest.join(" "), email, phone, company }, confident };
+}
+
+// ---- The lead's other details: designation, website, LinkedIn and the office address, named as the CRM's own
+// lead fields (Address Line 1-4, Nearby Landmark, City, State, Pincode, Country). "" for anything not on the card.
+export type ScannedCardDetails = {
+  designation: string;
+  website: string;
+  linkedin: string;
+  addressLine1: string;
+  addressLine2: string;
+  addressLine3: string;
+  addressLine4: string;
+  landmark: string;
+  city: string;
+  state: string;
+  pincode: string;
+  country: string;
+};
+type RawDetails = { designation: string; website: string; linkedin: string; address: string };
+
+// Words that only show up in a job title, on top of ROLE_RE.
+const DESIGNATION_RE = /\b(vice president|vp|avp|svp|evp|gm|agm|dgm|chairman|chairperson|secretary|treasurer|trustee|principal|professor|lecturer|co-?ordinator|assistant|supervisor|administrator|agent|broker|planner|counsel|strategist|chief|key accounts?)\b/i;
+const PROMO_RE = /\b(powered by|a unit of|a division of|member of|scan|learn more|visit us|follow us)\b/i;
+const SOCIAL_RE = /linkedin|facebook|instagram|twitter|youtube|wa\.me|whatsapp/i;
+const SITE_TOKEN_RE = /^(?:https?:\/\/)?((?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|in|co|net|org|io|biz|info|ai|tech|online|store|us|uk))(?:\/\S*)?$/i;
+const LINKEDIN_RE = /(?:https?:\/\/)?(?:[a-z]{2,3}\.)?linkedin\.com\/(in|company)\/([A-Za-z0-9_%-]+)/i;
+// "Head Office:", "Regd. Office -", "Address:" in front of an address line.
+const ADDRESS_LABEL_RE = /^(head\s*office|regd\.?\s*office|registered\s*office|corporate\s*office|branch\s*office|works|factory|address|addr?\.?|office)\s*[:\-–]\s*/i;
+const PINCODE_RE = /\b([1-9]\d{2})\s?(\d{3})\b/g;
+
+/** A website as the CRM's link fields take it (https://...), or "" when the text is not one. */
+function siteOf(text: string): string {
+  for (const token of text.replace(EMAIL_RE, " ").split(/[\s|,;]+/)) {
+    const m = SITE_TOKEN_RE.exec(token.replace(/^[("'“‘]+|[)"'”’.,:;]+$/g, ""));
+    if (!m || SOCIAL_RE.test(m[1]) || FREE_MAIL_RE.test(`@${m[1].replace(/^www\./i, "")}`)) continue;
+    return `https://${m[1].toLowerCase()}`;
+  }
+  return "";
+}
+function linkedinOf(text: string): string {
+  const m = LINKEDIN_RE.exec(text);
+  return m ? `https://www.linkedin.com/${m[1].toLowerCase()}/${m[2]}` : "";
+}
+const tidy = (s: string) => s.replace(/[“”"]/g, "").replace(/\s+/g, " ").replace(/^[^A-Za-z0-9(]+|[^A-Za-z0-9).]+$/g, "").trim();
+// OCR noise at either end of a title ("ll Business Process...", "Y/, Senior Vice...", "...Manager - Sales J"):
+// one- or two-letter scraps, unless an acronym like IT or HR.
+function trimScraps(s: string): string {
+  const words = s.split(/\s+/);
+  const scrap = (w: string) => LETTERS(w).length <= 2 && !/^[A-Z]{2}$/.test(w.replace(/[^A-Za-z]/g, ""));
+  while (words.length && scrap(words[0])) words.shift();
+  while (words.length && scrap(words[words.length - 1])) words.pop();
+  return tidy(words.join(" "));
+}
+
+function readDetails(rawText: string, fields: ScannedCardFields): RawDetails {
+  const lines = rawText.split(/\r?\n/).map((l) => l.trim().replace(LEADING_DIVIDER_RE, "").trim()).filter(Boolean);
+  const phoneLine = (l: string) => [...l.matchAll(PHONE_RE)].some((m) => m[0].replace(/\D/g, "").length >= 10);
+  const contact = (l: string) => /@/.test(l) || /https?:\/\/|www\./i.test(l) || URLISH_RE.test(l) || phoneLine(l) || /^(tel|phone|ph|mobile|mob|cell|m|e|email|fax|website|web|w)\b\s*[:.\-]/i.test(l);
+  const companyLetters = LETTERS(fields.company);
+  const isCompany = (l: string) => companyLetters.length >= 4 && LETTERS(l).includes(companyLetters) && LETTERS(l).length <= companyLetters.length + 6;
+  const first = LETTERS(fields.firstName);
+  const last = LETTERS(fields.lastName.split(/\s+/).pop() ?? "");
+  const nameIndex = first ? lines.findIndex((l) => LETTERS(l).includes(first) && (!last || LETTERS(l).includes(last))) : -1;
+
+  // Designation: a job-title line, the nearest one below the name (above it only if there is none below).
+  const titles = lines
+    .map((l, index) => ({ index, text: index === nameIndex ? tidy(l.replace(new RegExp(`^.*?${escapeRe(fields.lastName.split(/\s+/).pop() || fields.firstName)}`, "i"), "")) : l }))
+    .filter(({ text }) => text && (ROLE_RE.test(text) || DESIGNATION_RE.test(text)) && !contact(text) && !ADDRESS_RE.test(text) && !PROMO_RE.test(text) && !LEGAL_RE.test(text)
+      && !isCompany(text) && text.length <= 70 && (text.match(/\d/g)?.length ?? 0) <= 2);
+  const below = titles.filter((t) => t.index >= nameIndex).sort((a, b) => a.index - b.index)[0];
+  const above = titles.filter((t) => t.index < nameIndex).sort((a, b) => b.index - a.index)[0];
+  const title = nameIndex < 0 ? titles[0] : below ?? above;
+  const designation = title ? trimScraps(softenCaps(title.text)) : "";
+
+  // Address: runs of address-looking lines (a line ending in a comma carries on to the next). The first run with
+  // a pincode is the office's; a card that also lists branches prints them after it.
+  const blocks: string[][] = [];
+  let current: string[] | null = null;
+  lines.forEach((raw, index) => {
+    const l = raw.replace(ADDRESS_LABEL_RE, "").trim();
+    if (!l || index === nameIndex || index === title?.index || contact(l) || isCompany(l)) { current = null; return; }
+    const prev = current?.[current.length - 1];
+    if (ADDRESS_RE.test(l) || (current && (/,$/.test(prev ?? "") || /,/.test(l)))) {
+      if (!current) blocks.push((current = []));
+      current.push(l);
+      // A pincode ends an address: a card listing several offices prints one after another.
+      if (new RegExp(PINCODE_RE.source).test(l)) current = null;
+    } else current = null;
+  });
+  const hasPin = (b: string[]) => new RegExp(PINCODE_RE.source).test(b.join(" "));
+  const block = blocks.find(hasPin) ?? blocks.find((b) => b.length >= 2) ?? [];
+
+  return { designation, website: siteOf(rawText), linkedin: linkedinOf(rawText), address: block.join(", ") };
+}
+
+const CITY_ALIASES: Record<string, string> = {
+  bombay: "Mumbai", "new bombay": "Navi Mumbai", bangalore: "Bengaluru", mysore: "Mysuru", mangalore: "Mangaluru", calcutta: "Kolkata",
+  madras: "Chennai", trivandrum: "Thiruvananthapuram", cochin: "Kochi", calicut: "Kozhikode", baroda: "Vadodara", poona: "Pune",
+  gurgaon: "Gurugram", aurangabad: "Chhatrapati Sambhajinagar", allahabad: "Prayagraj", vizag: "Visakhapatnam", pondicherry: "Puducherry",
+  hubli: "Hubballi", belgaum: "Belagavi", trichy: "Tiruchirappalli", panjim: "Panaji",
+};
+const STATE_ALIASES: Record<string, string> = { orissa: "Odisha", uttaranchal: "Uttarakhand", pondicherry: "Puducherry" };
+// India Post's pincode areas — only the ranges that belong to one state.
+function stateFromPincode(pin: string): string {
+  const p3 = Number(pin.slice(0, 3));
+  const p2 = Math.floor(p3 / 10);
+  if (p3 === 403) return "Goa";
+  if (p3 === 737) return "Sikkim";
+  if (p3 === 744) return "Andaman and Nicobar Islands";
+  if (p3 === 194) return "Ladakh";
+  if (p3 === 396 || p3 === 605) return "";
+  if (p3 >= 790 && p3 <= 792) return "Arunachal Pradesh";
+  if (p3 >= 793 && p3 <= 794) return "Meghalaya";
+  if (p3 === 795) return "Manipur";
+  if (p3 === 796) return "Mizoram";
+  if (p3 >= 797 && p3 <= 798) return "Nagaland";
+  if (p3 === 799) return "Tripura";
+  const ranges: [number, number, string][] = [
+    [11, 11, "Delhi"], [12, 13, "Haryana"], [14, 15, "Punjab"], [17, 17, "Himachal Pradesh"], [18, 19, "Jammu and Kashmir"],
+    [20, 23, "Uttar Pradesh"], [27, 28, "Uttar Pradesh"], [30, 34, "Rajasthan"], [36, 39, "Gujarat"], [40, 44, "Maharashtra"],
+    [45, 48, "Madhya Pradesh"], [49, 49, "Chhattisgarh"], [50, 50, "Telangana"], [51, 53, "Andhra Pradesh"], [56, 59, "Karnataka"],
+    [60, 64, "Tamil Nadu"], [67, 69, "Kerala"], [70, 73, "West Bengal"], [75, 77, "Odisha"], [78, 78, "Assam"], [80, 80, "Bihar"],
+    [82, 83, "Jharkhand"], [84, 85, "Bihar"],
+  ];
+  return ranges.find(([from, to]) => p2 >= from && p2 <= to)?.[2] ?? "";
+}
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const wordRe = (s: string) => new RegExp(`(^|[^a-z])${escapeRe(s)}(?![a-z])`, "i");
+
+/** One address line → the CRM's address fields. City and state come from the CRM's own lists, as its dropdowns need. */
+function splitAddress(address: string): Omit<ScannedCardDetails, "designation" | "website" | "linkedin"> {
+  const empty = { addressLine1: "", addressLine2: "", addressLine3: "", addressLine4: "", landmark: "", city: "", state: "", pincode: "", country: "" };
+  if (!address.trim()) return empty;
+  const pins = [...address.matchAll(PINCODE_RE)];
+  const pincode = pins.length ? pins[pins.length - 1][1] + pins[pins.length - 1][2] : "";
+
+  // State: named on the card, else from the pincode. City: one of that state's cities (longest name first, so
+  // "Navi Mumbai" before "Mumbai").
+  const states = Object.keys(INDIA_CITIES_BY_STATE).sort((a, b) => b.length - a.length);
+  let state = states.find((s) => wordRe(s).test(address)) ?? Object.entries(STATE_ALIASES).find(([alias]) => wordRe(alias).test(address))?.[1] ?? "";
+  if (!state && pincode) state = stateFromPincode(pincode);
+  const cityNames = (state ? INDIA_CITIES_BY_STATE[state] ?? [] : Object.values(INDIA_CITIES_BY_STATE).flat()).slice().sort((a, b) => b.length - a.length);
+  // `cityPattern` finds the city's name in the text, to take it out of the street address below. OCR sometimes
+  // splits a name ("Mum bai"), so a long enough one is also looked for with spaces between its letters.
+  let city = cityNames.find((c) => wordRe(c).test(address)) ?? "";
+  let cityPattern = escapeRe(city);
+  if (!city) {
+    city = cityNames.find((c) => c.length >= 6 && LETTERS(address).includes(LETTERS(c))) ?? "";
+    cityPattern = LETTERS(city).split("").join("\\s?");
+  }
+  if (!city) {
+    const alias = Object.keys(CITY_ALIASES).sort((a, b) => b.length - a.length).find((a) => wordRe(a).test(address) && (!state || (INDIA_CITIES_BY_STATE[state] ?? []).includes(CITY_ALIASES[a])));
+    if (alias) { city = CITY_ALIASES[alias]; cityPattern = escapeRe(alias); }
+  }
+  if (city && !state) state = Object.keys(INDIA_CITIES_BY_STATE).find((s) => INDIA_CITIES_BY_STATE[s].includes(city)) ?? "";
+  const country = state || pincode || /\bindia\b/i.test(address) ? "India" : "";
+
+  // What is left is the street address, split on its commas.
+  let rest = address.replace(/\bpin\s*(?:code)?\s*[:.\-–]?\s*/gi, " ").replace(PINCODE_RE, " ").replace(/\bindia\b\.?/gi, " ");
+  const statePatterns = [state, ...Object.keys(STATE_ALIASES).filter((a) => STATE_ALIASES[a] === state)].filter(Boolean).map(escapeRe);
+  for (const pattern of [cityPattern, ...statePatterns].filter(Boolean))
+    rest = rest.replace(new RegExp(`(^|[^a-z])${pattern}(?![a-z])`, "gi"), "$1 ");
+  rest = rest.replace(/(^|[\s,(-])(MH|GJ|KA|TN|UP|MP|DL|HR|PB|RJ|WB|TS|AP|KL|GA)(?=$|[\s,.)-])/g, "$1 ");
+  const parts = rest.split(/[,\n]+/).map(tidy).filter((p) => LETTERS(p).length >= 2 || /\d/.test(p));
+
+  const LANDMARK_RE = /^(opp\.?|opposite|near|nr\.?|behind|b\/h|adjoining|adj\.?|next to|beside|above|below)(\s|$)/i;
+  const STREET_RE = /\b(road|rd|marg|street|st|lane|ln|highway|hwy|path|cross)\b\.?/i;
+  const BUILDING_RE = /\b(office|floor|flr|unit|shop|flat|plot|building|bldg|tower|wing|chambers?|complex|estate|house|bhavan|bhawan|apartments?|apts?|society|park|plaza|mall|centre|center|corporate|heights|residency|arcade|square|point|hub|block|gala|premises|no)\b|\d/i;
+  const ROOM_RE = /\b(office|floor|flr|unit|shop|flat|building|bldg|tower|wing)\b/i;
+  let landmark = "";
+  const building: string[] = [];
+  const street: string[] = [];
+  const other: string[] = [];
+  for (const p of parts) {
+    if (!landmark && LANDMARK_RE.test(p)) landmark = p;
+    else if (STREET_RE.test(p) && !ROOM_RE.test(p)) street.push(p);
+    // A bare house number ("211", "A-702") is followed by its building's name.
+    else if (!street.length && !other.length && (!building.length || BUILDING_RE.test(p) || /^[A-Za-z]?[-\/]?\d[\w\/-]*$/.test(building[building.length - 1]))) building.push(p);
+    else other.push(p);
+  }
+  const cap = (s: string) => s.slice(0, 200);
+  return {
+    addressLine1: cap(building.join(", ")),
+    addressLine2: cap(street.join(", ")),
+    addressLine3: cap(other[0] ?? ""),
+    addressLine4: cap(other.slice(1).join(", ")),
+    landmark: cap(landmark),
+    city,
+    state,
+    pincode,
+    country,
+  };
+}
+
+/** The rules' reading of the card, with Gemini's where it read the card too (it reads the layout better). */
+function cardDetails(ocrText: string, fields: ScannedCardFields, gemini: GeminiCard | null): ScannedCardDetails {
+  const rules = ocrText.trim() ? readDetails(ocrText, fields) : { designation: "", website: "", linkedin: "", address: "" };
+  const ocrLetters = LETTERS(ocrText);
+  // A web address of Gemini's is kept when the OCR text has it too, or the OCR found none.
+  const backed = (geminiValue: string, rulesValue: string) => !!geminiValue && (!rulesValue || ocrLetters.includes(LETTERS(geminiValue.replace(/^https:\/\/(www\.)?/, ""))));
+  const geminiSite = gemini ? siteOf(gemini.website) : "";
+  const geminiLinkedin = gemini ? linkedinOf(gemini.linkedin) : "";
+  return {
+    designation: trimScraps(softenCaps(gemini?.designation || rules.designation)).slice(0, 120),
+    website: backed(geminiSite, rules.website) ? geminiSite : rules.website,
+    linkedin: backed(geminiLinkedin, rules.linkedin) ? geminiLinkedin : rules.linkedin,
+    ...splitAddress(gemini?.address || rules.address),
+  };
 }
 
 // Past this much text, or below this confidence, a card is "busy" enough that tesseract tends to mangle
@@ -486,7 +695,7 @@ function mergeWithGemini(rules: ScannedCardFields | null, gemini: ScannedCardFie
 const GEMINI_DEADLINE_MS = 40_000;
 
 /** images are data URLs (data:<mime>;base64,<...>) — one per card side, front first. */
-export async function scanVisitingCardImages(images: string[]): Promise<{ ok: true; fields: ScannedCardFields } | { ok: false; message: string }> {
+export async function scanVisitingCardImages(images: string[]): Promise<{ ok: true; fields: ScannedCardFields; details: ScannedCardDetails } | { ok: false; message: string }> {
   if (!images.length) return { ok: false, message: "Upload at least one side of the card." };
   const started = Date.now();
   let text = "";
@@ -498,12 +707,13 @@ export async function scanVisitingCardImages(images: string[]): Promise<{ ok: tr
   }
   const rules = text.trim() ? parseCard(text) : null;
   let fields = rules?.fields ?? null;
+  let gemini: GeminiCard | null = null;
   // A second opinion only for cards the rules are unsure of (or could not read): the free Gemini quota is small.
   if ((!rules || !rules.confident) && Date.now() - started < GEMINI_DEADLINE_MS) {
-    const gemini = await readCardWithGemini(images);
+    gemini = await readCardWithGemini(images);
     if (gemini) fields = mergeWithGemini(fields, gemini, text);
   }
   if (!fields) return { ok: false, message: ocrError || "Could not read any text off the card." };
   if (!fields.firstName && !fields.email && !fields.phone && !fields.company) return { ok: false, message: ocrError || "Could not read any details from the card." };
-  return { ok: true, fields };
+  return { ok: true, fields, details: cardDetails(text, fields, gemini) };
 }
