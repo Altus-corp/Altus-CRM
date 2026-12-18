@@ -49,7 +49,7 @@ export async function readCardWithGemini(images: string[]): Promise<ScannedCardF
 
   const parts: ({ text: string } | { inline_data: { mime_type: string; data: string } })[] = [{ text: PROMPT }];
   for (const image of images) {
-    const match = /^data:(image\/[a-z+.-]+);base64,(.+)$/s.exec(image);
+    const match = /^data:(image\/[a-z+.-]+);base64,([\s\S]+)$/.exec(image);
     if (match) parts.push({ inline_data: { mime_type: match[1], data: match[2] } });
   }
   if (parts.length === 1) return null;
