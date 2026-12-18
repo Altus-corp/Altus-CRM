@@ -27,6 +27,7 @@
 import path from "node:path";
 import { createWorker, type Worker } from "tesseract.js";
 import sharp from "sharp";
+import { readCardWithGemini } from "./visiting-card-gemini";
 
 export type ScannedCardFields = { firstName: string; lastName: string; email: string; phone: string; company: string };
 type OcrSpaceResult = { ParsedResults?: { ParsedText?: string }[]; IsErroredOnProcessing?: boolean; ErrorMessage?: string | string[] };
@@ -38,7 +39,7 @@ const PHONE_RE = /(\+?\d[\d\s().-]{7,}\d)/g;
 // digits. This matters because an untagged office line with an STD code ("022-4970 1789", 11 digits) is
 // often numerically longer than the holder's own mobile ("75066 87314", 10 digits), so the old "longest
 // digit run wins" fallback picked the office line over the holder's own number on several real cards.
-const MOBILE_LABEL_RE = /\b(mobile|cell|m)\s*[:.]/i;
+const MOBILE_LABEL_RE = /\b(mobile|mob|cell|m|whatsapp)\s*[:.]/i;
 // A line starting with a landline-style label — deprioritised the same way mobile lines are prioritised.
 const LANDLINE_LABEL_RE = /\b(tel|phone|office|landline|fax)\s*[:.]/i;
 // Mailbox-style addresses (info@, sales@, enquiry@...) are a company's generic inbox, not the card holder's
@@ -57,9 +58,12 @@ const TAGLINE_RE = /\b(your|we are|trusted|leading|innovative|committed|excellen
 // Words that only ever show up in a job title or an org's own name, never in a person's name — used to keep
 // "Business Development Manager" or "OM SAI CORPORATION" from being mistaken for the card holder's name.
 const NOT_NAME_RE = /\b(manager|director|officer|founder|owner|proprietor|ceo|coo|cto|cfo|president|partner|partners|consultant|engineer|developer|analyst|specialist|representative|associate|assistant|supervisor|lead|chief|executive|head|advisor|administrator|coordinator|designer|architect|technician|sales|marketing|business|development|operations|finance|admin|support|technology|technologies|solutions?|services?|systems?|group|industries|enterprises?|corporation|company|pvt|ltd|llc|inc|private|limited)\b/i;
-// A person's name on a card is 2-3 Title Case words ("Sonali Kubde") — not ALL CAPS (that's usually a logo/
-// company lockup) and not a single word (that's usually an acronym like "OSG").
-const NAME_SHAPE_RE = /^[A-Z][a-zA-Z'.-]*(?:\s+[A-Z][a-zA-Z'.-]*){1,2}$/;
+// A person's name on a card is 1-4 words, usually Title Case ("Sonali Kubde"), sometimes ALL CAPS ("VIVEK
+// KEDIA"). ALL CAPS is also how logos and company lockups are printed, so an ALL CAPS line only counts as the
+// name when the card's own email backs it up (see emailNameWords below).
+const NAME_WORD_RE = /^(?:[A-Z][a-zA-Z'’-]*\.?|[A-Z]\.)$/;
+// "Dr. Meena Kulkarni" — a title before the name is not part of it.
+const HONORIFIC_RE = /^(dr|mr|mrs|ms|miss|shri|smt|sri|er|ca|cs|adv|prof)\.?$/i;
 
 // Many card layouts put a vertical divider bar before each contact line ("| Sujit Bathe", "| Phone: ...") to
 // separate two columns — tesseract reads that divider as a literal leading "|" (or similar stray mark), which
@@ -68,7 +72,54 @@ const NAME_SHAPE_RE = /^[A-Z][a-zA-Z'.-]*(?:\s+[A-Z][a-zA-Z'.-]*){1,2}$/;
 // ("IT Infrastructure") and would otherwise get mangled.
 const LEADING_DIVIDER_RE = /^[|¦!¡┃║;:,.]+\s*/;
 
-function parseFields(text: string): ScannedCardFields {
+// Free mailbox providers: their domain says nothing about the company (unlike prateen@kiahmetallurgical.com).
+const FREE_MAIL_RE = /@(gmail|googlemail|yahoo|ymail|rediffmail|rediff|hotmail|outlook|live|msn|icloud|me|aol|protonmail|proton|zoho|gmx|mail)\./i;
+// Website-ish text anywhere in a line: "www.blazenet.biz", "http://vksoftcons.in", "pramericalife.in".
+const SITE_RE = /(?:https?:\/\/)?(?:www\.)?([a-z0-9-]+)\.(?:com|in|co|net|org|io|biz|info|co\.in|org\.in|net\.in|ai|tech|online|store|us|uk)\b/gi;
+// Lines that are a postal address rather than a name or company: door/floor/office numbers, roads, landmarks,
+// pin codes. The company itself is never a line like "9th floor, Adjoining HP Petrol Pump".
+const ADDRESS_RE = /\b(road|rd\.?|marg|street|st\.|lane|nagar|floor|office\s*no|shop\s*no|unit\s*no|plot|sector|opp\.?|nr\.?|near|behind|b\/h|adjoining|chowk|highway|cross|pin\s*code|building|bldg|tower|wing|estate|complex|chambers|plaza|mall|midc|india|maharashtra|mumbai|pune|delhi|thane|andheri|navi|powai|east|west|\(e\)|\(w\))\b|\b\d{3}\s?\d{3}\b/i;
+// Sentences rather than a company's own name: "Powered by Piramal Finance Limited and Prudential Financial, Inc.",
+// "Scan the QR Code to learn more about Decimal Point Analytics."
+const SENTENCE_RE = /\b(powered by|a unit of|a division of|member of|subsidiary of|in association with|scan|learn more|visit us|follow us|the|and)\b/i;
+// Words that make a line a business's own name when there is no web address to go by ("Sharma Traders",
+// "Orbit Prints Pvt. Ltd."). Singular job words (consultant, architect) are left to ROLE_RE instead.
+const FIRM_RE = /\b(pvt\.?|private|ltd\.?|limited|llp|plc|llc|inc\.?|incorporated|corp\.?|corporation|enterprises|industries|group|holdings|associates|consultants|chartered accountants|advocates|solicitors|architects|traders|trading|agencies|agency|brothers|sons|company|& co\.?|works|exports|exporters|clinic|hospital|studios?)\b/i;
+const LEGAL_RE = /\b(pvt\.?|private|ltd\.?|limited|llp|inc\.?|corporation)\b/i;
+// A person's role printed under the name ("Business Process Automation Consultant", "Consultant Physician").
+const ROLE_RE = /\b(consultant|manager|director|officer|founder|owner|proprietor|ceo|coo|cto|cfo|president|partner|engineer|developer|analyst|specialist|representative|executive|head|advisor|adviser|physician|doctor|surgeon|architect|designer|accountant|advocate|lawyer|provider|in-charge|incharge)\b/i;
+const LETTERS = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
+
+// Length of the longest stretch two strings share ("rasiwalabrotherllp" vs "rasiwalabrothers" → 15).
+function commonRun(a: string, b: string): number {
+  let best = 0;
+  const prev = new Array<number>(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) {
+    let diag = 0;
+    for (let j = 1; j <= b.length; j++) {
+      const up = prev[j];
+      prev[j] = a[i - 1] === b[j - 1] ? diag + 1 : 0;
+      if (prev[j] > best) best = prev[j];
+      diag = up;
+    }
+  }
+  return best;
+}
+
+// ALL CAPS reads like shouting in the CRM: "VIVEK KEDIA" → "Vivek Kedia", "RASIWALA BROTHER LLP" → "Rasiwala
+// Brother LLP". Short all-caps words (LLP, PVT, IT, DPA) are acronyms and stay as printed.
+function softenCaps(line: string): string {
+  if (line !== line.toUpperCase()) return line;
+  return line.split(/\s+/).map((w) => (/^[A-Z][A-Z'’.-]{3,}$/.test(w) ? w[0] + w.slice(1).toLowerCase() : w)).join(" ");
+}
+
+// The fields, plus whether the rules are sure of them: a name the email backs up (when the card has a personal
+// email) and a company that matches the card's web address (when it has one). Unsure cards get a second
+// opinion from Gemini, when it is set up (see scanVisitingCardImages).
+function parseCard(rawText: string): { fields: ScannedCardFields; confident: boolean } {
+  // OCR sometimes puts a space inside an email ("ajay .jindal@", "ajay. jindal@"): join it back. Only for a
+  // lowercase word right before it, so "Pvt. Ltd. sales@x.com" is left alone.
+  const text = rawText.replace(/(^|\s)([a-z0-9_-]+)(?:\s+\.|\.\s+)([a-z0-9._-]*@)/g, "$1$2.$3");
   const lines = text.split(/\r?\n/).map((l) => l.trim().replace(LEADING_DIVIDER_RE, "").trim()).filter(Boolean).filter((l) => !TAGLINE_RE.test(l));
 
   // Prefer a personal-looking email over a generic company mailbox when a card prints both.
@@ -89,20 +140,109 @@ function parseFields(text: string): ScannedCardFields {
   const phone = phoneMatch.replace(/[^\d+]/g, "");
   const phoneMatches = phoneCandidates.map((c) => c.match);
 
-  // Lines that are "used up" by the email/phone matches (or look like a URL/address) are taken out of the
-  // running for name/company, since a card's contact-detail line is rarely also its name or company line.
-  const remaining = lines.filter((l) => !(email && l.includes(email)) && !phoneMatches.some((p) => l.includes(p)) && !URLISH_RE.test(l));
+  // Lines that are "used up" by an email/phone/website, or are part of the postal address, are out of the
+  // running for name and company.
+  const isContact = (l: string) => emailMatches.some((e) => l.includes(e)) || phoneMatches.some((p) => l.includes(p)) || URLISH_RE.test(l) || /@/.test(l) || /^(tel|phone|mobile|m|e|email|fax|website|web|gst\s*no)\b/i.test(l);
+  const remaining = lines.filter((l) => !isContact(l));
+  const isAddress = (l: string) => ADDRESS_RE.test(l);
 
-  let company = remaining.find((l) => COMPANY_SUFFIX_RE.test(l)) ?? "";
-  // Cards usually print the company name in all-caps/larger type even without a Pvt/Ltd-style suffix —
-  // fall back to the longest all-caps line left once the obvious contact-detail lines are removed.
-  if (!company) {
-    const caps = remaining.filter((l) => l.length > 3 && l === l.toUpperCase() && /[A-Z]/.test(l));
-    company = caps.sort((a, b) => b.length - a.length)[0] ?? "";
+  // The card's own web address is the most reliable clue to the company's name: "@kiahmetallurgical.com" and
+  // "www.blazenet.biz" spell it out. A gmail-style address is not (its domain is Google's), but its mailbox
+  // often is the company ("amarlifespacesllp@gmail.com") — used too, unless it is the person's own name.
+  // A gmail mailbox that spells a name-shaped line ("ravisharma123@" and "RAVI SHARMA") is the person, not the company.
+  const nameShaped = (l: string) => !FIRM_RE.test(l) && !ROLE_RE.test(l) && !isAddress(l) && /^[A-Za-z][A-Za-z'’. -]+$/.test(l) && l.split(/\s+/).filter((w) => LETTERS(w).length >= 3).length >= 2;
+  const domains = new Set<string>();
+  for (const e of emailMatches) {
+    const [local, host] = e.toLowerCase().split("@");
+    if (FREE_MAIL_RE.test(e)) {
+      const isPerson = remaining.some((l) => nameShaped(l) && l.split(/\s+/).filter((w) => LETTERS(w).length >= 3).every((w) => LETTERS(local).includes(LETTERS(w))));
+      if (LETTERS(local).length >= 6 && !isPerson) domains.add(LETTERS(local));
+    } else domains.add(LETTERS(host.split(".")[0]));
   }
-  const nameLine = remaining.find((l) => l !== company && NAME_SHAPE_RE.test(l) && l !== l.toUpperCase() && !NOT_NAME_RE.test(l)) ?? "";
-  const [firstName = "", ...rest] = nameLine.split(/\s+/).filter(Boolean);
-  return { firstName, lastName: rest.join(" "), email, phone, company };
+  for (const m of text.matchAll(SITE_RE)) if (!/linkedin|facebook|instagram|twitter|youtube|gmail/i.test(m[1])) domains.add(LETTERS(m[1]));
+  const clues = [...domains].filter((d) => d.length >= 4);
+
+  // The email's mailbox usually spells the holder's name: vivek.kedia@, ajay.jindal@, prateen@, umesh.v@.
+  // (A gmail mailbox already taken as the company's own, like "amarlifespacesllp@", is not the person's.)
+  const personal = emailMatches.filter((e) => !GENERIC_EMAIL_RE.test(e)).map((e) => e.split("@")[0].toLowerCase()).filter((l) => !domains.has(LETTERS(l)));
+  const emailNameWords = (line: string) => {
+    const words = line.split(/\s+/).map(LETTERS).filter((w) => w.length >= 3 && !HONORIFIC_RE.test(w));
+    return words.filter((w) => personal.some((p) => p.split(/[^a-z]+/).includes(w) || LETTERS(p).startsWith(w) || (w.length >= 4 && LETTERS(p).includes(w)))).length;
+  };
+
+  // ---- Company: the line (or two neighbouring lines, for a two-line logo) that best spells a domain clue.
+  type Pick = { text: string; score: number };
+  let company = "";
+  const candidates: { text: string; parts: string[] }[] = [];
+  remaining.forEach((l, i) => {
+    candidates.push({ text: softenCaps(l), parts: [l] });
+    const next = remaining[i + 1];
+    if (next && lines.indexOf(next) === lines.indexOf(l) + 1) candidates.push({ text: `${softenCaps(l)} ${softenCaps(next)}`, parts: [l, next] });
+  });
+  let best: Pick | null = null;
+  for (const c of candidates) {
+    const norm = LETTERS(c.text);
+    if (norm.length < 3) continue;
+    for (const d of clues) {
+      const run = commonRun(norm, d);
+      const coverage = run / d.length;
+      if (coverage < 0.7) continue;
+      const score = coverage * 10 + (COMPANY_SUFFIX_RE.test(c.text) ? 2 : 0) + (run / norm.length) * 2 - (SENTENCE_RE.test(c.text) ? 4 : 0) - (isAddress(c.text) ? 3 : 0);
+      if (!best || score > best.score) best = { text: c.text, score };
+    }
+  }
+  if (best) {
+    // OCR often glues stray logo marks to the line ("am él R Amar Lifespaces LLP", "BlazeNet Limited al"):
+    // trim words at either end that are neither part of the company's web name nor a legal suffix.
+    const useful = (w: string) => (LETTERS(w).length >= 3 && clues.some((d) => d.includes(LETTERS(w)))) || COMPANY_SUFFIX_RE.test(w) || /^(llp|pvt|ltd|inc|co)\.?$/i.test(w);
+    const words = best.text.split(/\s+/);
+    let a = 0;
+    let b = words.length;
+    while (a < b && !useful(words[a])) a++;
+    while (b > a && !useful(words[b - 1])) b--;
+    company = words.slice(a, b).join(" ").replace(/[\s,;:]+$/, "");
+  }
+  if (!company) {
+    // No web clue to go on: a line with a legal suffix (Pvt/Ltd/LLP...), that is not a sentence or address.
+    company = remaining.find((l) => FIRM_RE.test(l) && !SENTENCE_RE.test(l) && !isAddress(l) && (!ROLE_RE.test(l) || LEGAL_RE.test(l))) ?? "";
+    company = softenCaps(company);
+  }
+
+  // ---- Name: a short run of capitalised words, cut out of its line (OCR glues junk to either side:
+  // "RB VIVEK KEDIA |", "| | Sujit Bathe 3"); the email's mailbox decides between several.
+  const nameWord = (w: string) => NAME_WORD_RE.test(w);
+  const vowel = (w: string) => /[aeiouy]/i.test(w) || /^[A-Z]\.$/.test(w);
+  let nameLine = "";
+  let nameScore = -Infinity;
+  remaining.forEach((line, index) => {
+    if (isAddress(line)) return;
+    // Split the line into runs of name-like words; anything else ("3=A", "|", digits) breaks a run.
+    const tokens = line.split(/\s+/).map((w) => w.replace(/^[{(\[|"'“‘]+/, "").replace(/[}\])|,"'”’:;]+$/, ""));
+    const runs: string[][] = [[]];
+    for (const w of tokens) if (w && nameWord(w)) runs[runs.length - 1].push(w); else if (runs[runs.length - 1].length) runs.push([]);
+    for (let words of runs) {
+      words = words.filter((w, i) => !(i === 0 && HONORIFIC_RE.test(w)));
+      const matchedWord = (w: string) => emailNameWords(w) > 0;
+      // Stray one- or two-letter marks at either end ("RB", "S") — unless the email backs them up.
+      while (words.length && !/\.$/.test(words[0]) && LETTERS(words[0]).length <= 2 && !matchedWord(words[0])) words = words.slice(1);
+      while (words.length && !/\.$/.test(words[words.length - 1]) && LETTERS(words[words.length - 1]).length <= 2 && !matchedWord(words[words.length - 1])) words = words.slice(0, -1);
+      if (words.length < 1 || words.length > 4) continue;
+      const candidate = words.join(" ");
+      if (NOT_NAME_RE.test(candidate) || ROLE_RE.test(candidate) || FIRM_RE.test(candidate) || (company && LETTERS(company).includes(LETTERS(candidate)))) continue;
+      // The company's logo text ("Amar Lifespaces") — but not a person whose surname is also the firm's ("R. K. Verma", vermasteels.com).
+      if (clues.some((d) => commonRun(LETTERS(candidate), d) >= Math.max(4, d.length * 0.6))) continue;
+      const matched = emailNameWords(candidate);
+      const allCaps = candidate === candidate.toUpperCase();
+      const someCaps = words.some((w) => LETTERS(w).length >= 2 && w === w.toUpperCase());
+      if ((allCaps || someCaps) && !matched) continue; // a logo/lockup, or OCR noise like "LIE Nee"
+      if (!matched && (words.length < 2 || !words.every(vowel) || LETTERS(candidate).length < 5)) continue; // "OSG", "S EYE Za"
+      const score = matched * 10 + (allCaps ? 0 : 2) - index * 0.1;
+      if (score > nameScore) { nameScore = score; nameLine = candidate; }
+    }
+  });
+  const [firstName = "", ...rest] = softenCaps(nameLine).split(/\s+/).filter(Boolean);
+  const confident = !!firstName && !!(phone || email) && (personal.length ? nameScore >= 10 : true) && (clues.length ? !!best : true);
+  return { fields: { firstName, lastName: rest.join(" "), email, phone, company }, confident };
 }
 
 // Past this much text, or below this confidence, a card is "busy" enough that tesseract tends to mangle
@@ -302,16 +442,68 @@ async function recognizeImages(images: string[]): Promise<string> {
 }
 
 /** images are data URLs (data:<mime>;base64,<...>) — one per card side, front first. */
+// Two values for the same field, e.g. "+918850414439" and "+918350414439": a one- or two-character
+// difference is the same number or email misread by one side.
+function closeEnough(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 2) return false;
+  const prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let diag = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const up = prev[j];
+      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1));
+      diag = up;
+    }
+  }
+  return prev[b.length] <= 2;
+}
+
+// Gemini understands the layout, so its name and company win. A phone or email of Gemini's is kept only when
+// the OCR text backs it up (printed there, a near-identical misread, or OCR found none): a completely different
+// value that appears nowhere in the OCR text could be made up, so the OCR's own value stays instead.
+function mergeWithGemini(rules: ScannedCardFields | null, gemini: ScannedCardFields, ocrText: string): ScannedCardFields {
+  const ocrDigits = ocrText.replace(/\D/g, "");
+  const ocrLower = ocrText.toLowerCase().replace(/\s/g, "");
+  const last10 = (p: string) => p.replace(/\D/g, "").slice(-10);
+  const phone = !gemini.phone ? rules?.phone ?? ""
+    : !rules?.phone || ocrDigits.includes(last10(gemini.phone)) || closeEnough(last10(gemini.phone), last10(rules.phone)) ? gemini.phone
+    : rules.phone;
+  const email = !gemini.email ? rules?.email ?? ""
+    : !rules?.email || ocrLower.includes(gemini.email) || closeEnough(gemini.email, rules.email) ? gemini.email
+    : rules.email;
+  const named = !!gemini.firstName;
+  return {
+    firstName: named ? gemini.firstName : rules?.firstName ?? "",
+    lastName: named ? gemini.lastName : rules?.lastName ?? "",
+    company: gemini.company || rules?.company || "",
+    phone,
+    email,
+  };
+}
+
+// The scan routes allow 60 s. Gemini gets up to 15 s, so it is only tried while there is time left for it.
+const GEMINI_DEADLINE_MS = 40_000;
+
+/** images are data URLs (data:<mime>;base64,<...>) — one per card side, front first. */
 export async function scanVisitingCardImages(images: string[]): Promise<{ ok: true; fields: ScannedCardFields } | { ok: false; message: string }> {
   if (!images.length) return { ok: false, message: "Upload at least one side of the card." };
-  let text: string;
+  const started = Date.now();
+  let text = "";
+  let ocrError = "";
   try {
     text = await recognizeImages(images);
   } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : "Could not read the card." };
+    ocrError = err instanceof Error ? err.message : "Could not read the card.";
   }
-  if (!text.trim()) return { ok: false, message: "Could not read any text off the card." };
-  const fields = parseFields(text);
-  if (!fields.firstName && !fields.email && !fields.phone && !fields.company) return { ok: false, message: "Could not read any details from the card." };
+  const rules = text.trim() ? parseCard(text) : null;
+  let fields = rules?.fields ?? null;
+  // A second opinion only for cards the rules are unsure of (or could not read): the free Gemini quota is small.
+  if ((!rules || !rules.confident) && Date.now() - started < GEMINI_DEADLINE_MS) {
+    const gemini = await readCardWithGemini(images);
+    if (gemini) fields = mergeWithGemini(fields, gemini, text);
+  }
+  if (!fields) return { ok: false, message: ocrError || "Could not read any text off the card." };
+  if (!fields.firstName && !fields.email && !fields.phone && !fields.company) return { ok: false, message: ocrError || "Could not read any details from the card." };
   return { ok: true, fields };
 }
