@@ -1,6 +1,7 @@
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 
 import { apiBaseUrl, supabase } from './supabase-client';
+import { READ_TIMEOUT_MS, RequestTimeoutError, WRITE_TIMEOUT_MS, fetchWithTimeout } from './timeout';
 
 // `unauthorized` is set when the server answered 401 — the session may be dead (expired, password
 // changed elsewhere, account suspended), which checkSession() in auth-context.tsx finds out.
@@ -13,17 +14,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<ApiResult<T
   if (!token && error && isAuthRetryableFetchError(error)) return { ok: false, error: 'Unable to reach the server. Check your connection.' };
   if (!token) return { ok: false, error: 'Not signed in.', unauthorized: true };
 
+  const saving = !!init?.method && init.method !== 'GET';
   let response: Response;
   try {
-    response = await fetch(`${apiBaseUrl}${path}`, {
+    response = await fetchWithTimeout(`${apiBaseUrl}${path}`, {
       ...init,
       headers: {
         ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
         Authorization: `Bearer ${token}`,
         ...init?.headers,
       },
-    });
-  } catch {
+    }, saving ? WRITE_TIMEOUT_MS : READ_TIMEOUT_MS);
+  } catch (error) {
+    if (error instanceof RequestTimeoutError) {
+      return {
+        ok: false,
+        // The server may have finished the save after the app stopped waiting: say so, so it isn't done twice.
+        error: saving
+          ? 'The server took too long to answer, so this may or may not have been saved. Check before trying again.'
+          : 'The server is taking too long to answer. Check your connection and try again.',
+      };
+    }
     return { ok: false, error: 'Unable to reach the server. Check your connection.' };
   }
 

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { AppState } from 'react-native';
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { apiBaseUrl, supabase } from './supabase-client';
+import { fetchWithTimeout } from './timeout';
 
 export type MobileUserInfo = { userId: string; email: string; displayName: string; roles: string[] };
 
@@ -38,7 +39,7 @@ function saveUser(user: MobileUserInfo | null) {
 type Me = { user: MobileUserInfo } | 'refused' | 'unreachable';
 async function fetchMe(token: string): Promise<Me> {
   try {
-    const response = await fetch(`${apiBaseUrl}/api/mobile/me`, { headers: { Authorization: `Bearer ${token}` } });
+    const response = await fetchWithTimeout(`${apiBaseUrl}/api/mobile/me`, { headers: { Authorization: `Bearer ${token}` } });
     if (response.status === 401) return 'refused';
     const json = (await response.json()) as { ok: boolean; user?: MobileUserInfo };
     return json.ok && json.user ? { user: json.user } : 'unreachable';
@@ -107,7 +108,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = async (email: string, password: string) => {
     try {
-      const response = await fetch(`${apiBaseUrl}/api/mobile/login`, {
+      const response = await fetchWithTimeout(`${apiBaseUrl}/api/mobile/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
@@ -128,7 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // The login route only checks the password, suspension and roles. Every other route also
       // rejects accounts that must change their password first, so confirm the session is usable
       // now instead of letting the app bounce silently back to the login screen.
-      const verify = await fetch(`${apiBaseUrl}/api/mobile/me`, { headers: { Authorization: `Bearer ${json.session.accessToken}` } });
+      const verify = await fetchWithTimeout(`${apiBaseUrl}/api/mobile/me`, { headers: { Authorization: `Bearer ${json.session.accessToken}` } });
       if (verify.status === 401) {
         await supabase.auth.signOut({ scope: 'local' });
         show(null);
