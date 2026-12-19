@@ -8,7 +8,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useData } from '@/lib/data-context';
 import { openSite } from '@/lib/open-link';
 import { modulesWith } from '@/lib/sections';
-import { isAmbassador } from '@/types/api';
+import { workspaceOf } from '@/types/api';
 
 // The PWA's .modgrid: three-across module tiles, the current one tinted red.
 export function ModuleGrid({ current, onPicked }: { current?: string; onPicked?: () => void }) {
@@ -18,7 +18,7 @@ export function ModuleGrid({ current, onPicked }: { current?: string; onPicked?:
   const { user } = useAuth();
   return (
     <View style={styles.grid}>
-      {modulesWith(lmsUrl, isAmbassador(user?.roles ?? [])).map((m) => {
+      {modulesWith(lmsUrl, workspaceOf(user?.roles ?? []), user?.roles ?? []).map((m) => {
         const on = m.id === current;
         return (
           <Pressable

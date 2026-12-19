@@ -1,22 +1,25 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
 
 import { bantDetailKey } from '@/components/bant-sheet';
 import { Note, SmallButton, TonePill } from '@/components/dash-ui';
+import { FormSheet } from '@/components/form-sheet';
 import { AttachmentSheet, InviteSheet, MeetingSheet, ProductsSheet, ProposalEmailSheet, ProposalSheet, ProposalWhatsAppSheet, RescheduleSheet } from '@/components/lead-forms';
 import { Sheet } from '@/components/sheet';
 import { EmptyNotice, ErrorNotice } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
-import { requestHistory } from '@/lib/crm-actions';
+import { useServerData } from '@/lib/ambassador-workspace';
+import { useAuth } from '@/lib/auth-context';
+import { approveProposal, editNote, grantHistory, historyRequests, requestHistory, syncCalls, type HistoryRequest } from '@/lib/crm-actions';
 import { useData } from '@/lib/data-context';
 import { fdate, fdatetime } from '@/lib/format';
 import { leadSections, stageField, typedNote, type CallSummary, type DetailField, type LeadActivity, type LeadExtras, type LeadMeeting, type LeadProposal } from '@/lib/lead-detail';
 import { openFile } from '@/lib/open-link';
 import { productLabel, type IconName } from '@/lib/table';
 import { BantTone, BucketTone, Tones, type ToneName } from '@/constants/theme';
-import { BANT_FIELD_LABELS, bantCustomKey, type BantField, type MyLeadRow } from '@/types/api';
+import { BANT_FIELD_LABELS, bantCustomKey, isAdmin, type BantField, type MyLeadRow } from '@/types/api';
 
 // The tabs of the lead screen, following the web's lead window.
 
@@ -193,6 +196,17 @@ export function ActivityTab({ lead, extras, onRetry, onSaved, notesOnly }: ListP
   const theme = useTheme();
   const [all, setAll] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [editing, setEditing] = useState<LeadActivity | null>(null);
+  // The web's "Sync calls": fetch this lead's calls and transcripts from Altus Contacts again.
+  const sync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    const result = await syncCalls(lead.assignmentId);
+    setSyncing(false);
+    if (result.ok) onSaved();
+    Alert.alert(result.ok ? 'Calls synced' : "Couldn't sync calls", result.ok ? result.message : result.error);
+  };
   const ask = async () => {
     setAsking(true);
     const result = await requestHistory(lead.assignmentId);
@@ -203,6 +217,8 @@ export function ActivityTab({ lead, extras, onRetry, onSaved, notesOnly }: ListP
   const items = notesOnly ? (extras.activity?.filter((a) => a.type === 'note' || typedNote(a)) ?? null) : extras.activity;
   return (
     <>
+      {!notesOnly && <HistoryRequests lead={lead} onSaved={onSaved} />}
+      {!notesOnly && <View style={styles.wrap}><SmallButton icon="sync-outline" label={syncing ? 'Syncing calls…' : 'Sync calls'} onPress={() => void sync()} /></View>}
       {extras.hidden && (
         <Card tone="butter">
           <Title>Earlier activity on this lead is hidden</Title>
@@ -213,7 +229,7 @@ export function ActivityTab({ lead, extras, onRetry, onSaved, notesOnly }: ListP
       <Loaded items={items} what="the activity" empty={notesOnly ? 'No notes yet.' : 'No activity yet.'} onRetry={onRetry}>
         {(rows) => (
           <Card>
-            {rows.slice(0, all ? undefined : FIRST).map((a) => <ActivityRow key={a.id} lead={lead} item={a} summary={a.meta.call_id ? extras.summaries?.find((s) => s.callId === String(a.meta.call_id)) : undefined} />)}
+            {rows.slice(0, all ? undefined : FIRST).map((a) => <ActivityRow key={a.id} lead={lead} item={a} summary={a.meta.call_id ? extras.summaries?.find((s) => s.callId === String(a.meta.call_id)) : undefined} onEdit={notesOnly && a.type === 'note' ? () => setEditing(a) : undefined} />)}
             {rows.length > FIRST && (
               <Pressable onPress={() => setAll(!all)} style={[styles.more, { borderColor: theme.border }]}>
                 <ThemedText style={styles.value} themeColor="accent">{all ? 'Show less' : `View more (${rows.length - FIRST})`}</ThemedText>
@@ -222,6 +238,83 @@ export function ActivityTab({ lead, extras, onRetry, onSaved, notesOnly }: ListP
           </Card>
         )}
       </Loaded>
+      {editing && (
+        <FormSheet
+          title="Edit note"
+          fields={[{ key: 'note', label: 'Note', kind: 'long', required: true, max: 2000 }]}
+          initial={{ note: editing.note }}
+          submit="Save"
+          onClose={() => setEditing(null)}
+          onSubmit={async (values) => {
+            const result = await editNote(lead.assignmentId, editing.id, (values.note ?? '').trim());
+            if (!result.ok) return result.error;
+            setEditing(null);
+            onSaved();
+            return null;
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+const DAY_TEXT = /^\d{4}-\d{2}-\d{2}$/;
+/** Admin: who asked to see this lead's earlier activity, with the web's two answers (all of it, or a date range). */
+function HistoryRequests({ lead, onSaved }: { lead: MyLeadRow; onSaved: () => void }) {
+  const { user } = useAuth();
+  const admin = isAdmin(user?.roles ?? []);
+  const load = useCallback(() => historyRequests(lead.leadId), [lead.leadId]);
+  const { data, reload } = useServerData(load, admin);
+  const [busy, setBusy] = useState(false);
+  const [range, setRange] = useState<HistoryRequest | null>(null);
+  const done = (ok: boolean, message: string) => {
+    if (ok) {
+      void reload();
+      onSaved();
+    }
+    Alert.alert(ok ? 'Access granted' : "Couldn't grant access", message);
+  };
+  const full = async (r: HistoryRequest) => {
+    if (busy) return;
+    setBusy(true);
+    const result = await grantHistory({ leadId: lead.leadId, restrictedUserId: r.userId, level: 'full' });
+    setBusy(false);
+    done(result.ok, result.ok ? result.message : result.error);
+  };
+  if (!admin || !data?.requests.length) return null;
+  return (
+    <>
+      {data.requests.map((r) => (
+        <Card key={r.userId} tone="sky">
+          <Title>{`${r.name} requested this lead's earlier activity history`}</Title>
+          {!!r.requestedAt && <Note>{fdatetime(r.requestedAt)}</Note>}
+          <View style={styles.wrap}>
+            <SmallButton icon="lock-open-outline" label={busy ? 'Saving…' : 'Grant full access'} onPress={() => void full(r)} />
+            <SmallButton icon="calendar-outline" label="Grant a date range" onPress={() => setRange(r)} />
+          </View>
+        </Card>
+      ))}
+      {range && (
+        <FormSheet
+          title="Grant a date range"
+          intro={`${range.name} will see this lead's earlier activity between these days.`}
+          fields={[
+            { key: 'from', label: 'From (YYYY-MM-DD)', required: true, placeholder: '2026-01-01', max: 10 },
+            { key: 'to', label: 'To (YYYY-MM-DD)', required: true, placeholder: '2026-01-31', max: 10 },
+          ]}
+          submit="Grant access"
+          onClose={() => setRange(null)}
+          onSubmit={async ({ from, to }) => {
+            if (!DAY_TEXT.test(from) || !DAY_TEXT.test(to) || Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) return 'Write the days as YYYY-MM-DD.';
+            if (from > to) return 'The first day must come before the last.';
+            const result = await grantHistory({ leadId: lead.leadId, restrictedUserId: range.userId, level: 'range', rangeStart: new Date(`${from}T00:00:00`).toISOString(), rangeEnd: new Date(`${to}T23:59:59`).toISOString() });
+            if (!result.ok) return result.error;
+            setRange(null);
+            done(true, result.message);
+            return null;
+          }}
+        />
+      )}
     </>
   );
 }
@@ -231,7 +324,7 @@ function calendarUrl(lead: MyLeadRow, a: LeadActivity, at: string) {
   const start = Date.parse(at);
   return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`Follow-up: ${lead.name}`)}&details=${encodeURIComponent(typedNote(a) || a.note)}&dates=${stamp(start)}/${stamp(start + 30 * 60_000)}`;
 }
-function ActivityRow({ lead, item, summary }: { lead: MyLeadRow; item: LeadActivity; summary?: CallSummary }) {
+function ActivityRow({ lead, item, summary, onEdit }: { lead: MyLeadRow; item: LeadActivity; summary?: CallSummary; /** A note the person may change (the Notes tab). */ onEdit?: () => void }) {
   const [showSummary, setShowSummary] = useState(false);
   const [label, icon, tone] = ACTIVITY[item.type] ?? [cap(item.type.replace(/_/g, ' ')), 'information', 'slate'];
   const body = typedNote(item) || item.note;
@@ -243,8 +336,9 @@ function ActivityRow({ lead, item, summary }: { lead: MyLeadRow; item: LeadActiv
         <ThemedText style={styles.value}>{label}{item.type === 'call' && item.meta.contact_name ? ` with ${item.meta.contact_name}` : ''}</ThemedText>
         {!!body && <Clamped text={body} />}
         <ThemedText style={styles.small} themeColor="textSecondary">{`${fdatetime(item.at)} · ${item.actor}${followUpAt ? ` · follow-up ${fdate(followUpAt)}` : ''}`}</ThemedText>
-        {(!!summary || !!followUpAt) && (
+        {(!!summary || !!followUpAt || !!onEdit) && (
           <View style={styles.wrap}>
+            {!!onEdit && <SmallButton icon="create-outline" label="Edit" onPress={onEdit} />}
             {!!summary && <SmallButton icon="sparkles-outline" label={showSummary ? 'Hide AI summary' : 'See AI summary'} onPress={() => setShowSummary(!showSummary)} />}
             {!!followUpAt && <SmallButton icon="calendar-outline" label="Add to calendar" onPress={() => void Linking.openURL(calendarUrl(lead, item, followUpAt))} />}
           </View>
@@ -372,6 +466,18 @@ export function AttachmentsTab({ lead, extras, onRetry, onSaved }: ListProps) {
 
 export function ProposalsTab({ lead, extras, onRetry, onSaved }: ListProps) {
   const [form, setForm] = useState<{ kind: 'upload' } | { kind: 'email' | 'whatsapp'; proposal: LeadProposal } | null>(null);
+  const { user } = useAuth();
+  // Approving is the admin's, as on the web.
+  const admin = isAdmin(user?.roles ?? []);
+  const [approving, setApproving] = useState<string | null>(null);
+  const approve = async (p: LeadProposal) => {
+    if (approving) return;
+    setApproving(p.id);
+    const result = await approveProposal(p.id, !p.approved);
+    setApproving(null);
+    if (result.ok) onSaved();
+    else Alert.alert("Couldn't change the approval", result.error);
+  };
   const sheet = { lead, onClose: () => setForm(null), onSaved };
   return (
     <>
@@ -389,8 +495,9 @@ export function ProposalsTab({ lead, extras, onRetry, onSaved }: ListProps) {
               <SmallButton icon="document-outline" label="Open file" onPress={() => open(p.url)} />
               {p.approved && <SmallButton icon="mail-outline" label="Email" onPress={() => setForm({ kind: 'email', proposal: p })} />}
               {p.approved && <SmallButton icon="logo-whatsapp" label="WhatsApp" onPress={() => setForm({ kind: 'whatsapp', proposal: p })} />}
+              {admin && <SmallButton icon={p.approved ? 'close-circle-outline' : 'checkmark-circle-outline'} label={approving === p.id ? 'Saving…' : p.approved ? 'Remove approval' : 'Approve'} onPress={() => void approve(p)} />}
             </View>
-            <Note>{p.approved ? fdatetime(p.at) : `${fdatetime(p.at)} · an admin has to approve it before it can be sent`}</Note>
+            <Note>{p.approved || admin ? fdatetime(p.at) : `${fdatetime(p.at)} · an admin has to approve it before it can be sent`}</Note>
           </Card>
         ))}
       </Loaded>

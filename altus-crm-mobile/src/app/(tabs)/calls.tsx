@@ -10,14 +10,16 @@ import { SectionNav } from '@/components/section-nav';
 import { EmptyNotice, ErrorNotice, LoadingView } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
+import { useAuth } from '@/lib/auth-context';
 import { useData } from '@/lib/data-context';
 import { dayKey, dayLabel } from '@/lib/metrics';
 import { applyFilters, productLabel, type FilterDef, type FilterState, type Kpi } from '@/lib/table';
 import { Tones } from '@/constants/theme';
-import type { CallEvent } from '@/types/api';
+import { personName } from '@/lib/team-metrics';
+import { isAdmin, type CallEvent } from '@/types/api';
 
 // The PWA's Call Log (CallLog in components/crm2/pages.tsx): filters, KPI chips, calls grouped by day.
-type CallRow = CallEvent & { leadName: string; company: string; product: string };
+type CallRow = CallEvent & { leadName: string; company: string; product: string; person: string };
 const status = (c: CallRow) => (c.connected ? 'Connected' : 'Not connected');
 const direction = (c: CallRow) => (c.outgoing ? 'Outgoing' : 'Incoming');
 const FILTERS: FilterDef<CallRow>[] = [
@@ -26,6 +28,8 @@ const FILTERS: FilterDef<CallRow>[] = [
   { key: 'status', label: 'Status', icon: 'checkmark', get: status },
   { key: 'product', label: 'Product', icon: 'grid-outline', get: (c) => c.product || '—', labelFor: productLabel },
 ];
+// An admin sees everyone's calls, so they can pick whose (the web's Sales person filter).
+const ADMIN_FILTERS: FilterDef<CallRow>[] = [FILTERS[0], { key: 'person', label: 'Sales person', icon: 'person-outline', get: (c) => c.person }, ...FILTERS.slice(1)];
 function kpisFor(rows: CallRow[]): Kpi<CallRow>[] {
   const connected = rows.filter((c) => c.connected).length;
   return [
@@ -41,6 +45,9 @@ const duration = (seconds: number) => (seconds < 60 ? `${seconds}s` : `${Math.fl
 export default function CallsScreen() {
   const theme = useTheme();
   const router = useRouter();
+  const { user } = useAuth();
+  const admin = isAdmin(user?.roles ?? []);
+  const defs = admin ? ADMIN_FILTERS : FILTERS;
   const { loaded, leads, calls, dash, refreshing, refresh } = useData();
   const [filters, setFilters] = useState<FilterState>({});
   const [query, setQuery] = useState('');
@@ -52,9 +59,9 @@ export default function CallsScreen() {
   const named = new Map((calls ?? []).map((c) => [c.id, c]));
   const rows = (dash?.calls ?? []).map((c): CallRow => {
     const lead = byLead.get(c.assignmentId ?? '');
-    return { ...c, leadName: lead?.name || named.get(c.id)?.leadName || '—', company: lead?.company || named.get(c.id)?.company || '', product: lead?.product ?? '' };
+    return { ...c, leadName: lead?.name || named.get(c.id)?.leadName || '—', company: lead?.company || named.get(c.id)?.company || '', product: lead?.product ?? '', person: admin ? personName(dash?.people ?? [], c.userId) : '' };
   });
-  const filtered = applyFilters(rows, FILTERS, filters);
+  const filtered = applyFilters(rows, defs, filters);
   const kpis = kpisFor(filtered);
   const test = kpis.find((k) => k.key === kpi)?.test;
   const q = query.trim().toLowerCase();
@@ -85,7 +92,7 @@ export default function CallsScreen() {
             ListHeaderComponent={
               <View style={styles.header}>
                 {failed && <ErrorNotice message="Couldn't load your calls." onRetry={() => void refresh()} />}
-                <FilterBar defs={FILTERS} rows={rows} state={filters} onChange={setFilters} query={query} onQuery={setQuery} />
+                <FilterBar defs={defs} rows={rows} state={filters} onChange={setFilters} query={query} onQuery={setQuery} />
                 <KpiBar kpis={kpis} active={kpi} onPick={setKpi} />
                 <View style={[styles.top, card]} />
               </View>
@@ -112,6 +119,7 @@ export default function CallsScreen() {
                     <Pill tone={item.connected ? 'closing' : 'lost'} label={status(item)} />
                     <Pill tone="slate" label={direction(item)} />
                     {!!item.product && <Pill tone="slate" label={productLabel(item.product)} />}
+                    {!!item.person && <Pill tone="new" label={item.person} />}
                   </View>
                 </View>
                 <View style={styles.meta}>

@@ -942,9 +942,9 @@ export async function updateAmbassadorAgreementStatus(assignmentId: string, agre
 // Ambassador and record the Agreement Signed / Waived resolution. Uploading
 // the document performs that transition automatically instead of requiring
 // a separate status change first.
-export async function uploadAmbassadorAgreementDocument(formData: FormData): Promise<{ ok: boolean; message: string }> {
+export async function uploadAmbassadorAgreementDocument(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
   try {
-    const user = await requireUser();
+    const user = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
     const assignmentId = String(formData.get("assignmentId") ?? "");
     const documentUrl = String(formData.get("documentUrl") ?? "").trim();
     const documentMime = String(formData.get("documentMime") ?? "").trim().toLowerCase();
@@ -1043,9 +1043,9 @@ export type AgreementPreviewResult = { ok: boolean; message: string; documentUrl
  * mark the agreement Signed or change stage/resolution yet — that only happens once the preview is
  * confirmed via uploadAmbassadorAgreementDocument (the same finalize step the manual-upload path uses),
  * so a preview that's discarded leaves the record untouched. */
-export async function previewAmbassadorAgreementDigital(assignmentId: string, signatoryId: string): Promise<AgreementPreviewResult> {
+export async function previewAmbassadorAgreementDigital(assignmentId: string, signatoryId: string, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<AgreementPreviewResult> {
   try {
-    const user = await requireUser();
+    const user = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
     if (!/^[0-9a-f-]{36}$/i.test(assignmentId)) throw new Error("Invalid Ambassador record.");
     const supabase = createAdminClient();
     const { data: assignment, error: assignmentError } = await supabase.from("lead_product_assignments").select("lead_id, product_id, assigned_to").eq("id", assignmentId).maybeSingle();

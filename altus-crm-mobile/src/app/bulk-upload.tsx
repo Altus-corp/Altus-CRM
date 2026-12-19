@@ -14,7 +14,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useData } from '@/lib/data-context';
 import { attempt, shareExcel } from '@/lib/export';
 import { importTemplate } from '@/lib/import-template';
-import { isAmbassador } from '@/types/api';
+import { isAdmin, isAmbassador } from '@/types/api';
 
 type Done = { message: string; imported: number; skipped: number; duplicates: number };
 
@@ -71,7 +71,7 @@ export default function BulkUploadScreen() {
             <ThemedText style={styles.name}>{file?.name ?? 'Choose an Excel or CSV file'}</ThemedText>
             <ThemedText style={styles.text} themeColor="textSecondary">{file ? 'Tap to choose another file' : '.xlsx or .csv, up to 5 MB'}</ThemedText>
           </Pressable>
-          <ThemedText style={styles.text} themeColor="textSecondary">{isAmbassador(user?.roles ?? []) ? 'The leads go to your Sales Person, and you can follow them under My Leads. The Sales Person column is not used. Numbers that are already in the CRM are not added again.' : 'The leads are assigned to you. Numbers that are already in the CRM are not added again.'}</ThemedText>
+          <ThemedText style={styles.text} themeColor="textSecondary">{isAdmin(user?.roles ?? []) ? 'Each lead goes to the person named in the Sales Person column; leads without one wait in the unassigned pool, and a name the CRM doesn\'t know is skipped. Numbers that are already in the CRM are not added again.' : isAmbassador(user?.roles ?? []) ? 'The leads go to your Sales Person, and you can follow them under My Leads. The Sales Person column is not used. Numbers that are already in the CRM are not added again.' : 'The leads are assigned to you. Numbers that are already in the CRM are not added again.'}</ThemedText>
         </View>
         {!!error && <ErrorNotice message={error} />}
         {done && (

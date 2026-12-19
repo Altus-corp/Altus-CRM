@@ -5,7 +5,8 @@ import { getItem, removeItem, setItem } from './storage';
 // One copy, for the signed-in person only, and removed when they sign out.
 const KEY = 'data';
 // Raise when the shape of Store changes: an older copy is then thrown away instead of misread.
-const VERSION = 1;
+// 2: settings carry `people`; an admin's calls, meetings and references say whose they are.
+const VERSION = 2;
 // Lets the screen draw the new data first; several changes in a row are written once.
 const WRITE_DELAY_MS = 500;
 

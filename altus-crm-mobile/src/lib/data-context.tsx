@@ -3,11 +3,11 @@ import { AppState } from 'react-native';
 
 import { api, type ApiResult } from './api-client';
 import { useAuth } from './auth-context';
-import { fetchEvents, fetchLeads, fetchNotifications, fetchSettings, fetchTargets, fillFromKnown, markNotificationsRead, mergeMeetings, replaceLead, settingsCurrent, withCalls, type Settings } from './extras';
+import { fetchAllTargets, fetchEvents, fetchLeads, fetchNotifications, fetchSettings, fetchTargets, fillFromKnown, markNotificationsRead, mergeMeetings, replaceLead, settingsCurrent, withCalls, type Settings } from './extras';
 import { withCallCounts, withMissingFields } from './metrics';
 import { readSaved, removeSaved, saveSoon } from './saved-data';
 import { supabase } from './supabase-client';
-import { isAmbassador, type CallLogRow, type CrmNotification, type DashboardData, type MeetingRow, type MyLeadRow, type MyTargets } from '@/types/api';
+import { workspaceOf, type CallLogRow, type CrmNotification, type DashboardData, type MeetingRow, type MyLeadRow, type MyTargets } from '@/types/api';
 
 // One shared copy of "my leads / calls / meetings" for every tab, so Home, Leads and Follow-ups
 // show the same numbers from a single fetch instead of each screen loading its own slice.
@@ -103,8 +103,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const { user, checkSession } = useAuth();
   const userId = user?.userId ?? null;
   const roles = user?.roles.join(',') ?? '';
-  // An ambassador's leads are the ones they sent in or are tagged on, not the ones assigned to them.
-  const asAmbassador = isAmbassador(user?.roles ?? []);
+  // An ambassador's leads are the ones they sent in or are tagged on, not the ones assigned to them;
+  // an admin's are every lead in the CRM.
+  const who = workspaceOf(user?.roles ?? []);
+  const asAmbassador = who === 'ambassador';
+  const asAdmin = who === 'admin';
   const [store, setStore] = useState<Store>(EMPTY);
   const [refreshing, setRefreshing] = useState(false);
   const activeUser = useRef<string | null>(null);
@@ -134,30 +137,33 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const settingsLoad = !full && settingsCurrent(before.settings, roles) ? Promise.resolve(before.settings) : fetchSettings(roles, before.settings);
     const leadsLoad = settingsLoad.then(async (settings) => {
       try {
-        return { ok: true as const, complete: true, read: true, ...(await fetchLeads(userId, settings, full ? null : before.leads, undefined, asAmbassador)) };
+        return { ok: true as const, complete: true, read: true, ...(await fetchLeads(userId, settings, full ? null : before.leads, undefined, who)) };
       } catch {
-        // The API's list holds only leads assigned to the person, which for an ambassador would be the wrong ones.
-        if (asAmbassador) return { ok: false as const, error: "Couldn't load your leads. Pull down to try again." };
+        // The API's list holds only leads assigned to the person, which for an ambassador or an admin would be the wrong ones.
+        if (asAmbassador || asAdmin) return { ok: false as const, error: "Couldn't load your leads. Pull down to try again." };
         const result = await fetchAllLeads();
         return result.ok ? { ok: true as const, read: false, names: settings.names, ...fillFromKnown(result.leads, before.leads) } : result;
       }
     });
-    const [settings, leadsResult, callsResult, meetingsResult, targets, events, notifications] = await Promise.all([
+    const [settings, leadsResult, callsResult, meetingsResult, targets, events, notifications, targetsBy] = await Promise.all([
       settingsLoad,
       leadsLoad,
       api.get<{ calls: CallLogRow[] }>('/api/mobile/calls'),
       api.get<{ meetings: MeetingRow[] }>('/api/mobile/meetings'),
       fetchTargets(userId),
-      fetchEvents(userId, before.dash, full),
+      fetchEvents(userId, before.dash, full, asAdmin),
       fetchNotifications(userId),
+      asAdmin ? fetchAllTargets() : Promise.resolve(undefined),
     ]);
     if (gone()) return;
     if ([leadsResult, callsResult, meetingsResult].some((result) => !result.ok && result.unauthorized)) {
       // Signed out for good: nothing to show. Otherwise carry on, with whatever did load.
       if (!(await checkSession()) || gone()) return;
     }
-    const failed = [...(leadsResult.ok && !leadsResult.complete ? ['lead details'] : []), ...settings.failed, ...events.failed];
-    const base: DashboardData = { resolutions: settings.resolutions, products: settings.products, columns: settings.columns, hygiene: settings.hygiene, ...events, failed: [...new Set(failed)] };
+    const failed = [...(leadsResult.ok && !leadsResult.complete ? ['lead details'] : []), ...settings.failed, ...events.failed, ...(targetsBy === null ? ['targets'] : [])];
+    // An admin also gets everyone in the CRM and their targets, for the per-person dashboards.
+    const team = asAdmin ? { people: settings.people, targetsBy: targetsBy ?? before.dash?.targetsBy ?? {} } : {};
+    const base: DashboardData = { resolutions: settings.resolutions, products: settings.products, columns: settings.columns, hygiene: settings.hygiene, ...events, ...team, failed: [...new Set(failed)] };
     const leads = leadsResult.ok ? describe(leadsResult.leads, base) : before.leads;
     lastLoadedAt.current = Date.now();
     commit({
@@ -173,7 +179,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       fullAt: !leadsResult.ok ? before.fullAt : !leadsResult.read ? 0 : full ? Date.now() : before.fullAt,
       error: leadsResult.ok ? null : leadsResult.error,
     });
-  }, [roles, asAmbassador, checkSession, commit]);
+  }, [roles, who, asAmbassador, asAdmin, checkSession, commit]);
 
   const load = useCallback((full: boolean): Promise<void> => {
     if (!userId) return Promise.resolve();
@@ -200,7 +206,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       if (activeUser.current !== userId) return;
       try {
         if (ownerId !== userId || !leads || !settings || !dash || !(await hasSession(userId))) throw new Error('Nothing to add it to.');
-        const fresh = await fetchLeads(userId, settings, leads, leadId, asAmbassador);
+        const fresh = await fetchLeads(userId, settings, leads, leadId, who);
         if (activeUser.current !== userId) return;
         commit({ ...latest.current, leads: replaceLead(leads, leadId, describe(fresh.leads, dash)), settings: { ...settings, names: fresh.names } });
       } catch {
@@ -209,7 +215,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     });
     queue.current = done;
     return done;
-  }, [userId, asAmbassador, load, commit]);
+  }, [userId, who, load, commit]);
 
   useEffect(() => {
     activeUser.current = userId;

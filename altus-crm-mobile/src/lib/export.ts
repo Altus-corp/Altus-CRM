@@ -27,7 +27,7 @@ export function leadTable(title: string, leads: MyLeadRow[], fields: LeadField[]
     ...fields.filter((f) => f.key !== 'phone').map((f) => ({
       label: f.label,
       // On screen this one says "3 days ago", which means nothing in a file opened next week.
-      text: f.key === 'owner' ? () => owner : f.key === 'lastCalledAt' ? (l: MyLeadRow) => (l.lastCalledAt ? fdate(l.lastCalledAt) : 'Never') : f.text,
+      text: f.key === 'owner' ? (l: MyLeadRow) => l.owner ?? owner : f.key === 'lastCalledAt' ? (l: MyLeadRow) => (l.lastCalledAt ? fdate(l.lastCalledAt) : 'Never') : f.text,
     })),
   ];
   return { title, head: columns.map((c) => c.label), rows: leads.map((l) => columns.map((c) => c.text(l))) };
@@ -95,7 +95,7 @@ export async function sharePdf(table: Table) {
 }
 export const printList = (table: Table) => printHtml(listHtml(table));
 export const printSections = (title: string, sub: string, sections: Section[]) => printHtml(pageHtml(title, `${stamp()} · ${sub}`, sections));
-async function printHtml(html: string) {
+export async function printHtml(html: string) {
   try {
     await Print.printAsync({ html });
   } catch (error) {

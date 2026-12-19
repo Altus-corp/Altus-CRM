@@ -8,7 +8,9 @@ import { BantSheet } from '@/components/bant-sheet';
 import { EditSheet } from '@/components/edit-sheet';
 import { ContactsTab } from '@/components/lead-forms';
 import { ActivityTab, AttachmentsTab, CallsTab, MeetingsTab, OverviewTab, ProductsTab, ProposalsTab } from '@/components/lead-tabs';
+import { AgreementSheet, LeadMoreSheet, LeadTypeSheet, MergeSheet, PartnersSheet, type MoreKind } from '@/components/lead-more';
 import { LogCall } from '@/components/log-call';
+import { OwnerSheet } from '@/components/owner-sheet';
 import { Pill } from '@/components/pill';
 import { Sheet } from '@/components/sheet';
 import { ErrorNotice, LoadingView } from '@/components/states';
@@ -24,7 +26,7 @@ import { fetchLeadExtras, type DetailField, type LeadExtras } from '@/lib/lead-d
 import { neighbours } from '@/lib/lead-nav';
 import { productLabel, type IconName } from '@/lib/table';
 import { BucketTone } from '@/constants/theme';
-import type { BantField, MobileLeadDetail, MyLeadRow } from '@/types/api';
+import { isAdmin, type BantField, type MobileLeadDetail, type MyLeadRow } from '@/types/api';
 
 const TABS = [
   ['overview', 'Overview'], ['products', 'Products & Life Cycle'], ['activity', 'Activity'], ['calls', 'Calls'], ['meetings', 'Meetings'],
@@ -61,6 +63,7 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
   const router = useRouter();
   const insets = useInsets();
   const { user } = useAuth();
+  const admin = isAdmin(user?.roles ?? []);
   const { leads, reload, reloadLead } = useData();
   const [fresh, setFresh] = useState<MobileLeadDetail | null>(null);
   const [extras, setExtras] = useState<LeadExtras | null>(null);
@@ -69,7 +72,7 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
   const [tab, setTab] = useState<TabKey>('overview');
   const [bant, setBant] = useState<BantField | null>(null);
   const [editing, setEditing] = useState<DetailField | null>(null);
-  const [sheet, setSheet] = useState<'call' | 'note' | null>(null);
+  const [sheet, setSheet] = useState<'call' | 'note' | 'owner' | 'more' | MoreKind | null>(null);
   const userId = user?.userId ?? '';
   const userName = user?.displayName ?? '';
 
@@ -110,6 +113,7 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
           <Ionicons name="chevron-back" size={20} color={theme.accent} />
           <ThemedText style={styles.barTitle} themeColor="accent">Lead</ThemedText>
         </Pressable>
+        {!!lead && <BarButton icon="ellipsis-horizontal" label="More for this lead" onPress={() => setSheet('more')} />}
         {near && (
           <>
             <BarButton icon="chevron-back" label="Previous lead" onPress={() => go(near.previous)} />
@@ -142,7 +146,9 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
         <View style={[styles.profile, { backgroundColor: theme.card }]}>
           {!!error && <ErrorNotice message={error} onRetry={() => void load()} />}
           <View style={styles.person}>
-            <Avatar name={lead.name || '—'} size={54} photo={extras?.photo} />
+            <Pressable onPress={() => setSheet('more')} accessibilityLabel="Change photo and more">
+              <Avatar name={lead.name || '—'} size={54} photo={extras?.photo} />
+            </Pressable>
             <View style={styles.flex}>
               <ThemedText style={styles.name}>{lead.name || 'Unnamed lead'}</ThemedText>
               <ThemedText style={styles.sub} themeColor="textSecondary">{`${lead.company || 'No company'}${lead.phone ? ` · ${lead.phone}` : ''}`}</ThemedText>
@@ -159,6 +165,13 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
             })}
             <Pill tone={lead.bucket} label={BucketTone[lead.bucket].label} />
           </View>
+          {admin && (
+            <Pressable onPress={() => setSheet('owner')} accessibilityLabel="Change the sales person" style={[styles.owner, { borderColor: theme.border }]}>
+              <Ionicons name="person-outline" size={16} color={theme.ink2} />
+              <ThemedText style={[styles.small, styles.flex]} themeColor="ink2" numberOfLines={1}>{`Sales person: ${lead.owner ?? 'Unassigned'}`}</ThemedText>
+              <ThemedText style={styles.small} themeColor="accent">Change</ThemedText>
+            </Pressable>
+          )}
           <View style={styles.actions}>
             <Action icon="call-outline" label="Call" color={theme.accent} onPress={lead.phone ? () => callLead(lead) : undefined} />
             <Action icon="logo-whatsapp" label="WhatsApp" color="#1D6146" url={whatsapp} />
@@ -239,6 +252,24 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
         />
       )}
       {sheet === 'call' && <LogCall assignmentId={assignmentId} title="Activity resolution" options={fresh?.availableResolutions} onClose={() => setSheet(null)} onSaved={saved} />}
+      {sheet === 'owner' && <OwnerSheet lead={lead} onClose={() => setSheet(null)} onSaved={saved} />}
+      {sheet === 'more' && <LeadMoreSheet lead={lead} onPick={setSheet} onClose={() => setSheet(null)} onSaved={saved} />}
+      {sheet === 'type' && <LeadTypeSheet lead={lead} onClose={() => setSheet(null)} onSaved={saved} />}
+      {sheet === 'partners' && <PartnersSheet lead={lead} onClose={() => setSheet(null)} onSaved={saved} />}
+      {sheet === 'agreement' && <AgreementSheet lead={lead} onClose={() => setSheet(null)} onSaved={saved} />}
+      {sheet === 'merge' && (
+        <MergeSheet
+          lead={lead}
+          onClose={() => setSheet(null)}
+          onMerged={(keptThis) => {
+            if (keptThis) return saved();
+            // This lead was folded into the other one, so it no longer opens.
+            setSheet(null);
+            void reload();
+            leave();
+          }}
+        />
+      )}
       {sheet === 'note' && <NoteSheet assignmentId={assignmentId} onClose={() => setSheet(null)} onSaved={saved} />}
     </View>
   );
@@ -307,6 +338,7 @@ const styles = StyleSheet.create({
   product: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
   productText: { fontSize: 12, lineHeight: 17, fontWeight: '700' },
   actions: { flexDirection: 'row', gap: 8 },
+  owner: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 },
   action: { flex: 1, alignItems: 'center', gap: 3, borderWidth: 1, borderRadius: 10, paddingVertical: 9 },
   actionText: { fontSize: 11, lineHeight: 15, fontWeight: '700' },
   tabs: { borderBottomWidth: 1 },

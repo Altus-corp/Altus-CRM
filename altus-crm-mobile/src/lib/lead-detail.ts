@@ -242,7 +242,7 @@ export function leadSections(l: MyLeadRow, columns: DashboardData['columns'], pr
     lifecycle: stageField(l, products),
     company: { key: 'company_name', label: 'Company', value: l.company, missing: missing('company_name'), edit: { kind: 'text', raw: l.company } },
     decisionmakername: { key: 'decisionmaker', label: 'Decision maker name', value: custom.bant_decision_maker_name ?? '' },
-    assignedto: { key: 'assignedto', label: 'Assigned to', value: owner },
+    assignedto: { key: 'assignedto', label: 'Assigned to', value: l.owner ?? owner },
     focusedon: { key: 'focusedon', label: 'Focused on', value: fdateFull(l.focusedOn) },
     followupon: { key: 'followupon', label: 'Follow up on', value: l.nextFollowUp ? fdatetime(l.nextFollowUp) : '' },
   };

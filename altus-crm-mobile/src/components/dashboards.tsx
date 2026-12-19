@@ -12,7 +12,7 @@ import { EmptyNotice } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth-context';
-import { DASHBOARDS, type DashboardDef, type DashboardId } from '@/lib/dashboards';
+import { ADMIN_DASHBOARDS, DASHBOARDS, type DashboardDef, type DashboardId } from '@/lib/dashboards';
 import { useData } from '@/lib/data-context';
 import { attempt, printSections, whatsappText, type Section } from '@/lib/export';
 import { fdatetime } from '@/lib/format';
@@ -22,15 +22,19 @@ import {
 } from '@/lib/metrics';
 import { useSavedList } from '@/lib/prefs';
 import { isLive, productLabel } from '@/lib/table';
+import { personName, salesIds, teamCalling } from '@/lib/team-metrics';
+import { TEAM_BODY } from '@/components/team-dashboards';
 import { BucketTone, Tones, type ToneName } from '@/constants/theme';
-import { isAmbassador, type BucketKey, type DashboardData, type MyLeadRow, type MyTargets } from '@/types/api';
+import { isAdmin, isAmbassador, type BucketKey, type DashboardData, type MyLeadRow, type MyTargets } from '@/types/api';
 
 const BUCKET_TONE: Record<BucketKey, ToneName> = { closing: 'mint', negotiation: 'butter', followup: 'peach', approach: 'sky', new: 'lav', lost: 'rose' };
 const NO_TARGETS: MyTargets = { demos: 3, references: 15, ambassadors: 3, callsPerDay: 60, meetings: 3, focusedCalls: 20, activity: {}, leads: 10 };
 
-type DX = {
+export type DX = {
   /** Leads left after the filters. */
   leads: MyLeadRow[];
+  /** Whose numbers these are: an admin's picked sales people (all of them when none is picked); otherwise just me. */
+  users: string[];
   /** Every lead of mine, whatever the filters. */
   all: MyLeadRow[];
   data: DashboardData;
@@ -49,9 +53,11 @@ export const DASH_LISTS: Partial<Record<DashboardId, { pick: (l: MyLeadRow) => b
   hot: { pick: (l) => isLive(l) && l.bucket !== 'new', group: 'bucket', sort: { key: 'score', dir: -1 }, empty: 'No leads in your pipeline right now.' },
   'follow-ups': { pick: (l) => isLive(l) && !!l.nextFollowUp && (daysSince(l.nextFollowUp) ?? 0) >= -7, group: 'nextFollowUp', sort: { key: 'nextFollowUp', dir: 1 }, empty: 'No follow-ups overdue or due in the next 7 days.' },
   hygiene: { pick: hasHygieneGaps, group: 'bucket', sort: { key: 'missing', dir: -1 }, empty: 'No empty fields — all clean.' },
+  // Admin: the lost and DND leads under the reasons, grouped by reason.
+  lost: { pick: (l) => l.bucket === 'lost', group: 'resolution', sort: { key: 'score', dir: -1 }, empty: 'No lost or DND leads.' },
 };
 
-const BODY: Record<Exclude<DashboardId, 'custom'>, (x: DX) => ReactNode> = {
+export const BODY: Partial<Record<DashboardId, (x: DX) => ReactNode>> = {
   'my-day': (x) => <MyDay {...x} />,
   'ambassador-overview': (x) => <AmbassadorOverview {...x} />,
   'my-ambassador': (x) => <AmbassadorDesk {...x} />,
@@ -78,7 +84,23 @@ function PanelButton({ icon, color, label, onPress }: { icon: 'logo-whatsapp' | 
 }
 
 /** The same summary the web shares from any dashboard. */
-function shareText(def: DashboardDef, period: string, leads: MyLeadRow[], all: MyLeadRow[], data: DashboardData, targets: MyTargets, me?: string) {
+function shareText(def: DashboardDef, period: string, leads: MyLeadRow[], all: MyLeadRow[], data: DashboardData, targets: MyTargets, me?: string, users?: string[]) {
+  if (users) {
+    // An admin's: the same lines, added up over the sales people in view (the web's dashboard KPIs).
+    const today = teamCalling(all, data, users, periodRange('today'));
+    const demos = users.map((id) => demoProgress({ ...data, meetings: data.meetings.filter((m) => m.userId === id) }, data.targetsBy?.[id] ?? NO_TARGETS, periodRange('d7')));
+    const count = (test: (l: MyLeadRow) => boolean) => leads.filter(test).length;
+    return [
+      `*${def.label}* · ${periodLabel(period)}`,
+      `Calls today: ${today.reduce((sum, r) => sum + r.calls, 0)}`,
+      `Connected today: ${today.reduce((sum, r) => sum + r.connected, 0)}`,
+      `Closing + negotiation: ${count((l) => l.bucket === 'closing' || l.bucket === 'negotiation')}`,
+      `Overdue follow-ups: ${followUps(leads).overdue.length}`,
+      `Never called: ${count((l) => !!l.ownerId && isLive(l) && !l.lastCalledAt)}`,
+      `Demos this week: ${demos.reduce((sum, d) => sum + d.done, 0)} / ${demos.reduce((sum, d) => sum + d.target, 0)}`,
+      `New leads today: ${count((l) => inPeriod(l.createdAt, 'today'))}`,
+    ].join('\n');
+  }
   if (def.id === 'ambassador-overview') {
     const mine = all.filter((l) => l.ambassadorId === me);
     const paid = mine.filter(resolutionIs('fully paid'));
@@ -106,10 +128,16 @@ function shareText(def: DashboardDef, period: string, leads: MyLeadRow[], all: M
   ].join('\n');
 }
 
-/** One dashboard's panel. `listButton`: offer its lead list as a button, for pages that don't show it below. */
-export function Dashboard({ def, leads, period = 'today', listButton }: { def: DashboardDef; leads: MyLeadRow[]; period?: string; listButton?: boolean }) {
+/** One dashboard's panel. `listButton`: offer its lead list as a button, for pages that don't show it below.
+ * `people`: the sales people an admin picked in the filters, by name; none picked = everyone. */
+export function Dashboard({ def, leads, period = 'today', listButton, people }: { def: DashboardDef; leads: MyLeadRow[]; period?: string; listButton?: boolean; people?: string[] }) {
   const { leads: all, dash, targets } = useData();
   const { user } = useAuth();
+  // An admin sees every sales person's numbers side by side, as on the web; the scope is everyone with a sales role.
+  const admin = isAdmin(user?.roles ?? []);
+  const scope = admin ? salesIds(dash?.people ?? []) : [user?.userId ?? ''];
+  const users = admin && people?.length ? scope.filter((id) => people.includes(personName(dash?.people ?? [], id))) : scope;
+  const body = (admin && TEAM_BODY[def.id]) || BODY[def.id];
   const [sheet, setSheet] = useState<{ title: string; leads: MyLeadRow[] } | null>(null);
   const [run, setRun] = useState(0);
   const parts = useRef<Section[]>([]);
@@ -125,7 +153,7 @@ export function Dashboard({ def, leads, period = 'today', listButton }: { def: D
   const failed = [...dash.failed, ...(targets ? [] : ['targets'])];
   const actions = (
     <>
-      <PanelButton icon="logo-whatsapp" color="#1D6146" label={`Share ${def.label} on WhatsApp`} onPress={() => attempt(() => whatsappText(shareText(def, period, leads, all ?? [], dash, targets ?? NO_TARGETS, user?.userId)))} />
+      <PanelButton icon="logo-whatsapp" color="#1D6146" label={`Share ${def.label} on WhatsApp`} onPress={() => attempt(() => whatsappText(shareText(def, period, leads, all ?? [], dash, targets ?? NO_TARGETS, user?.userId, admin ? users : undefined)))} />
       <PanelButton icon="print-outline" label={`Print ${def.label}`} onPress={() => { parts.current = []; setRun(run + 1); }} />
     </>
   );
@@ -134,7 +162,7 @@ export function Dashboard({ def, leads, period = 'today', listButton }: { def: D
     <DashPanel icon={def.icon} tone={def.tone} title={def.label} sub={def.period ? `All products · ${periodLabel(period)}` : undefined} actions={actions}>
       {failed.length > 0 && <TonePill tone="rose" lines={3} label={`Couldn't load: ${failed.join(', ')}. Some numbers may be too low. Pull down to try again.`} />}
       <PrintContext.Provider value={{ run, add: (section) => { parts.current.push(section); } }}>
-        {BODY[def.id]({ leads, all: all ?? [], data: dash, targets: targets ?? NO_TARGETS, range, days: rangeDays(range), period: periodLabel(period), list })}
+        {body?.({ leads, users, all: all ?? [], data: dash, targets: targets ?? NO_TARGETS, range, days: rangeDays(range), period: periodLabel(period), list })}
       </PrintContext.Provider>
       {listed.length > 0 && <SmallButton icon="list-outline" label={`View leads (${listed.length})`} onPress={() => list(def.label, listed)} />}
       {sheet && <LeadListSheet {...sheet} onClose={() => setSheet(null)} />}
@@ -666,6 +694,8 @@ function Meetings({ all, data, range }: DX) {
 }
 
 export const CUSTOM_PALETTE = DASHBOARDS.filter((d) => d.id !== 'custom');
+/** What an admin can put on their own dashboard: their dashboards, not My Day. */
+export const ADMIN_PALETTE = ADMIN_DASHBOARDS.filter((d) => d.id !== 'custom');
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },

@@ -77,10 +77,12 @@ function FieldValue({ field, lead, owner, onResolution }: { field: LeadField; le
   if (field.key === 'bucket') return <Pill tone={lead.bucket} label={text} />;
   if (field.key === 'account' && lead.hasAccount !== undefined && text) return <Pill tone={lead.hasAccount ? 'closing' : 'lost'} label={text} />;
   if (field.key === 'owner') {
+    // An admin's leads carry their own sales person; everyone else's are their own.
+    const name = lead.owner ?? owner;
     return (
       <View style={styles.owner}>
-        <Avatar name={owner || '—'} size={22} />
-        <ThemedText style={styles.value} numberOfLines={1}>{owner}</ThemedText>
+        <Avatar name={name || '—'} size={22} />
+        <ThemedText style={styles.value} numberOfLines={1}>{name}</ThemedText>
       </View>
     );
   }

@@ -1,9 +1,10 @@
 "use server";
 
-import { revalidatePath, updateTag } from "next/cache";
+import { revalidatePath, revalidateTag, updateTag } from "next/cache";
 import { requireAdmin } from "@/app/lib/auth";
 import { createClient } from "@/app/lib/supabase/server";
 import { createAdminClient } from "@/app/lib/supabase/admin";
+import { verifiedMobileUser } from "@/app/lib/verified-mobile-user";
 import { isLeadAddressFieldKey } from "@/app/lib/lead-address-fields";
 import {
   attendanceAvailability,
@@ -23,8 +24,24 @@ function slugify(value: string) {
     .replace(/^_|_$/g, "");
 }
 
+// presetUser: the signed-in admin of the mobile app (app/api/mobile/admin/control). The web passes nothing and
+// keeps requireAdmin() and its own cookie client, exactly as before. The app has no cookie session, so its
+// saves use the server's admin client — only after the same admin check.
+type Admin = Awaited<ReturnType<typeof requireAdmin>>;
+async function adminOf(presetUser?: Admin): Promise<Admin> {
+  const mobile = verifiedMobileUser(presetUser);
+  if (!mobile) return requireAdmin();
+  if (!mobile.roles.includes("admin")) throw new Error("Only an admin can do this.");
+  return mobile;
+}
+async function dbFor(presetUser?: Admin) {
+  return verifiedMobileUser(presetUser) ? createAdminClient() : await createClient();
+}
+
 function refresh() {
-  updateTag("lead-shared-config");
+  // updateTag only works inside a Server Action; a mobile API route (Route Handler) gets the same cache
+  // refresh through revalidateTag instead. The web's Server Actions still take the first path, as before.
+  try { updateTag("lead-shared-config"); } catch { revalidateTag("lead-shared-config", "max"); }
   revalidatePath("/dashboard/lead-settings");
   revalidatePath("/dashboard/leads");
   revalidatePath("/dashboard/products", "layout");
@@ -32,8 +49,9 @@ function refresh() {
 
 export async function updateQualifiedLeadDistribution(
   entries: { userId: string; weight: number; position: number }[],
+  presetUser?: Admin,
 ) {
-  await requireAdmin();
+  await adminOf(presetUser);
   const uniqueUserIds = new Set(entries.map((entry) => entry.userId));
   if (
     !entries.length ||
@@ -51,7 +69,7 @@ export async function updateQualifiedLeadDistribution(
     throw new Error("Select at least one user and use whole-number ratios from 1 to 1000.");
   }
 
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const [{ data: activeProfiles, error: profilesError }, { data: roles, error: rolesError }] =
     await Promise.all([
       supabase
@@ -92,8 +110,8 @@ export async function updateQualifiedLeadDistribution(
   refresh();
 }
 
-export async function updateLeadDatabasePriority(formData: FormData) {
-  await requireAdmin();
+export async function updateLeadDatabasePriority(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const databaseKey = String(formData.get("databaseKey") ?? "");
   const priority = Number(formData.get("priority"));
   const allowedKeys = [
@@ -110,7 +128,7 @@ export async function updateLeadDatabasePriority(formData: FormData) {
   )
     throw new Error("Invalid lead database priority.");
 
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { data: priorities, error: readError } = await supabase
     .from("lead_database_priorities")
     .select("database_key, priority");
@@ -148,8 +166,8 @@ export async function updateLeadDatabasePriority(formData: FormData) {
   refresh();
 }
 
-export async function updateRoundRobinWeeklyTargets(formData: FormData) {
-  await requireAdmin();
+export async function updateRoundRobinWeeklyTargets(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const userId = String(formData.get("userId") ?? "");
   const productId = String(formData.get("productId") ?? "");
   const targets = Array.from({ length: 7 }, (_, index) =>
@@ -166,7 +184,7 @@ export async function updateRoundRobinWeeklyTargets(formData: FormData) {
       "Each daily lead target must be a whole number from 0 to 100000.",
     );
 
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const [
     { data: roles, error: rolesError },
     { data: profile, error: profileError },
@@ -218,8 +236,8 @@ export async function updateRoundRobinWeeklyTargets(formData: FormData) {
   refresh();
 }
 
-export async function updateRoundRobinSchedule(formData: FormData) {
-  const { userId } = await requireAdmin();
+export async function updateRoundRobinSchedule(formData: FormData, presetUser?: Admin) {
+  const { userId } = await adminOf(presetUser);
   const startTime = String(formData.get("startTime") ?? "");
   const endTime = String(formData.get("endTime") ?? "");
   const retryInterval = Number(formData.get("retryInterval"));
@@ -235,7 +253,7 @@ export async function updateRoundRobinSchedule(formData: FormData) {
       "Choose a valid start time, end time, and retry interval from 5 to 120 minutes.",
     );
   }
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { error } = await supabase.from("lead_round_robin_schedule").upsert({
     id: 1,
     start_time: startTime,
@@ -614,8 +632,8 @@ async function executeRoundRobin(userId: string): Promise<{
   }
 }
 
-export async function runRoundRobinForToday() {
-  const { userId } = await requireAdmin();
+export async function runRoundRobinForToday(presetUser?: Admin) {
+  const { userId } = await adminOf(presetUser);
   return executeRoundRobin(userId);
 }
 
@@ -639,12 +657,12 @@ export async function runRoundRobinFromSchedule() {
   return executeRoundRobin(actor.user_id);
 }
 
-export async function createLeadProduct(formData: FormData) {
-  await requireAdmin();
+export async function createLeadProduct(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const code = slugify(String(formData.get("code") ?? "")).toUpperCase();
   const name = String(formData.get("name") ?? "").trim();
   if (!code || !name) throw new Error("Product code and name are required.");
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { data: product, error } = await supabase
     .from("lead_products")
     .insert({ code, name })
@@ -656,10 +674,10 @@ export async function createLeadProduct(formData: FormData) {
   return product;
 }
 
-export async function getLeadProductUsage(productId: string) {
-  await requireAdmin();
+export async function getLeadProductUsage(productId: string, presetUser?: Admin) {
+  await adminOf(presetUser);
   if (!productId) throw new Error("Choose a product to check.");
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const [
     { count: leadCount, error: leadError },
     { count: assignmentCount, error: assignmentError },
@@ -692,15 +710,15 @@ export async function getLeadProductUsage(productId: string) {
   };
 }
 
-export async function deleteLeadProduct(formData: FormData) {
+export async function deleteLeadProduct(formData: FormData, presetUser?: Admin) {
   const productId = String(formData.get("productId") ?? "");
-  const usage = await getLeadProductUsage(productId);
+  const usage = await getLeadProductUsage(productId, presetUser);
   if (usage.leads || usage.assignments || usage.roundRobinTargets) {
     throw new Error(
       "This product cannot be deleted because it is already used by leads, product work, or round-robin targets. Remove or migrate those records first.",
     );
   }
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { error } = await supabase
     .from("lead_products")
     .delete()
@@ -709,12 +727,12 @@ export async function deleteLeadProduct(formData: FormData) {
   refresh();
 }
 
-export async function createLeadStage(formData: FormData) {
-  await requireAdmin();
+export async function createLeadStage(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const productId = String(formData.get("productId") ?? "");
   const name = String(formData.get("name") ?? "").trim();
   if (!productId || !name) throw new Error("Stage name is required.");
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { count } = await supabase
     .from("lead_stages")
     .select("id", { count: "exact", head: true })
@@ -726,12 +744,12 @@ export async function createLeadStage(formData: FormData) {
   refresh();
 }
 
-export async function createLeadResolution(formData: FormData) {
-  await requireAdmin();
+export async function createLeadResolution(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const productId = String(formData.get("productId") ?? "");
   const name = String(formData.get("name") ?? "").trim();
   if (!productId || !name) throw new Error("Resolution name is required.");
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { data: resolution, error: resolutionError } = await supabase
     .from("lead_resolutions")
     .upsert({ name }, { onConflict: "name" })
@@ -746,22 +764,22 @@ export async function createLeadResolution(formData: FormData) {
   refresh();
 }
 
-export async function deleteLeadStage(formData: FormData) {
-  await requireAdmin();
+export async function deleteLeadStage(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const id = String(formData.get("stageId") ?? "");
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { error } = await supabase.from("lead_stages").delete().eq("id", id);
   if (error) throw new Error(error.message);
   refresh();
 }
 
-export async function updateLeadStage(formData: FormData) {
-  await requireAdmin();
+export async function updateLeadStage(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const id = String(formData.get("stageId") ?? "");
   const name = String(formData.get("name") ?? "").trim();
   if (!id || !name) throw new Error("Stage name is required.");
 
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { error } = await supabase
     .from("lead_stages")
     .update({ name })
@@ -770,13 +788,13 @@ export async function updateLeadStage(formData: FormData) {
   refresh();
 }
 
-export async function updateLeadTableColumn(formData: FormData) {
-  await requireAdmin();
+export async function updateLeadTableColumn(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const id = String(formData.get("columnId") ?? "");
   const isVisible = formData.get("isVisible") === "true";
   if (!id) throw new Error("Lead table column is required.");
 
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { error } = await supabase
     .from("lead_table_columns")
     .update({ is_visible: isVisible })
@@ -785,13 +803,13 @@ export async function updateLeadTableColumn(formData: FormData) {
   refresh();
 }
 
-export async function updateLeadTableColumnRequired(formData: FormData) {
-  await requireAdmin();
+export async function updateLeadTableColumnRequired(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const id = String(formData.get("columnId") ?? "");
   const isRequired = formData.get("isRequired") === "true";
   if (!id) throw new Error("Lead table column is required.");
 
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { error } = await supabase
     .from("lead_table_columns")
     .update({ is_required: isRequired })
@@ -800,8 +818,8 @@ export async function updateLeadTableColumnRequired(formData: FormData) {
   refresh();
 }
 
-export async function editLeadTableColumn(formData: FormData) {
-  await requireAdmin();
+export async function editLeadTableColumn(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const id = String(formData.get("columnId") ?? "");
   const label = String(formData.get("label") ?? "").trim();
   const fieldType = String(formData.get("fieldType") ?? "");
@@ -824,7 +842,7 @@ export async function editLeadTableColumn(formData: FormData) {
   if (fieldType === "dropdown" && !options.length)
     throw new Error("Add at least one dropdown option.");
 
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { data: currentColumn, error: currentColumnError } = await supabase.from("lead_table_columns").select("field_key").eq("id", id).single();
   if (currentColumnError || !currentColumn) throw new Error("Lead table column was not found.");
   if (isLeadAddressFieldKey(currentColumn.field_key)) throw new Error("System address columns cannot be edited.");
@@ -889,13 +907,13 @@ export async function moveLeadTableColumn(formData: FormData) {
   refresh();
 }
 
-export async function reorderLeadTableColumns(formData: FormData) {
-  await requireAdmin();
+export async function reorderLeadTableColumns(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const draggedId = String(formData.get("draggedId") ?? "");
   const targetId = String(formData.get("targetId") ?? "");
   if (!draggedId || !targetId || draggedId === targetId) return;
 
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { data: columns, error } = await supabase
     .from("lead_table_columns")
     .select("id")
@@ -927,11 +945,11 @@ export async function reorderLeadTableColumns(formData: FormData) {
   refresh();
 }
 
-export async function deleteLeadTableColumn(formData: FormData) {
-  await requireAdmin();
+export async function deleteLeadTableColumn(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const id = String(formData.get("columnId") ?? "");
   if (!id) throw new Error("Lead table column is required.");
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { data: column, error: readError } = await supabase
     .from("lead_table_columns")
     .select("source, is_required, field_key")
@@ -948,8 +966,8 @@ export async function deleteLeadTableColumn(formData: FormData) {
   refresh();
 }
 
-export async function createLeadTableColumn(formData: FormData) {
-  await requireAdmin();
+export async function createLeadTableColumn(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const label = String(formData.get("label") ?? "").trim();
   const fieldType = String(formData.get("fieldType") ?? "");
   const options = String(formData.get("options") ?? "")
@@ -971,7 +989,7 @@ export async function createLeadTableColumn(formData: FormData) {
   if (fieldType === "dropdown" && !options.length)
     throw new Error("Add at least one dropdown option.");
 
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { count } = await supabase
     .from("lead_table_columns")
     .select("id", { count: "exact", head: true });
@@ -989,12 +1007,12 @@ export async function createLeadTableColumn(formData: FormData) {
   refresh();
 }
 
-export async function createLeadFullNameColumn(formData: FormData) {
-  await requireAdmin();
+export async function createLeadFullNameColumn(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const label = String(formData.get("label") ?? "Full Name").trim();
   if (!label) throw new Error("A column name is required.");
 
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { count } = await supabase
     .from("lead_table_columns")
     .select("id", { count: "exact", head: true });
@@ -1013,10 +1031,10 @@ export async function createLeadFullNameColumn(formData: FormData) {
   refresh();
 }
 
-export async function deleteLeadProductResolution(formData: FormData) {
-  await requireAdmin();
+export async function deleteLeadProductResolution(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const id = String(formData.get("productResolutionId") ?? "");
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { error } = await supabase
     .from("lead_product_resolutions")
     .delete()
@@ -1101,15 +1119,15 @@ export async function createLeadCustomField(formData: FormData) {
   refresh();
 }
 
-export async function createStageDropdown(formData: FormData) {
-  await requireAdmin();
+export async function createStageDropdown(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const stageId = String(formData.get("stageId") ?? "");
   const label = String(formData.get("label") ?? "").trim();
   if (!stageId || !label)
     throw new Error("Choose a stage and enter a dropdown name.");
   if (label.length > 80)
     throw new Error("Dropdown names can be up to 80 characters.");
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { data: stage, error: stageError } = await supabase
     .from("lead_stages")
     .select("id, product_id")
@@ -1136,13 +1154,13 @@ export async function createStageDropdown(formData: FormData) {
   refresh();
 }
 
-export async function renameStageDropdown(formData: FormData) {
-  await requireAdmin();
+export async function renameStageDropdown(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const dropdownId = String(formData.get("dropdownId") ?? "");
   const label = String(formData.get("label") ?? "").trim();
   if (!dropdownId || !label || label.length > 80)
     throw new Error("Enter a dropdown name of up to 80 characters.");
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { error } = await supabase
     .from("lead_stage_dropdowns")
     .update({ label })
@@ -1156,11 +1174,11 @@ export async function renameStageDropdown(formData: FormData) {
   refresh();
 }
 
-export async function deleteStageDropdown(formData: FormData) {
-  await requireAdmin();
+export async function deleteStageDropdown(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const dropdownId = String(formData.get("dropdownId") ?? "");
   if (!dropdownId) throw new Error("Choose a dropdown to delete.");
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { error } = await supabase
     .from("lead_stage_dropdowns")
     .delete()
@@ -1169,14 +1187,14 @@ export async function deleteStageDropdown(formData: FormData) {
   refresh();
 }
 
-export async function createStageDropdownOption(formData: FormData) {
-  await requireAdmin();
+export async function createStageDropdownOption(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const dropdownId = String(formData.get("dropdownId") ?? "");
   const label = String(formData.get("label") ?? "").trim();
   if (!dropdownId || !label) throw new Error("Enter an option name.");
   if (label.length > 100)
     throw new Error("Options can be up to 100 characters.");
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { count } = await supabase
     .from("lead_stage_dropdown_options")
     .select("id", { count: "exact", head: true })
@@ -1193,11 +1211,11 @@ export async function createStageDropdownOption(formData: FormData) {
   refresh();
 }
 
-export async function deleteStageDropdownOption(formData: FormData) {
-  await requireAdmin();
+export async function deleteStageDropdownOption(formData: FormData, presetUser?: Admin) {
+  await adminOf(presetUser);
   const optionId = String(formData.get("optionId") ?? "");
   if (!optionId) throw new Error("Choose an option to remove.");
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { error } = await supabase
     .from("lead_stage_dropdown_options")
     .delete()

@@ -8,6 +8,16 @@ import { APP_ROLES, type AppRole } from "@/app/lib/roles";
 import { createAdminClient } from "@/app/lib/supabase/admin";
 import { indiaToday } from "@/app/lib/lead-event-schedule";
 import { generateTpin, hashTpin, isValidTpin } from "@/app/lib/tpin";
+import { verifiedMobileUser } from "@/app/lib/verified-mobile-user";
+
+type Admin = Awaited<ReturnType<typeof requireAdmin>>;
+/** The admin doing this: one a mobile route verified (presetUser: mobile only), otherwise the web session as before. */
+async function adminOf(presetUser?: Admin): Promise<Admin> {
+  const mobile = verifiedMobileUser(presetUser);
+  if (!mobile) return requireAdmin();
+  if (!mobile.roles.includes("admin")) throw new Error("Only an admin can do this.");
+  return mobile;
+}
 
 export type CreateUserState = {
   error?: string;
@@ -101,14 +111,14 @@ async function loadDeletionPreview(userId: string): Promise<UserDeletionPreview>
   };
 }
 
-export async function getUserDeletionPreview(userId: string) {
-  await requireAdmin();
+export async function getUserDeletionPreview(userId: string, presetUser?: Admin) {
+  await adminOf(presetUser);
   if (!isValidUserId(userId)) throw new Error("Invalid user.");
   return loadDeletionPreview(userId);
 }
 
-export async function exportUserLeadAssignments(userId: string): Promise<UserLeadExport> {
-  await requireAdmin();
+export async function exportUserLeadAssignments(userId: string, presetUser?: Admin): Promise<UserLeadExport> {
+  await adminOf(presetUser);
   if (!isValidUserId(userId)) throw new Error("Invalid user.");
 
   const admin = createAdminClient();
@@ -159,8 +169,9 @@ function isValidPassword(password: string) {
 export async function createUser(
   _previousState: CreateUserState,
   formData: FormData,
+  presetUser?: Admin,
 ): Promise<CreateUserState> {
-  await requireAdmin();
+  await adminOf(presetUser);
 
   const firstName = String(formData.get("firstName") ?? "").trim();
   const lastName = String(formData.get("lastName") ?? "").trim();
@@ -266,8 +277,9 @@ export type UpdateUserState = {
 export async function updateUser(
   _previousState: UpdateUserState,
   formData: FormData,
+  presetUser?: Admin,
 ): Promise<UpdateUserState> {
-  await requireAdmin();
+  await adminOf(presetUser);
 
   const userId = String(formData.get("userId") ?? "");
   const firstName = String(formData.get("firstName") ?? "").trim();
@@ -347,8 +359,9 @@ export async function updateUser(
 export async function updateUserRoles(
   _previousState: CreateUserState,
   formData: FormData,
+  presetUser?: Admin,
 ): Promise<CreateUserState> {
-  const currentUser = await requireAdmin();
+  const currentUser = await adminOf(presetUser);
   const userId = String(formData.get("userId") ?? "");
   const roles = [...new Set(formData.getAll("roles").map(String))];
 
@@ -390,8 +403,8 @@ export async function updateUserRoles(
   return { success: "Roles updated successfully." };
 }
 
-export async function toggleUserSuspension(formData: FormData) {
-  const currentUser = await requireAdmin();
+export async function toggleUserSuspension(formData: FormData, presetUser?: Admin) {
+  const currentUser = await adminOf(presetUser);
   const userId = String(formData.get("userId") ?? "");
   const shouldSuspend = formData.get("suspend") === "true";
 
@@ -470,8 +483,9 @@ async function reassignChannelPartnerLeads(admin: ReturnType<typeof createAdminC
 export async function deleteUserAccount(
   _previousState: DeleteUserState,
   formData: FormData,
+  presetUser?: Admin,
 ): Promise<DeleteUserState> {
-  const currentUser = await requireAdmin();
+  const currentUser = await adminOf(presetUser);
   const userId = String(formData.get("userId") ?? "");
   const transferToUserId = String(formData.get("transferToUserId") ?? "").trim();
   const returnToUnassignedPool = transferToUserId === UNASSIGNED_POOL_VALUE;

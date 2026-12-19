@@ -20,8 +20,8 @@ import { leadTable } from '@/lib/export';
 import { DEFAULT_FIELDS, leadFields } from '@/lib/lead-fields';
 import { useSavedFilters, useSavedList } from '@/lib/prefs';
 import { rememberList } from '@/lib/lead-nav';
-import { LEAD_FILTERS, LEAD_GROUPS, LEAD_SORTS, applyFilters, duplicatesOf, groupLeads, leadKpis, matchesLead, sortLeads, stageKpis, type FilterDef, type FilterState, type IconName, type Kpi, type SortState } from '@/lib/table';
-import type { MyLeadRow } from '@/types/api';
+import { ADMIN_LEAD_FILTERS, LEAD_FILTERS, LEAD_GROUPS, LEAD_SORTS, applyFilters, duplicatesOf, groupLeads, leadKpis, matchesLead, sortLeads, stageKpis, type FilterDef, type FilterState, type IconName, type Kpi, type SortState } from '@/lib/table';
+import { isAdmin, type MyLeadRow } from '@/types/api';
 
 type Props = {
   /** Names this page's saved column choice. */
@@ -43,8 +43,9 @@ type Props = {
   intro?: ReactNode;
   /** Dashboards: which of the filtered leads go in the list (`top` still gets all of them). */
   pick?: (lead: MyLeadRow) => boolean;
-  /** Dashboards: content between the filters and the list, computed from the filtered leads. */
-  top?: (rows: MyLeadRow[]) => ReactNode;
+  /** Dashboards: content between the filters and the list, computed from the filtered leads. `state`: the
+   * filters applied, so a dashboard knows which sales people an admin picked. */
+  top?: (rows: MyLeadRow[], state: FilterState) => ReactNode;
   /** Labels for the empty-field keys, shown on Data Hygiene cards. */
   fieldLabels?: Record<string, string>;
 };
@@ -64,11 +65,15 @@ const titleOf = (pid: string) => {
 
 // The PWA's lead table page on a phone: filter bar, KPI chips, view/group/sort/column tools, then the
 // leads as cards, a board or a calendar.
-export function LeadPage({ pid, rows, group: defaultGroup, sort: defaultSort = { key: 'score', dir: -1 }, empty = 'No leads here.', fields: defaultFields = DEFAULT_FIELDS, stages, filters: defs = LEAD_FILTERS, kpis: kpisOf, rememberFilters, intro, pick, top, fieldLabels }: Props) {
+export function LeadPage({ pid, rows, group: defaultGroup, sort: defaultSort = { key: 'score', dir: -1 }, empty = 'No leads here.', fields: defaultFields = DEFAULT_FIELDS, stages, filters: ownFilters, kpis: kpisOf, rememberFilters, intro, pick, top, fieldLabels }: Props) {
   const theme = useTheme();
   const router = useRouter();
   const { user } = useAuth();
   const { loaded, error, refreshing, refresh, reload, reloadLead, dash } = useData();
+  // An admin sees everyone's leads, so they can also filter and group them by sales person.
+  const admin = isAdmin(user?.roles ?? []);
+  const defs = ownFilters ?? (admin ? ADMIN_LEAD_FILTERS : LEAD_FILTERS);
+  const groups = admin ? LEAD_GROUPS : LEAD_GROUPS.filter((g) => g.key !== 'owner');
   const [visitFilters, setVisitFilters] = useState<FilterState>({});
   const [savedFilters, setSavedFilters] = useSavedFilters(`altus:filters:${pid}`);
   const [columns, setColumns] = useSavedList(`altus:columns:${pid}`, defaultFields);
@@ -125,7 +130,7 @@ export function LeadPage({ pid, rows, group: defaultGroup, sort: defaultSort = {
             {!!error && <ErrorNotice message={error} onRetry={() => void refresh()} />}
             {intro}
             <FilterBar defs={defs} rows={rows} state={filters} onChange={setFilters} query={query} onQuery={setQuery} />
-            {top ? top(filtered) : kpis.length > 0 && <KpiBar kpis={kpis} active={kpi} onPick={setKpi} />}
+            {top ? top(filtered, filters) : kpis.length > 0 && <KpiBar kpis={kpis} active={kpi} onPick={setKpi} />}
             <View style={[styles.toolsBox, card]}>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tools}>
                 <View style={[styles.views, { borderColor: theme.border }]}>
@@ -217,7 +222,7 @@ export function LeadPage({ pid, rows, group: defaultGroup, sort: defaultSort = {
       {sheet === 'group' && (
         <Sheet title="Group by" onClose={closeSheet}>
           <SheetRow label="No grouping" active={!group} onPress={() => { setGroup(null); closeSheet(); }} />
-          {LEAD_GROUPS.map((g) => <SheetRow key={g.key} label={g.label} active={group === g.key} onPress={() => { setGroup(g.key); setClosed([]); closeSheet(); }} />)}
+          {groups.map((g) => <SheetRow key={g.key} label={g.label} active={group === g.key} onPress={() => { setGroup(g.key); setClosed([]); closeSheet(); }} />)}
         </Sheet>
       )}
       {sheet === 'sort' && (

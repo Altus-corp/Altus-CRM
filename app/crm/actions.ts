@@ -55,8 +55,8 @@ export async function refreshWorkspace() {
   return loadWorkspace(user);
 }
 
-export async function v2ChangeLeadType(leadId: string, leadType: string): Promise<ActionResult> {
-  const user = await requireUser();
+export async function v2ChangeLeadType(leadId: string, leadType: string, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<ActionResult> {
+  const user = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
   if (!user.roles.includes("admin")) return { ok: false, message: "Only an admin can change the lead type." };
   if (!["reference_leads", "qualified_leads", "database_leads", "leads"].includes(leadType)) return { ok: false, message: "Choose a valid lead type." };
   const { data, error } = await createAdminClient().from("leads").update({ lead_database: leadType }).eq("id", leadId).select("id").maybeSingle();
@@ -135,13 +135,13 @@ export async function v2UpdateField(targets: Target[], field: string, value: str
 /** Add an extra product to leads that already have other product work, keeping their existing products,
  * stage history and owner untouched — same action the classic Lead Details "Add product" uses. Skips (rather
  * than fails) a lead that already has that product, since addProductToLeadDetails rejects duplicates. */
-export async function v2AddProduct(targets: Target[], productId: string): Promise<ActionResult> {
-  await requireUser();
+export async function v2AddProduct(targets: Target[], productId: string, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<ActionResult> {
+  await (verifiedMobileUser(presetUser) ?? requireUser()); // presetUser: mobile only
   if (!targets.length) return { ok: false, message: "Nothing selected." };
   let added = 0; let skipped = 0; let lastError = "";
   for (const t of targets) {
     try {
-      await addProductToLeadDetails(fd({ leadId: t.leadId, sourceAssignmentId: t.assignmentId, productId }));
+      await addProductToLeadDetails(fd({ leadId: t.leadId, sourceAssignmentId: t.assignmentId, productId }), presetUser);
       added++;
     } catch (e) {
       skipped++;
@@ -267,13 +267,13 @@ export async function v2LogProposalWhatsAppShare(t: Target, proposalId: string, 
 }
 
 /* ---------- Control Panel / Admin settings (new tables) ---------- */
-export async function v2SaveBucket(resolutionId: string, bucket: string): Promise<ActionResult> {
-  await requireAdmin(); const supabase = await createClient();
+export async function v2SaveBucket(resolutionId: string, bucket: string, presetUser?: Admin): Promise<ActionResult> {
+  await adminOf(presetUser); const supabase = await dbFor(presetUser);
   const { error } = await supabase.from("crm_resolution_buckets").upsert({ resolution_id: resolutionId, bucket, updated_at: new Date().toISOString() });
   return error ? { ok: false, message: error.message } : { ok: true, message: "Bucket saved" };
 }
-export async function v2SaveHygieneRule(rule: { field_key: string; label: string; from_bucket: string; weight: number; is_active: boolean }): Promise<ActionResult> {
-  await requireAdmin(); const supabase = await createClient();
+export async function v2SaveHygieneRule(rule: { field_key: string; label: string; from_bucket: string; weight: number; is_active: boolean }, presetUser?: Admin): Promise<ActionResult> {
+  await adminOf(presetUser); const supabase = await dbFor(presetUser);
   const { error } = await supabase.from("crm_hygiene_rules").upsert({ ...rule, updated_at: new Date().toISOString() });
   return error ? { ok: false, message: error.message } : { ok: true, message: "Hygiene rule saved" };
 }
@@ -283,19 +283,19 @@ export async function v2SaveTarget(userId: string, patch: Partial<{ demos: numbe
   return error ? { ok: false, message: error.message } : { ok: true, message: "Target saved" };
 }
 
-export async function v2GetReportingSetup(): Promise<ReportingSetup & { adminEmail: string }> {
-  const { email } = await requireAdmin();
+export async function v2GetReportingSetup(presetUser?: Admin): Promise<ReportingSetup & { adminEmail: string }> {
+  const { email } = await adminOf(presetUser);
   const setup = await getReportingSetup();
   return { ...setup, adminEmail: email };
 }
-export async function v2SaveReportingSetup(input: ReportingSetup): Promise<ActionResult> {
-  const { userId } = await requireAdmin();
+export async function v2SaveReportingSetup(input: ReportingSetup, presetUser?: Admin): Promise<ActionResult> {
+  const { userId } = await adminOf(presetUser);
   return saveReportingSetup(input, userId);
 }
 /** Renders today's report with the in-progress (not-yet-saved) roles/metrics selection, so the settings page
  * can show a live "this is what the email will look like" preview before Save is even clicked. */
-export async function v2PreviewReportingReport(roles: string[], metrics: string[]): Promise<{ subject: string; html: string }> {
-  await requireAdmin();
+export async function v2PreviewReportingReport(roles: string[], metrics: string[], presetUser?: Admin): Promise<{ subject: string; html: string }> {
+  await adminOf(presetUser);
   const { subject, html } = await buildDailyReportHtml(roles, metrics);
   return { subject, html };
 }
@@ -320,8 +320,20 @@ export async function v2ShareEmail(input: { to: string; subject: string; text: s
 
 /* ---------- Admin Panel · Users (same read as app/dashboard/users/page.tsx, so the classic Add/Edit/Suspend/Delete user modals can be embedded here unchanged) ---------- */
 export type V2ManagedUser = ManagedUser & { salesPersonId: string | null; salesPersonName: string | null; ambassadorNames: string[] };
-export async function v2ListUsers(): Promise<{ users: V2ManagedUser[]; transferUsers: { id: string; name: string }[]; transferAmbassadors: { id: string; name: string }[] }> {
-  await requireAdmin();
+type Admin = Awaited<ReturnType<typeof requireAdmin>>;
+/** The admin doing this: one a mobile route verified (presetUser: mobile only), otherwise the web session as before. */
+/** The app has no cookie session, so after the same admin check its reads and saves use the admin client. */
+async function dbFor(presetUser?: Admin) {
+  return verifiedMobileUser(presetUser) ? createAdminClient() : await createClient();
+}
+async function adminOf(presetUser?: Admin): Promise<Admin> {
+  const mobile = verifiedMobileUser(presetUser);
+  if (!mobile) return requireAdmin();
+  if (!mobile.roles.includes("admin")) throw new Error("Only an admin can do this.");
+  return mobile;
+}
+export async function v2ListUsers(presetUser?: Admin): Promise<{ users: V2ManagedUser[]; transferUsers: { id: string; name: string }[]; transferAmbassadors: { id: string; name: string }[] }> {
+  await adminOf(presetUser);
   const admin = createAdminClient();
   const { data: authData, error: authError } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
   if (authError) throw new Error("Unable to load users.");
@@ -355,14 +367,14 @@ export async function v2ListUsers(): Promise<{ users: V2ManagedUser[]; transferU
 }
 
 /* ---------- Admin Panel · CRM Marketplace (same read as app/dashboard/crm-market-place/page.tsx) ---------- */
-export async function v2ListMarketplace() {
-  await requireAdmin();
+export async function v2ListMarketplace(presetUser?: Admin) {
+  await adminOf(presetUser);
   return loadMarketplaceAdminData();
 }
 
 /* ---------- Admin Panel · Teams (same read as app/dashboard/team/page.tsx; writes go through the existing saveTeam action) ---------- */
-export async function v2ListTeams() {
-  await requireAdmin();
+export async function v2ListTeams(presetUser?: Admin) {
+  await adminOf(presetUser);
   const admin = createAdminClient();
   const [{ data: profiles }, { data: roles }, { data: teams, error: teamsError }, { data: memberships, error: membershipsError }] = await Promise.all([
     admin.from("profiles").select("id, first_name, last_name, full_name, is_suspended").order("full_name"),
@@ -385,8 +397,8 @@ export async function v2ListTeams() {
 
 /** Reassign one person between teams (drag-and-drop on the Teams board) by replacing each affected team's full
  * member list — the exact same saveTeam action / save_crm_team RPC the classic Team page already uses. */
-export async function v2MoveTeamMember(personId: string, fromTeamId: string | null, toTeamId: string | null): Promise<ActionResult> {
-  await requireAdmin();
+export async function v2MoveTeamMember(personId: string, fromTeamId: string | null, toTeamId: string | null, presetUser?: Admin): Promise<ActionResult> {
+  await adminOf(presetUser);
   if (fromTeamId === toTeamId) return { ok: true, message: "No change" };
   const admin = createAdminClient();
   const ids = [fromTeamId, toTeamId].filter((x): x is string => !!x);
@@ -404,7 +416,7 @@ export async function v2MoveTeamMember(personId: string, fromTeamId: string | nu
     if (teamId === toTeamId && !members.includes(personId)) members = [...members, personId];
     const f = new FormData(); f.set("teamId", team.id); f.set("name", team.name); f.set("managerId", team.manager_id);
     members.forEach((id) => f.append("members", id));
-    const r = await saveTeam({}, f);
+    const r = await saveTeam({}, f, presetUser);
     if (r.error) return { ok: false, message: r.error };
   }
   return { ok: true, message: "Moved" };
@@ -413,9 +425,9 @@ export async function v2MoveTeamMember(personId: string, fromTeamId: string | nu
 /* ---------- Control Panel · Lead Configuration / Columns / Products / Dropdowns
  * (same reads as app/dashboard/lead-settings/page.tsx, one per tab; writes go through each
  * classic component's own actions in app/dashboard/lead-settings/actions.ts, used unchanged) ---------- */
-export async function v2LeadConfigDefaults() {
-  await requireAdmin();
-  const supabase = await createClient();
+export async function v2LeadConfigDefaults(presetUser?: Admin) {
+  await adminOf(presetUser);
+  const supabase = await dbFor(presetUser);
   const [{ data: priorities, error: prioritiesError }, { data: qualifiedRules, error: qualifiedRulesError }, { data: profiles }, { data: userRoles }, { data: products }, { data: weeklyTargets, error: weeklyTargetsError }, { data: schedule, error: scheduleError }] = await Promise.all([
     supabase.from("lead_database_priorities").select("database_key, label, priority").order("priority"),
     supabase.from("qualified_lead_distribution_members").select("user_id, weight, position").order("position"),
@@ -446,17 +458,17 @@ export async function v2LeadConfigDefaults() {
   };
 }
 
-export async function v2LeadColumns() {
-  await requireAdmin();
-  const supabase = await createClient();
+export async function v2LeadColumns(presetUser?: Admin) {
+  await adminOf(presetUser);
+  const supabase = await dbFor(presetUser);
   const { data: columns, error } = await supabase.from("lead_table_columns").select("id, field_key, label, source, field_type, options, is_required, is_visible, position, computed_from").order("position");
   if (error) return { ready: false, columns: [] };
   return { ready: true, columns: withoutDuplicateSystemColumns(columns ?? []) };
 }
 
-export async function v2LeadProducts() {
-  await requireAdmin();
-  const supabase = await createClient();
+export async function v2LeadProducts(presetUser?: Admin) {
+  await adminOf(presetUser);
+  const supabase = await dbFor(presetUser);
   const [{ data: products, error }, { data: stages }, { data: resolutions }, { data: mappings }] = await Promise.all([
     supabase.from("lead_products").select("id, code, name").order("code"),
     supabase.from("lead_stages").select("id, product_id, name, position").order("position"),
@@ -469,9 +481,9 @@ export async function v2LeadProducts() {
   return { ready: true, products: products ?? [], stages: stages ?? [], resolutions: productResolutions };
 }
 
-export async function v2LeadDropdowns() {
-  await requireAdmin();
-  const supabase = await createClient();
+export async function v2LeadDropdowns(presetUser?: Admin) {
+  await adminOf(presetUser);
+  const supabase = await dbFor(presetUser);
   const [{ data: products }, { data: stages }, { data: dropdownRows, error: dropdownRowsError }, { data: optionRows, error: optionRowsError }] = await Promise.all([
     supabase.from("lead_products").select("id, code, name").order("code"),
     supabase.from("lead_stages").select("id, product_id, name, position").order("position"),
@@ -486,28 +498,28 @@ export async function v2LeadDropdowns() {
 /* ---------- LMS module access — which roles see the "LMS" sidebar entry, and where it links; the LMS
  * itself is a separate standalone app (its own database/auth), so this is only the CRM's own setting
  * for the link, never LMS data. ---------- */
-export async function v2LmsModuleSettings() {
-  await requireAdmin();
-  const supabase = await createClient();
+export async function v2LmsModuleSettings(presetUser?: Admin) {
+  await adminOf(presetUser);
+  const supabase = await dbFor(presetUser);
   const { data, error } = await supabase.from("lms_module_settings").select("enabled_roles, url").eq("id", 1).maybeSingle();
   if (error || !data) return { ready: false, enabledRoles: [] as AppRole[], url: "" };
   return { ready: true, enabledRoles: (data.enabled_roles ?? []) as AppRole[], url: data.url ?? "" };
 }
 
-export async function v2SaveLmsModuleSettings(formData: FormData): Promise<ActionResult> {
-  const admin = await requireAdmin();
+export async function v2SaveLmsModuleSettings(formData: FormData, presetUser?: Admin): Promise<ActionResult> {
+  const admin = await adminOf(presetUser);
   const roles = formData.getAll("role").map(String).filter((r): r is AppRole => (APP_ROLES as readonly string[]).includes(r));
   const url = String(formData.get("url") ?? "").trim().slice(0, 500);
   if (url && !/^https:\/\//i.test(url)) return { ok: false, message: "The LMS URL must start with https://." };
-  const supabase = await createClient();
+  const supabase = await dbFor(presetUser);
   const { error } = await supabase.from("lms_module_settings").update({ enabled_roles: roles, url, updated_at: new Date().toISOString(), updated_by: admin.userId }).eq("id", 1);
   if (error) return { ok: false, message: error.message };
   return { ok: true, message: "LMS access saved." };
 }
 
 /* ---------- Channel Partner (Ambassador multi-select) — reads for the ChannelPartnerSelect widget embedded in LeadWindow; saving goes through the existing saveLeadChannelPartners action, used unchanged ---------- */
-export async function v2LeadChannelPartners(leadId: string): Promise<{ ids: string[]; names: string }> {
-  await requireUser();
+export async function v2LeadChannelPartners(leadId: string, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ids: string[]; names: string }> {
+  await (verifiedMobileUser(presetUser) ?? requireUser()); // presetUser: mobile only
   // Admin client on purpose: RLS on lead_channel_partners only lets an admin read every row and an
   // Ambassador read their own (see 20261031_create_lead_channel_partners.sql), so the user-scoped client
   // returned an empty list to a sales person/manager. That made the widget look unset, and saving from
@@ -526,8 +538,8 @@ export async function v2LeadChannelPartners(leadId: string): Promise<{ ids: stri
  * from it, so each lead's current partners are read first (admin client - RLS hides these rows from sales
  * roles) and merged with the picks. Saving still goes through that same action, so the Ambassador validation,
  * the routing to the Ambassador's own sales person and the activity log behave exactly as for one lead. */
-export async function v2AddChannelPartners(targets: Target[], ambassadorIds: string[]): Promise<ActionResult> {
-  await requireUser();
+export async function v2AddChannelPartners(targets: Target[], ambassadorIds: string[], presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<ActionResult> {
+  await (verifiedMobileUser(presetUser) ?? requireUser()); // presetUser: mobile only
   if (!targets.length) return { ok: false, message: "Nothing selected." };
   if (!ambassadorIds.length) return { ok: false, message: "Pick at least one Ambassador." };
   const admin = createAdminClient();
@@ -543,7 +555,7 @@ export async function v2AddChannelPartners(targets: Target[], ambassadorIds: str
       const f = new FormData();
       f.set("leadId", t.leadId); f.set("assignmentId", t.assignmentId);
       ids.forEach((id) => f.append("ambassadorIds", id));
-      const r = await saveLeadChannelPartners(f);
+      const r = await saveLeadChannelPartners(f, presetUser);
       if (r.ok) done++; else lastError = r.message;
     } catch (e) { lastError = e instanceof Error ? e.message : "Unable to link Ambassadors."; }
   }
@@ -609,8 +621,8 @@ export async function v2MySignature(): Promise<{ url: string; designation: strin
 /** Everyone who has uploaded a signature — the pick-list for "who signs as Altus Corp" on a Digital
  * Ambassador Agreement, since AltusCorp's own altusSignature field is usually empty until it approves the
  * record on its own end. */
-export async function v2ListSignatories(): Promise<SignatoryOption[]> {
-  const user = await requireUser();
+export async function v2ListSignatories(presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<SignatoryOption[]> {
+  const user = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
   if (!user.roles.some((role) => role !== "ambassador")) throw new Error("You cannot select agreement signatories.");
   const supabase = createAdminClient();
   const { data: sigs, error } = await supabase.from("user_signatures").select("user_id, designation");
@@ -627,8 +639,8 @@ export async function v2ListSignatories(): Promise<SignatoryOption[]> {
  * already uses) — so the same photo shows for every lead/product assignment sharing that phone, not just
  * the one it was uploaded from. Access check mirrors the lead-attachment upload ticket's: admin, the
  * assignment's own owner, their sales manager, or a channel-partner ambassador for this lead. */
-export async function v2SetLeadPhoto(leadId: string, assignmentId: string, url: string): Promise<ActionResult> {
-  const user = await requireUser();
+export async function v2SetLeadPhoto(leadId: string, assignmentId: string, url: string, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<ActionResult> {
+  const user = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
   const admin = createAdminClient();
   const { data: assignment } = await admin.from("lead_product_assignments").select("id, lead_id, assigned_to").eq("id", assignmentId).eq("lead_id", leadId).maybeSingle();
   if (!assignment) return { ok: false, message: "This product work record is no longer available." };

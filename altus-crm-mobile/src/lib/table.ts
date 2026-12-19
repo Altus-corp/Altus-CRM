@@ -60,6 +60,11 @@ export const LEAD_FILTERS: FilterDef<MyLeadRow>[] = [
   },
 ];
 
+/** Admin only: whose lead it is (the web's "Sales person" filter). */
+export const OWNER_FILTER: FilterDef<MyLeadRow> = { key: 'owner', label: 'Sales person', icon: 'person-outline', get: (l) => l.owner ?? 'Unassigned' };
+/** An admin's lead filters: the same, with Sales person after Created, as on the web. */
+export const ADMIN_LEAD_FILTERS: FilterDef<MyLeadRow>[] = [LEAD_FILTERS[0], OWNER_FILTER, ...LEAD_FILTERS.slice(1)];
+
 export type Kpi<T> = { key: string; label: string; tone: ToneName; count: number; test?: (row: T) => boolean };
 const counter = (rows: MyLeadRow[]) => (key: string, label: string, tone: ToneName, test: (l: MyLeadRow) => boolean): Kpi<MyLeadRow> => ({ key, label, tone, test, count: rows.filter(test).length });
 const isOverdue = (l: MyLeadRow) => isLive(l) && followUpWhen(l.nextFollowUp) === 'overdue';
@@ -135,6 +140,8 @@ export const LEAD_GROUPS: { key: string; label: string; get: (l: MyLeadRow) => s
   { key: 'lastCalled', label: 'Last called', get: (l) => calledGroup(l.lastCalledAt), order: CALLED_ORDER },
   { key: 'source', label: 'Source', get: (l) => l.source || '—' },
   { key: 'created', label: 'Created on', get: (l) => fdate(l.createdAt ?? null) },
+  // Offered to an admin only (they see everyone's leads).
+  { key: 'owner', label: 'Sales person', get: (l) => l.owner ?? 'Unassigned' },
 ];
 export function groupLeads(rows: MyLeadRow[], key: string | null) {
   const def = LEAD_GROUPS.find((g) => g.key === key);

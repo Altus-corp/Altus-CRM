@@ -37,6 +37,9 @@ export type MyLeadRow = {
   ambassadorId?: string | null;
   /** Amount recorded when the lead was marked Fully Paid. */
   conversionAmount?: number | null;
+  /** Admin only: who the lead is assigned to (null = unassigned), and their name. */
+  ownerId?: string | null;
+  owner?: string;
   /** Synced phone calls in the last 60 days. */
   callCount?: number;
   connectedCount?: number;
@@ -76,6 +79,11 @@ export type MeetingRow = {
 // Mirrors app/lib/roles.ts's isAmbassadorWorkspace() — an admin who also holds the ambassador
 // role still gets the full admin nav, so it's excluded here too.
 export const isAmbassador = (roles: string[]) => roles.includes('ambassador') && !roles.includes('admin');
+/** An admin sees the whole CRM: every lead, call and person (the web's loadWorkspace scope for admin). */
+export const isAdmin = (roles: string[]) => roles.includes('admin');
+/** Which version of the app a person gets. */
+export type Workspace = 'sales' | 'ambassador' | 'admin';
+export const workspaceOf = (roles: string[]): Workspace => (isAdmin(roles) ? 'admin' : isAmbassador(roles) ? 'ambassador' : 'sales');
 
 export type ActivityItem = {
   id: string;
@@ -109,14 +117,23 @@ export type MyTargets = { demos: number; references: number; ambassadors: number
   leads: number };
 
 // What the dashboards need beyond the lead list — read directly from Supabase (src/lib/extras.ts).
-export type CallEvent = { id: string; at: string; connected: boolean; outgoing: boolean; seconds: number; assignmentId: string | null };
+/** `userId` (who made the call) is read only for an admin; everyone else gets just their own calls. */
+export type CallEvent = { id: string; at: string; connected: boolean; outgoing: boolean; seconds: number; assignmentId: string | null; userId?: string };
+/** A CRM user, as an admin sees them. Suspended people are left out, as on the web. */
+export type Person = { id: string; name: string; roles: string[] };
+/** A lead brought in by an ambassador: sent in through their login, or tagged to them by a sales person. */
+export type AmbassadorLead = { userId: string; at: string; leadId: string; name: string };
 export type MessageTemplate = { id: string; name: string; channel: 'email' | 'whatsapp'; product: string; stage: string | null; subject: string | null; body: string };
 /** sentAt (when the link was created) is null when only the mobile API returned the meeting. */
-export type MeetingEvent = { id: string; kind: MeetingRow['kind']; at: string; sentAt: string | null; leadId: string | null; leadName: string };
+export type MeetingEvent = { id: string; kind: MeetingRow['kind']; at: string; sentAt: string | null; leadId: string | null; leadName: string; /** Host; admin only. */ userId?: string };
 export type DashboardData = {
   calls: CallEvent[];
   meetings: MeetingEvent[];
-  references: { name: string; at: string }[];
+  references: { name: string; at: string; /** Who added it; admin only. */ userId?: string }[];
+  /** Admin only: everyone in the CRM, each person's targets, and the leads ambassadors brought in (60 days). */
+  people?: Person[];
+  targetsBy?: Record<string, MyTargets>;
+  ambassadorLeads?: AmbassadorLead[];
   resolutions: { id: string; name: string; bucket: BucketKey }[];
   hygiene: { key: string; label: string; fromBucket: BucketKey }[];
   columns: { key: string; label: string; source: string; computedFrom: string[]; type: string; options: string[] }[];

@@ -6,12 +6,13 @@ import { SectionNav } from '@/components/section-nav';
 import { useAuth } from '@/lib/auth-context';
 import { useData } from '@/lib/data-context';
 import { salesRows } from '@/lib/sections';
-import { isAmbassador } from '@/types/api';
+import { isAdmin, isAmbassador } from '@/types/api';
 
 export default function MyLeadsScreen() {
   const { leads } = useData();
   const { user } = useAuth();
-  const empty = isAmbassador(user?.roles ?? []) ? 'No leads yet. Leads you add, or that a sales person tags you on, show up here.' : 'No leads assigned to you yet.';
+  const roles = user?.roles ?? [];
+  const empty = isAdmin(roles) ? 'No leads in the CRM yet.' : isAmbassador(roles) ? 'No leads yet. Leads you add, or that a sales person tags you on, show up here.' : 'No leads assigned to you yet.';
   return (
     <View style={styles.flex}>
       <AppHeader module="sales" />

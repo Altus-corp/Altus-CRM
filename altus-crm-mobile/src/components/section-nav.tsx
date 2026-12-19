@@ -10,7 +10,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth-context';
 import { useData } from '@/lib/data-context';
 import { MODULES, sectionsFor, type ModuleId, type Section } from '@/lib/sections';
-import { isAmbassador } from '@/types/api';
+import { workspaceOf } from '@/types/api';
 
 type Props = {
   module: ModuleId;
@@ -24,7 +24,14 @@ type Props = {
 const SHORT: Record<string, string> = {
   hot: 'Hot Pipeline', calling: 'Calling', targets: 'Targets', resolution: 'Resolution', 'best-time': 'Best Time', meetings: 'Meetings', custom: 'My Dashboard',
   'focus-leads': 'Focused', unassigned: 'Unassigned', 'custom-leads': 'Customized', activity: 'Activity', templates: 'Templates',
+  'setup-targets': 'Targets Setup', users: 'Users', teams: 'Teams', marketplace: 'Marketplace', reporting: 'Reporting',
   'amb-accounts': 'Accounts', 'amb-leads': 'Amb. Leads', 'amb-targets': 'Targets',
+  'ambassador-inflow': 'Amb. Inflow', assignments: 'Assigned', funnel: 'Funnel', sources: 'Sources', speed: 'Speed', 'ambassador-performance': 'Amb. Perf.', lost: 'Lost & DND',
+  team: 'Team Leads', 'amb-all': 'All Ambassadors',
+  'ctrl-buckets': 'Buckets', 'ctrl-hygiene': 'Hygiene', 'ctrl-colours': 'Colours', 'ctrl-leadcfg': 'Lead Config', 'ctrl-columns': 'Columns',
+  'ctrl-products': 'Products', 'ctrl-dropdowns': 'Dropdowns', 'ctrl-smtp': 'Email', 'ctrl-lms': 'LMS',
+  'give-and-ask': 'Give & Ask', 'wa-dashboard': 'WA Dashboard', 'wa-accounts': 'Accounts', 'wa-chats': 'Chats', 'wa-campaigns': 'Campaigns',
+  'wa-scheduled': 'Scheduled', 'wa-templates': 'WA Templates', 'wa-consent': 'Consent', 'wa-analytics': 'Analytics', 'wa-billing': 'WA Billing',
 };
 
 // Every screen draws its own bar, so the scroll position is shared: it stays put when you change section.
@@ -42,7 +49,7 @@ export function SectionNav({ module, page, pushed }: Props) {
   const active = useRef<{ x: number; width: number } | null>(null);
   const viewport = useRef(0);
   const dragged = useRef(false);
-  const sections = sectionsFor(module, leads ?? [], dash?.products, isAmbassador(user?.roles ?? []));
+  const sections = sectionsFor(module, leads ?? [], dash?.products, workspaceOf(user?.roles ?? []));
 
   // Back to the shared position, moved only if the current section would be out of sight.
   const reveal = useCallback(() => {

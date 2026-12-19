@@ -4,6 +4,16 @@ import { createHash, randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/app/lib/auth";
 import { createAdminClient } from "@/app/lib/supabase/admin";
+import { verifiedMobileUser } from "@/app/lib/verified-mobile-user";
+
+type Admin = Awaited<ReturnType<typeof requireAdmin>>;
+/** The admin doing this: one a mobile route verified (presetUser: mobile only), otherwise the web session as before. */
+async function adminOf(presetUser?: Admin): Promise<Admin> {
+  const mobile = verifiedMobileUser(presetUser);
+  if (!mobile) return requireAdmin();
+  if (!mobile.roles.includes("admin")) throw new Error("Only an admin can do this.");
+  return mobile;
+}
 
 const leadServices = ["database_leads", "reference_leads", "qualified_leads", "leads", "uncategorized_leads"] as const;
 type LeadService = (typeof leadServices)[number];
@@ -25,8 +35,8 @@ function normalizeSubscriptions(input: SubscriptionInput) {
   );
 }
 
-export async function createMarketplaceLeadsApiKey(input: { name: string; subscriptions: SubscriptionInput; boundUserId?: string | null; boundRole?: string | null }) {
-  const admin = await requireAdmin();
+export async function createMarketplaceLeadsApiKey(input: { name: string; subscriptions: SubscriptionInput; boundUserId?: string | null; boundRole?: string | null }, presetUser?: Admin) {
+  const admin = await adminOf(presetUser);
   const name = input.name.trim().replace(/\s+/g, " ");
   if (!name || name.length > 100) return { ok: false as const, message: "Enter an API name between 1 and 100 characters." };
 
@@ -69,8 +79,8 @@ export async function createMarketplaceLeadsApiKey(input: { name: string; subscr
   return { ok: true as const, apiKey, message: "API key created." };
 }
 
-export async function updateMarketplaceLeadsApiKeyPermissions(input: { keyId: string; subscriptions: SubscriptionInput }) {
-  await requireAdmin();
+export async function updateMarketplaceLeadsApiKeyPermissions(input: { keyId: string; subscriptions: SubscriptionInput }, presetUser?: Admin) {
+  await adminOf(presetUser);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.keyId))
     return { ok: false as const, message: "Invalid API key." };
 
@@ -90,8 +100,8 @@ export async function updateMarketplaceLeadsApiKeyPermissions(input: { keyId: st
   return { ok: true as const, message: "API permissions updated." };
 }
 
-export async function regenerateMarketplaceLeadsApiKey(keyId: string) {
-  await requireAdmin();
+export async function regenerateMarketplaceLeadsApiKey(keyId: string, presetUser?: Admin) {
+  await adminOf(presetUser);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(keyId))
     return { ok: false as const, message: "Invalid API key." };
 
@@ -120,8 +130,8 @@ export async function refreshMarketplaceLeadsApiKeys() {
   revalidatePath("/dashboard/crm-market-place");
 }
 
-export async function setMarketplaceLeadsApiKeyStatus(keyId: string, isActive: boolean) {
-  await requireAdmin();
+export async function setMarketplaceLeadsApiKeyStatus(keyId: string, isActive: boolean, presetUser?: Admin) {
+  await adminOf(presetUser);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(keyId))
     return { ok: false as const, message: "Invalid API key." };
   const { error } = await createAdminClient().from("crm_marketplace_api_keys").update({ is_active: isActive, updated_at: new Date().toISOString() }).eq("id", keyId);

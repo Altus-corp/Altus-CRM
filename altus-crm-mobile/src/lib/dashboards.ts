@@ -4,7 +4,8 @@ import type { ToneName } from '@/constants/theme';
 // The web's dashboards for a sales executive (config.ts DASHES), in the same order.
 // `period`: has the date chip. `filters`: the lead filters change its numbers.
 export type DashboardId =
-  | 'my-day' | 'ambassador-overview' | 'my-ambassador' | 'hot' | 'calling' | 'ageing' | 'follow-ups' | 'ranking' | 'targets' | 'hygiene' | 'resolution' | 'reports' | 'best-time' | 'meetings' | 'custom';
+  | 'my-day' | 'ambassador-overview' | 'my-ambassador' | 'hot' | 'calling' | 'ageing' | 'follow-ups' | 'ranking' | 'targets' | 'hygiene' | 'resolution' | 'reports' | 'best-time' | 'meetings' | 'custom'
+  | 'ambassador-inflow' | 'assignments' | 'funnel' | 'sources' | 'speed' | 'ambassador-performance' | 'lost';
 export type DashboardDef = { id: DashboardId; label: string; icon: IconName; tone: ToneName; period?: boolean; filters?: boolean };
 
 export const DASHBOARDS: DashboardDef[] = [
@@ -31,5 +32,22 @@ export const AMBASSADOR_DASHBOARDS: DashboardDef[] = [
   { id: 'meetings', label: 'Meetings & Demos', icon: 'videocam-outline', tone: 'sky', period: true },
 ];
 
-/** A dashboard by id, from either list. */
-export const dashboardById = (id: string) => DASHBOARDS.find((d) => d.id === id) ?? AMBASSADOR_DASHBOARDS.find((d) => d.id === id);
+const sales = (id: DashboardId) => DASHBOARDS.find((d) => d.id === id) as DashboardDef;
+// An admin's dashboards (the web's DASHES for "admin", in its order): no My Day, plus the management ones.
+// Hot Pipeline is their landing page.
+export const ADMIN_DASHBOARDS: DashboardDef[] = [
+  sales('hot'), sales('calling'), sales('ageing'), sales('follow-ups'), sales('ranking'), sales('targets'),
+  { id: 'ambassador-inflow', label: 'Ambassador Lead Inflow', icon: 'people-outline', tone: 'lav', period: true },
+  { id: 'assignments', label: 'Leads Assigned per Sales Person', icon: 'layers-outline', tone: 'lav', period: true },
+  sales('hygiene'), sales('resolution'), sales('reports'),
+  { id: 'funnel', label: 'Conversion Funnel', icon: 'funnel-outline', tone: 'sky', filters: true },
+  { id: 'sources', label: 'Lead Sources', icon: 'megaphone-outline', tone: 'sage', filters: true },
+  { id: 'speed', label: 'Speed to Lead', icon: 'time-outline', tone: 'butter' },
+  sales('best-time'), sales('meetings'),
+  { id: 'ambassador-performance', label: 'Ambassador Performance', icon: 'trophy-outline', tone: 'sage', period: true },
+  { id: 'lost', label: 'Lost & DND Reasons', icon: 'ban-outline', tone: 'rose', filters: true },
+  sales('custom'),
+];
+
+/** A dashboard by id, from any of the lists. */
+export const dashboardById = (id: string) => DASHBOARDS.find((d) => d.id === id) ?? AMBASSADOR_DASHBOARDS.find((d) => d.id === id) ?? ADMIN_DASHBOARDS.find((d) => d.id === id);

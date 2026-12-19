@@ -2473,8 +2473,8 @@ export async function createManualLead(
   };
 }
 
-export async function manuallyAssignLeads(formData: FormData) {
-  const user = await requireUser();
+export async function manuallyAssignLeads(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>) {
+  const user = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
   const isAdmin = user.roles.includes("admin");
   const isSalesManager = user.roles.includes("sales_manager");
   if (!isAdmin && !isSalesManager)
@@ -3107,7 +3107,7 @@ export async function addProductToMyLead(formData: FormData) {
 // Adds another product from the Details tab without changing ownership. This
 // allows an admin, Sales Manager, or the assigned Sales Executive to keep a
 // lead's existing product work and create an additional product work record.
-export async function addProductToLeadDetails(formData: FormData) {
+export async function addProductToLeadDetails(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>) {
   const leadId = String(formData.get("leadId") ?? "");
   const sourceAssignmentId = String(formData.get("sourceAssignmentId") ?? "");
   const productId = String(formData.get("productId") ?? "");
@@ -3117,6 +3117,7 @@ export async function addProductToLeadDetails(formData: FormData) {
   const { supabase, lead: sourceAssignment, userId } = await getEditableLead(
     leadId,
     sourceAssignmentId,
+    verifiedMobileUser(presetUser),
   );
   const { data: product, error: productError } = await supabase
     .from("lead_products")
@@ -3129,7 +3130,7 @@ export async function addProductToLeadDetails(formData: FormData) {
     .select("id, assigned_to, is_active, removed_from_crm").eq("lead_id", leadId).eq("product_id", productId).maybeSingle();
   if (removedError && removedError.code !== "42703" && removedError.code !== "PGRST204") throw new Error(removedError.message);
   if (removed && !removed.is_active && removed.removed_from_crm) {
-    const actor = await requireUser();
+    const actor = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
     const team = actor.roles.includes("sales_manager") ? await getSalesManagerTeamMemberIds(actor.userId) : [];
     if (!actor.roles.includes("admin") && removed.assigned_to !== actor.userId && !team.includes(removed.assigned_to ?? "")) throw new Error("Only the product owner, their manager, or an admin can restore this product.");
     const { error } = await supabase.from("lead_product_assignments").update({ is_active: true, removed_from_crm: false, updated_at: new Date().toISOString() }).eq("id", removed.id).eq("is_active", false).eq("removed_from_crm", true);
@@ -3225,14 +3226,14 @@ async function getEditableLead(leadId: string, assignmentId: string, presetUser?
   return { supabase, lead: assignment, contact: lead, userId: user.userId };
 }
 
-export async function saveLeadChannelPartners(formData: FormData): Promise<{ ok: boolean; message: string }> {
-  const user = await requireUser();
+export async function saveLeadChannelPartners(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
+  const user = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
   if (isAmbassadorWorkspace(user.roles)) return { ok: false, message: "Ambassadors cannot change Channel Partner selections." };
   const leadId = String(formData.get("leadId") ?? "");
   const assignmentId = String(formData.get("assignmentId") ?? "");
   const ids = [...new Set(formData.getAll("ambassadorIds").map(String))];
   if (ids.length > 100 || ids.some((id) => !/^[0-9a-f-]{36}$/i.test(id))) return { ok: false, message: "Choose valid Ambassadors." };
-  const { supabase, lead: assignment } = await getEditableLead(leadId, assignmentId);
+  const { supabase, lead: assignment } = await getEditableLead(leadId, assignmentId, user);
   if (ids.length) {
     const [roles, profiles] = await Promise.all([
       supabase.from("user_roles").select("user_id").eq("role", "ambassador").in("user_id", ids),
@@ -3377,14 +3378,14 @@ export async function createLeadNote(formData: FormData, presetUser?: Awaited<Re
   revalidatePath("/dashboard/team-leads");
 }
 
-export async function updateLeadNote(formData: FormData): Promise<{ ok: boolean; message: string }> {
+export async function updateLeadNote(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
   const activityId = String(formData.get("activityId") ?? "");
   const leadId = String(formData.get("leadId") ?? "");
   const assignmentId = String(formData.get("assignmentId") ?? "");
   const note = String(formData.get("note") ?? "").trim();
   if (!activityId || !note || note.length > 2000)
     return { ok: false, message: "Write a note of up to 2,000 characters." };
-  const viewer = await requireUser();
+  const viewer = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
   const { supabase, userId } = await getEditableLead(leadId, assignmentId, viewer);
   const { data: existing, error: existingError } = await supabase
     .from("lead_activities")
@@ -3436,8 +3437,8 @@ export type MergeLeadCandidate = {
 
 /** Lets a sales person, their manager, or an admin find another lead to merge the given
  * one into, by name/phone/email. Excludes the lead itself and anything already merged away. */
-export async function searchLeadMergeCandidates(leadId: string, query: string): Promise<MergeLeadCandidate[]> {
-  const user = await requireUser();
+export async function searchLeadMergeCandidates(leadId: string, query: string, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<MergeLeadCandidate[]> {
+  const user = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
   const term = query.trim();
   if (!leadId || term.length < 2) return [];
   const supabase = createAdminClient();
@@ -3475,12 +3476,12 @@ export async function searchLeadMergeCandidates(leadId: string, query: string): 
  * secondary contact, its product assignments and activity history move onto the primary
  * (so the timeline reads as one, in date order), and the absorbed lead is marked merged
  * rather than deleted, so anything that still points at its id keeps resolving. */
-export async function mergeLeads(formData: FormData): Promise<{ ok: boolean; message: string }> {
+export async function mergeLeads(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
   const primaryLeadId = String(formData.get("primaryLeadId") ?? "");
   const absorbedLeadId = String(formData.get("absorbedLeadId") ?? "");
   if (!primaryLeadId || !absorbedLeadId || primaryLeadId === absorbedLeadId)
     return { ok: false, message: "Choose two different leads to merge." };
-  const user = await requireUser();
+  const user = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
   const supabase = createAdminClient();
 
   const [{ data: primary, error: primaryError }, { data: absorbed, error: absorbedError }] = await Promise.all([
@@ -3634,8 +3635,8 @@ export async function mergeLeads(formData: FormData): Promise<{ ok: boolean; mes
  * the first place, so they vanished once that lead was marked merged and closed. This pulls
  * all of it onto the primary's oldest assignment. Only runs for a lead with a recorded merge
  * (lead_merges); safe to call again — it's a no-op once everything is already combined. */
-export async function resyncMergedLeadHistory(leadId: string): Promise<{ ok: boolean; message: string }> {
-  const user = await requireUser();
+export async function resyncMergedLeadHistory(leadId: string, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
+  const user = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
   const supabase = createAdminClient();
   if (!(await canMergeLead(supabase, leadId, user)))
     return { ok: false, message: "You can only do this for a lead assigned to you, your team, or — if unassigned — as an admin." };
@@ -3734,8 +3735,11 @@ export async function grantLeadHistoryAccess(
   leadId: string,
   restrictedUserId: string,
   input: { level: "full" } | { level: "range"; rangeStart: string; rangeEnd: string },
+  presetUser?: Awaited<ReturnType<typeof requireUser>>,
 ): Promise<{ ok: boolean; message: string }> {
-  const admin2 = await requireAdmin();
+  const mobileAdmin = verifiedMobileUser(presetUser); // presetUser: mobile only
+  if (mobileAdmin && !mobileAdmin.roles.includes("admin")) return { ok: false, message: "Only an admin can grant history access." };
+  const admin2 = mobileAdmin ?? await requireAdmin();
   if (input.level === "range" && (!input.rangeStart || !input.rangeEnd)) {
     return { ok: false, message: "Choose both a start and end date." };
   }
@@ -3851,9 +3855,9 @@ export async function createLeadProposal(formData: FormData, presetUser?: Awaite
 
 /** Only an admin may approve (or un-approve) a proposal — the Clients send icons on this row stay disabled
  * everywhere else in the UI until approved is true, but this is the actual enforcement. */
-export async function setLeadProposalApproval(formData: FormData): Promise<{ ok: boolean; message: string }> {
+export async function setLeadProposalApproval(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
   try {
-    const user = await requireUser();
+    const user = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
     if (!user.roles.includes("admin")) throw new Error("Only an admin can approve a proposal.");
     const proposalId = String(formData.get("proposalId") ?? "");
     const approved = String(formData.get("approved") ?? "") === "true";
@@ -4349,11 +4353,12 @@ async function resolveAltusCallerAttribution(callerEmails: (string | undefined)[
 
 export async function syncLeadCallTranscripts(
   formData: FormData,
+  presetUser?: Awaited<ReturnType<typeof requireUser>>,
 ): Promise<{ ok: boolean; message: string; synced?: number }> {
   const leadId = String(formData.get("leadId") ?? "");
   const assignmentId = String(formData.get("assignmentId") ?? "");
   if (!leadId) return { ok: false, message: "Lead is required." };
-  const { supabase, userId } = await getEditableLead(leadId, assignmentId);
+  const { supabase, userId } = await getEditableLead(leadId, assignmentId, verifiedMobileUser(presetUser));
   const [
     { data: lead, error: leadError },
     { data: authResult, error: authError },

@@ -1,7 +1,9 @@
 "use server";
 // Server actions for Give & Ask backed by Supabase (`bni-contacts`, `bni_gives`, `bni_asks`, `bni_crm_leads`); document binaries live on the cPanel CDN, not Supabase.
-import { updateTag } from "next/cache";
+import { revalidateTag, updateTag } from "next/cache";
 import { requireUser } from "@/app/lib/auth";
+import type { MobileUser } from "@/app/lib/auth-token";
+import { verifiedMobileUser } from "@/app/lib/verified-mobile-user";
 import type { BulkRecord } from "./bulk";
 import { EMPTY_DB, GIVE_ASK_CACHE_TAG, fetchDbFromSupabase, getCachedDb } from "./db-server";
 import {
@@ -23,11 +25,17 @@ const CACHE_TAG = GIVE_ASK_CACHE_TAG;
 function invalidateDbCache() {
   try {
     updateTag(CACHE_TAG);
-  } catch { /* ignore outside request context */ }
+  } catch {
+    // updateTag only works in a Server Action; a mobile API route (Route Handler) refreshes the same cache
+    // through revalidateTag so the web sees the change too. Still ignored outside any request.
+    try { revalidateTag(CACHE_TAG, { expire: 0 }); } catch { /* ignore outside request context */ }
+  }
 }
 
-async function safeResult(fn: () => Promise<Omit<ServerResult, "configured">>): Promise<ServerResult> {
-  await requireUser();
+// presetUser: the signed-in user of the mobile app (app/api/mobile/marketing/give-ask). The web passes nothing
+// and keeps requireUser(), exactly as before.
+async function safeResult(fn: () => Promise<Omit<ServerResult, "configured">>, presetUser?: MobileUser): Promise<ServerResult> {
+  await (verifiedMobileUser(presetUser) ?? requireUser());
   if (!isSupabaseConfigured()) {
     return { db: EMPTY, configured: false, unchanged: true, error: "Supabase is not configured." };
   }
@@ -40,8 +48,8 @@ async function safeResult(fn: () => Promise<Omit<ServerResult, "configured">>): 
   }
 }
 
-export async function loadGiveAskStateAction(): Promise<ServerResult> {
-  await requireUser();
+export async function loadGiveAskStateAction(presetUser?: MobileUser): Promise<ServerResult> {
+  await (verifiedMobileUser(presetUser) ?? requireUser()); // presetUser: mobile only
   if (!isSupabaseConfigured()) {
     return { db: EMPTY, configured: false };
   }
@@ -52,7 +60,7 @@ export async function loadGiveAskStateAction(): Promise<ServerResult> {
   }
 }
 
-export async function saveIntroducerAction(id: string | null, input: IntroducerInput): Promise<ServerResult> {
+export async function saveIntroducerAction(id: string | null, input: IntroducerInput, presetUser?: MobileUser): Promise<ServerResult> {
   return safeResult(async () => {
     const fn = input.fn.trim();
     const ln = input.ln.trim();
@@ -107,10 +115,10 @@ export async function saveIntroducerAction(id: string | null, input: IntroducerI
 
     invalidateDbCache();
     return { db: await fetchDbFromSupabase(), id: savedId ?? undefined };
-  });
+  }, presetUser);
 }
 
-export async function deleteIntroducerAction(id: string): Promise<ServerResult> {
+export async function deleteIntroducerAction(id: string, presetUser?: MobileUser): Promise<ServerResult> {
   return safeResult(async () => {
     const sb = getSupabaseServerClient();
     // Documents live on the CDN now, not Supabase Storage, so there's no storage object to clean up here.
@@ -120,10 +128,10 @@ export async function deleteIntroducerAction(id: string): Promise<ServerResult> 
 
     invalidateDbCache();
     return { db: await fetchDbFromSupabase() };
-  });
+  }, presetUser);
 }
 
-export async function addGiveAction(contactId: string, draft: Draft, lead: boolean): Promise<ServerResult> {
+export async function addGiveAction(contactId: string, draft: Draft, lead: boolean, presetUser?: MobileUser): Promise<ServerResult> {
   return safeResult(async () => {
     const fn = draft.fn.trim();
     const ln = draft.ln.trim();
@@ -173,10 +181,10 @@ export async function addGiveAction(contactId: string, draft: Draft, lead: boole
 
     invalidateDbCache();
     return { db: await fetchDbFromSupabase(), sent: lead };
-  });
+  }, presetUser);
 }
 
-export async function setGiveLeadAction(contactId: string, giveId: string, on: boolean): Promise<ServerResult> {
+export async function setGiveLeadAction(contactId: string, giveId: string, on: boolean, presetUser?: MobileUser): Promise<ServerResult> {
   return safeResult(async () => {
     const sb = getSupabaseServerClient();
     const [{ data: give, error: gErr }, { data: contact, error: cErr }] = await Promise.all([
@@ -217,10 +225,10 @@ export async function setGiveLeadAction(contactId: string, giveId: string, on: b
 
     invalidateDbCache();
     return { db: await fetchDbFromSupabase() };
-  });
+  }, presetUser);
 }
 
-export async function deleteGiveAction(contactId: string, giveId: string): Promise<ServerResult> {
+export async function deleteGiveAction(contactId: string, giveId: string, presetUser?: MobileUser): Promise<ServerResult> {
   return safeResult(async () => {
     const sb = getSupabaseServerClient();
     await sb.from(BNI_LEADS_TABLE).delete().eq("give_id", giveId);
@@ -228,10 +236,10 @@ export async function deleteGiveAction(contactId: string, giveId: string): Promi
     if (error) throw new Error(error.message);
     invalidateDbCache();
     return { db: await fetchDbFromSupabase() };
-  });
+  }, presetUser);
 }
 
-export async function addAskAction(contactId: string, draft: Draft): Promise<ServerResult> {
+export async function addAskAction(contactId: string, draft: Draft, presetUser?: MobileUser): Promise<ServerResult> {
   return safeResult(async () => {
     const fn = draft.fn.trim();
     const ln = draft.ln.trim();
@@ -249,20 +257,20 @@ export async function addAskAction(contactId: string, draft: Draft): Promise<Ser
     if (error) throw new Error(error.message);
     invalidateDbCache();
     return { db: await fetchDbFromSupabase() };
-  });
+  }, presetUser);
 }
 
-export async function deleteAskAction(contactId: string, askId: string): Promise<ServerResult> {
+export async function deleteAskAction(contactId: string, askId: string, presetUser?: MobileUser): Promise<ServerResult> {
   return safeResult(async () => {
     const sb = getSupabaseServerClient();
     const { error } = await sb.from(BNI_ASKS_TABLE).delete().eq("id", askId).eq("contact_id", contactId);
     if (error) throw new Error(error.message);
     invalidateDbCache();
     return { db: await fetchDbFromSupabase() };
-  });
+  }, presetUser);
 }
 
-export async function importBulkAction(kind: BulkKind, records: BulkRecord[]): Promise<ServerResult> {
+export async function importBulkAction(kind: BulkKind, records: BulkRecord[], presetUser?: MobileUser): Promise<ServerResult> {
   return safeResult(async () => {
     const valid = records.filter((r) => !r.errs.length);
     if (!valid.length) return { db: EMPTY, unchanged: true, n: 0, leads: 0 };
@@ -354,7 +362,7 @@ export async function importBulkAction(kind: BulkKind, records: BulkRecord[]): P
 
     invalidateDbCache();
     return { db: await fetchDbFromSupabase(), n, leads };
-  });
+  }, presetUser);
 }
 
 export async function loadDemoSupabaseAction(): Promise<ServerResult> {
