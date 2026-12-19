@@ -196,7 +196,42 @@ async function embedPublicImage(doc: PDFDocument, relativePath: string): Promise
   } catch { return null; }
 }
 
-export async function generateAmbassadorAgreementPdf(data: AgreementData): Promise<Uint8Array> {
+/** Standard PDF fonts only encode WinAnsi (Latin-1 + cp1252 extras). Ambassador fields come straight from
+ * the AltusCorp website and can include other scripts (e.g. an address typed in Hindi) that would otherwise
+ * throw when drawn — those characters are dropped here rather than crashing PDF generation. */
+function winAnsiSafe(value: string): string {
+  return value
+    .replace(/[^\x20-\x7E\u00A0-\u00FF]/g, "")
+    .replace(/ {2,}/g, " ")
+    .replace(/\s*,(\s*,)+/g, ",")
+    .replace(/^[\s,]+|[\s,]+$/g, "")
+    .trim();
+}
+const safe = <T extends string | null>(value: T): T => (value == null ? value : (winAnsiSafe(value) as T));
+
+export async function generateAmbassadorAgreementPdf(rawData: AgreementData): Promise<Uint8Array> {
+  const data: AgreementData = {
+    ...rawData,
+    entityType: safe(rawData.entityType),
+    ambassadorDisplayName: safe(rawData.ambassadorDisplayName),
+    legalName: safe(rawData.legalName),
+    designation: safe(rawData.designation),
+    address: safe(rawData.address),
+    email: safe(rawData.email),
+    contactNumber: safe(rawData.contactNumber),
+    pan: safe(rawData.pan),
+    gstin: safe(rawData.gstin),
+    aadhaar: safe(rawData.aadhaar),
+    bank: {
+      bankName: safe(rawData.bank.bankName),
+      accountHolderName: safe(rawData.bank.accountHolderName),
+      accountNumber: safe(rawData.bank.accountNumber),
+      ifscCode: safe(rawData.bank.ifscCode),
+      invoiceEmail: safe(rawData.bank.invoiceEmail),
+    },
+    altusSignatoryName: safe(rawData.altusSignatoryName),
+    altusSignatoryDesignation: safe(rawData.altusSignatoryDesignation),
+  };
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
