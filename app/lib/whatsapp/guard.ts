@@ -7,6 +7,8 @@ import "server-only";
 // whole module depends on — if a new endpoint queries by a client-supplied whatsapp_account_id without
 // coming through here, the isolation guarantee is gone.
 import { requireUser } from "@/app/lib/auth";
+import type { MobileUser } from "@/app/lib/auth-token";
+import { verifiedMobileUser } from "@/app/lib/verified-mobile-user";
 import type { AppRole } from "@/app/lib/roles";
 import { WA, WA_ADMIN_ROLES, WA_ROLES } from "./config";
 import { isMissingTable, waDb } from "./db";
@@ -17,13 +19,14 @@ export class WaError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
 }
 
-export async function requireWaUser(): Promise<WaUser> {
+export async function requireWaUser(presetUser?: MobileUser): Promise<WaUser> {
   // requireUser() answers a missing session with redirect("/login"), which is right for a page and
   // useless to a fetch or a server action: the caller gets an opaque throw instead of a status it can
   // act on. Translated here once, so every route and action in this module reports 401 — the same answer
   // the CRM's other JSON endpoints give (app/api/give-and-ask/documents/ticket).
-  let user: Awaited<ReturnType<typeof requireUser>>;
-  try { user = await requireUser(); }
+  let user: { userId: string; roles: readonly string[] };
+  const mobile = verifiedMobileUser(presetUser); // presetUser: mobile only
+  try { user = mobile ?? await requireUser(); }
   catch { throw new WaError("Your session has expired. Sign in again.", 401); }
   const roles = user.roles as AppRole[];
   if (!roles.some((r) => (WA_ROLES as readonly string[]).includes(r))) throw new WaError("You do not have access to WhatsApp Marketing.", 403);

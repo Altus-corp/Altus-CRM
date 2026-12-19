@@ -5,13 +5,14 @@ import { DASH_LISTS, Dashboard } from '@/components/dashboards';
 import { LeadPage } from '@/components/lead-page';
 import { SalesPersonCard } from '@/components/my-ambassador';
 import { SectionNav } from '@/components/section-nav';
-import { AMBASSADOR_DASHBOARDS, DASHBOARDS } from '@/lib/dashboards';
+import { ADMIN_DASHBOARDS, AMBASSADOR_DASHBOARDS, DASHBOARDS } from '@/lib/dashboards';
 import { useAuth } from '@/lib/auth-context';
 import { useData } from '@/lib/data-context';
 import { isLive } from '@/lib/table';
-import { isAmbassador } from '@/types/api';
+import { workspaceOf } from '@/types/api';
 
 const list = DASH_LISTS['my-day'];
+const hot = DASH_LISTS.hot;
 const FIELDS = ['company', 'stage', 'bucket', 'resolution', 'owner', 'lastCalledAt', 'nextFollowUp'];
 const AMBASSADOR_FIELDS = ['company', 'product', 'stage', 'resolution', 'lastCalledAt', 'nextFollowUp'];
 
@@ -20,7 +21,8 @@ const AMBASSADOR_FIELDS = ['company', 'product', 'stage', 'resolution', 'lastCal
 export default function HomeScreen() {
   const { leads } = useData();
   const { user } = useAuth();
-  if (isAmbassador(user?.roles ?? [])) {
+  const who = workspaceOf(user?.roles ?? []);
+  if (who === 'ambassador') {
     return (
       <View style={styles.flex}>
         <AppHeader module="dashboards" />
@@ -39,6 +41,16 @@ export default function HomeScreen() {
           )}
         />
         <SectionNav module="dashboards" page="ambassador-overview" />
+      </View>
+    );
+  }
+  // An admin lands on Focus Now · Hot Pipeline over the whole CRM, as on the web.
+  if (who === 'admin') {
+    return (
+      <View style={styles.flex}>
+        <AppHeader module="dashboards" />
+        <LeadPage pid="dash-hot" fields={FIELDS} rows={leads ?? []} pick={hot?.pick} group={hot?.group} sort={hot?.sort} empty={hot?.empty} top={(rows, state) => <Dashboard def={ADMIN_DASHBOARDS[0]} leads={rows} people={state.owner} />} />
+        <SectionNav module="dashboards" page="hot" />
       </View>
     );
   }

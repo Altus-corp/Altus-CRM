@@ -1,22 +1,27 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { EditSheet } from '@/components/edit-sheet';
 import { LogCall } from '@/components/log-call';
+import { OwnerPicker } from '@/components/owner-sheet';
 import { Sheet, SheetRow } from '@/components/sheet';
-import { EmptyNotice } from '@/components/states';
+import { EmptyNotice, ErrorNotice } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
 import { Tones } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useServerData } from '@/lib/ambassador-workspace';
 import { api, type ApiResult } from '@/lib/api-client';
+import { useAuth } from '@/lib/auth-context';
+import { adminAssign, bulkAddPartners, bulkAddProduct, channelPartners, leadProducts } from '@/lib/crm-actions';
 import { useData } from '@/lib/data-context';
 import { fdateFull } from '@/lib/format';
 import { leadSections, type DetailField } from '@/lib/lead-detail';
 import { normResolution } from '@/lib/metrics';
 import { deployed, NOT_ON_SERVER } from '@/lib/new-leads';
 import { productLabel } from '@/lib/table';
-import type { MyLeadRow } from '@/types/api';
+import { personName } from '@/lib/team-metrics';
+import { isAdmin, type MyLeadRow } from '@/types/api';
 
 // The web's "Change field" for selected leads. Each lead is saved by itself through the same endpoints as a single
 // edit, so the server's checks and the activity log are the same, and one refused lead doesn't hold up the rest.
@@ -73,6 +78,11 @@ export function BulkChange({ leads: selected, onClose, onDone }: Props) {
   const [search, setSearch] = useState('');
   const [field, setField] = useState<DetailField | null>(null);
   const [outcome, setOutcome] = useState(false);
+  const [owner, setOwner] = useState(false);
+  const [adding, setAdding] = useState<'product' | 'partners' | null>(null);
+  const { user } = useAuth();
+  const admin = isAdmin(user?.roles ?? []);
+  const team = dash?.people ?? [];
   const [job, setJob] = useState<Job | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const stopped = useRef(false);
@@ -211,6 +221,57 @@ export function BulkChange({ leads: selected, onClose, onDone }: Props) {
     );
   }
 
+  // Admin: the web's "Sales person" change — reassign, give unassigned leads to someone, or return them to the pool.
+  const giveTo = (id: string | null) => {
+    setOwner(false);
+    setJob({
+      label: 'Sales person',
+      value: id ? personName(team, id) : 'Unassigned pool',
+      targets: leads.filter((l) => (l.ownerId ?? null) !== id),
+      note: id ? undefined : 'They leave their sales person and wait in the unassigned pool.',
+      send: (l) => (id ? adminAssign(l.ownerId ? 'reassign' : 'assign', [l.assignmentId], id) : adminAssign('pool', [l.assignmentId])),
+    });
+  };
+  if (owner) return <OwnerPicker onPick={giveTo} onClose={() => setOwner(false)} />;
+  // Admin: the web's bulk "Add value" — another product (existing products, stage history and owner kept), or
+  // Ambassadors linked as Channel Partners (the ones already linked stay). Same server actions as the web.
+  const target = (l: MyLeadRow) => [{ leadId: l.leadId, assignmentId: l.assignmentId }];
+  if (adding === 'product') {
+    return (
+      <ProductPicker
+        assignmentId={leads[0].assignmentId}
+        onClose={() => setAdding(null)}
+        onPick={(p) => {
+          setAdding(null);
+          setJob({
+            label: 'Add product',
+            value: productLabel(p.code),
+            targets: [...new Map(leads.map((l) => [l.leadId, l])).values()],
+            note: 'Their existing products, stage history and sales person stay as they are. A lead that already has this product is skipped.',
+            send: (l) => bulkAddProduct(target(l), p.id),
+          });
+        }}
+      />
+    );
+  }
+  if (adding === 'partners') {
+    return (
+      <PartnerPicker
+        assignmentId={leads[0].assignmentId}
+        onClose={() => setAdding(null)}
+        onPick={(picked) => {
+          setAdding(null);
+          setJob({
+            label: 'Add Ambassadors',
+            value: picked.map((p) => p.name).join(', '),
+            targets: [...new Map(leads.map((l) => [l.leadId, l])).values()],
+            note: "Ambassadors already linked stay linked. A lead may move to a new Ambassador's own sales person, as on the web.",
+            send: (l) => bulkAddPartners(target(l), picked.map((p) => p.id)),
+          });
+        }}
+      />
+    );
+  }
   if (field) return <EditSheet field={field} saveLabel="Next" onClose={() => setField(null)} onSaved={(values) => choose(field, values)} />;
   if (outcome) {
     const back = () => setOutcome(false);
@@ -247,6 +308,9 @@ export function BulkChange({ leads: selected, onClose, onDone }: Props) {
           {oneProduct ? `${leads[0].product ? `${productLabel(leads[0].product)} leads. ` : ''}Choose what to change.` : 'Life cycle and activity resolution differ per product. To change those, select leads of one product.'}
         </ThemedText>
       </View>
+      {admin && 'sales person'.includes(term) && <SheetRow label="Sales person" trailing={<Now text={now((l) => l.owner ?? 'Unassigned')} />} onPress={() => setOwner(true)} />}
+      {admin && 'add product'.includes(term) && <SheetRow label="Add product" trailing={<Now text="Keeps existing" />} onPress={() => setAdding('product')} />}
+      {admin && 'add ambassadors channel partner'.includes(term) && <SheetRow label="Add Ambassadors" trailing={<Now text="Channel Partner" />} onPress={() => setAdding('partners')} />}
       {showOutcome && <SheetRow label="Activity resolution" trailing={<Now text={now((l) => l.resolution ?? '')} />} onPress={() => setOutcome(true)} />}
       {sections.map((s) => (
         <View key={s.title}>
@@ -254,7 +318,47 @@ export function BulkChange({ leads: selected, onClose, onDone }: Props) {
           {s.fields.map((f) => <SheetRow key={f.key} label={f.label} trailing={<Now text={now((l) => valueOf(l, f.key))} />} onPress={() => open(f)} />)}
         </View>
       ))}
-      {!sections.length && !showOutcome && <EmptyNotice text={term ? 'No field has this name.' : 'The fields could not be loaded. Pull the list down to refresh.'} />}
+      {!sections.length && !showOutcome && !admin && <EmptyNotice text={term ? 'No field has this name.' : 'The fields could not be loaded. Pull the list down to refresh.'} />}
+    </Sheet>
+  );
+}
+
+function ProductPicker({ assignmentId, onPick, onClose }: { assignmentId: string; onPick: (p: { id: string; code: string }) => void; onClose: () => void }) {
+  const load = useCallback(() => leadProducts(assignmentId), [assignmentId]);
+  const { data, error, loading } = useServerData(load);
+  return (
+    <Sheet title="Add product" onClose={onClose}>
+      {loading && !data ? <ActivityIndicator style={styles.form} /> : !data ? <View style={styles.form}><ErrorNotice message={error ?? 'Unable to load the products.'} /></View> : (
+        data.available.map((p) => <SheetRow key={p.id} label={productLabel(p.code)} onPress={() => onPick(p)} />)
+      )}
+    </Sheet>
+  );
+}
+
+function PartnerPicker({ assignmentId, onPick, onClose }: { assignmentId: string; onPick: (picked: { id: string; name: string }[]) => void; onClose: () => void }) {
+  const theme = useTheme();
+  const load = useCallback(() => channelPartners(assignmentId), [assignmentId]);
+  const { data, error, loading } = useServerData(load);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const options = data?.options ?? [];
+  const shown = options.filter((o) => !q || o.name.toLowerCase().includes(q) || picked.includes(o.id));
+  const toggle = (id: string) => setPicked(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
+  return (
+    <Sheet
+      title="Add Ambassadors"
+      onClose={onClose}
+      footer={<><Action label="Back" plain onPress={onClose} />{picked.length > 0 && <Action label={`Next (${picked.length})`} onPress={() => onPick(options.filter((o) => picked.includes(o.id)))} />}</>}>
+      {loading && !data ? <ActivityIndicator style={styles.form} /> : !data ? <View style={styles.form}><ErrorNotice message={error ?? 'Ambassador users could not be loaded.'} /></View> : (
+        <>
+          <View style={styles.form}>
+            <TextInput value={query} onChangeText={setQuery} placeholder="Search Ambassadors…" placeholderTextColor={theme.faint} autoCorrect={false} style={[styles.input, { color: theme.text, borderColor: theme.border }]} />
+          </View>
+          {shown.map((o) => <SheetRow key={o.id} icon={picked.includes(o.id) ? 'checkbox' : 'square-outline'} active={picked.includes(o.id)} label={o.name} onPress={() => toggle(o.id)} />)}
+          {!options.length && <EmptyNotice text="No active Ambassadors found." />}
+        </>
+      )}
     </Sheet>
   );
 }

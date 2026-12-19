@@ -5,7 +5,7 @@ import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { ADD_LEAD_SPACE, AddLeadButton } from '@/components/add-lead';
 import { AppHeader } from '@/components/app-header';
 import { ArrangeList, DashPanel, SmallButton } from '@/components/dash-ui';
-import { CUSTOM_PALETTE, DASH_LISTS, Dashboard } from '@/components/dashboards';
+import { ADMIN_PALETTE, CUSTOM_PALETTE, DASH_LISTS, Dashboard } from '@/components/dashboards';
 import { FilterBar, PeriodChip } from '@/components/filter-bar';
 import { LeadPage } from '@/components/lead-page';
 import { SectionNav } from '@/components/section-nav';
@@ -18,7 +18,8 @@ import { useAuth } from '@/lib/auth-context';
 import { useData } from '@/lib/data-context';
 import { useSavedList } from '@/lib/prefs';
 import type { ModuleId } from '@/lib/sections';
-import { LEAD_FILTERS, applyFilters, type FilterState } from '@/lib/table';
+import { ADMIN_LEAD_FILTERS, LEAD_FILTERS, OWNER_FILTER, applyFilters, type FilterState } from '@/lib/table';
+import { isAdmin } from '@/types/api';
 
 export default function DashboardScreen() {
   // Sales and Ambassadors each show one of the dashboards too, as a section of their own.
@@ -48,7 +49,7 @@ export default function DashboardScreen() {
           sort={list.sort}
           empty={list.empty}
           fieldLabels={id === 'hygiene' ? Object.fromEntries((dash?.hygiene ?? []).map((h) => [h.key, h.label])) : undefined}
-          top={(rows) => <Dashboard def={def} leads={rows} />}
+          top={(rows, state) => <Dashboard def={def} leads={rows} people={state.owner} />}
         />
       ) : (
         <View style={styles.flex}>
@@ -64,7 +65,12 @@ export default function DashboardScreen() {
 /** Dashboards without a lead list below them, including the one you put together yourself. */
 function NumbersPage({ def }: { def: DashboardDef }) {
   const theme = useTheme();
+  const { user } = useAuth();
   const { loaded, leads, error, refreshing, refresh } = useData();
+  // An admin can narrow any dashboard to some sales people, as on the web.
+  const admin = isAdmin(user?.roles ?? []);
+  const allFilters = admin ? ADMIN_LEAD_FILTERS : LEAD_FILTERS;
+  const palette = admin ? ADMIN_PALETTE : CUSTOM_PALETTE;
   const [period, setPeriod] = useState('today');
   const [filters, setFilters] = useState<FilterState>({});
   const [picked, setPicked] = useSavedList('altus:custom-dash-sections');
@@ -73,9 +79,9 @@ function NumbersPage({ def }: { def: DashboardDef }) {
   const custom = def.id === 'custom';
 
   if (!loaded) return <LoadingView />;
-  const defs = custom ? LEAD_FILTERS.filter((f) => chips.includes(f.key)) : def.filters ? LEAD_FILTERS : [];
+  const defs = custom ? allFilters.filter((f) => chips.includes(f.key)) : def.filters ? allFilters : admin ? [OWNER_FILTER] : [];
   const rows = applyFilters(leads ?? [], defs, filters);
-  const sections = picked.map((id) => CUSTOM_PALETTE.find((d) => d.id === id)).filter((d) => !!d);
+  const sections = picked.map((id) => palette.find((d) => d.id === id)).filter((d) => !!d);
 
   return (
     <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={theme.accent} colors={[theme.accent]} />}>
@@ -93,9 +99,9 @@ function NumbersPage({ def }: { def: DashboardDef }) {
         }
       />
       {!custom ? (
-        <Dashboard def={def} leads={rows} period={period} />
+        <Dashboard def={def} leads={rows} period={period} people={filters.owner} />
       ) : sections.length ? (
-        sections.map((d) => <Dashboard key={d.id} def={d} leads={rows} period={period} listButton />)
+        sections.map((d) => <Dashboard key={d.id} def={d} leads={rows} period={period} listButton people={filters.owner} />)
       ) : (
         <DashPanel icon={def.icon} tone={def.tone} title={def.label}>
           <EmptyNotice text="No dashboards selected — tap Customize to add some." actionLabel="Customize" onAction={() => setCustomising(true)} />
@@ -104,10 +110,10 @@ function NumbersPage({ def }: { def: DashboardDef }) {
       {customising && (
         <Sheet title="Customize dashboard" onClose={() => setCustomising(false)}>
           <ThemedText style={styles.heading} themeColor="textSecondary">Dashboards · tap to add, arrows to reorder</ThemedText>
-          <ArrangeList toggle options={CUSTOM_PALETTE.map((d) => ({ key: d.id, label: d.label }))} picked={picked} onChange={setPicked} />
+          <ArrangeList toggle options={palette.map((d) => ({ key: d.id, label: d.label }))} picked={picked} onChange={setPicked} />
           <ThemedText style={styles.heading} themeColor="textSecondary">Filters to show</ThemedText>
           {/* The chips keep their usual order, so only on/off matters here. */}
-          {LEAD_FILTERS.map((f) => {
+          {allFilters.map((f) => {
             const on = chips.includes(f.key);
             return (
               <View key={f.key} style={styles.chipRow}>

@@ -35,6 +35,9 @@ function RootLayoutNav() {
       <Stack.Screen name="lead/[assignmentId]/index" options={{ headerShown: false }} />
       <Stack.Screen name="insights/[id]" options={{ headerShown: false, animation: 'none' }} />
       <Stack.Screen name="sales/[page]" options={{ headerShown: false, animation: 'none' }} />
+      <Stack.Screen name="admin/[page]" options={{ headerShown: false, animation: 'none' }} />
+      <Stack.Screen name="control/[page]" options={{ headerShown: false, animation: 'none' }} />
+      <Stack.Screen name="marketing/[page]" options={{ headerShown: false, animation: 'none' }} />
       <Stack.Screen name="notifications" options={{ headerShown: false }} />
       <Stack.Screen name="new-lead" options={{ headerShown: false, gestureEnabled: false }} />
       <Stack.Screen name="find-leads" options={{ headerShown: false }} />

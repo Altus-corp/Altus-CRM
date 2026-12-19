@@ -8,6 +8,7 @@ const IST = 5.5 * 3_600_000;
 
 /** Whole 24-hour blocks since a moment, negative for the future — the web's daysSince(). */
 export const daysSince = (iso: string | null | undefined) => (iso ? Math.floor((Date.now() - Date.parse(iso)) / DAY) : null);
+export const isFuture = (iso: string) => Date.parse(iso) > Date.now();
 
 /* ---------- Date filter: calendar ranges in Indian time ---------- */
 export const PERIODS = [
@@ -161,7 +162,7 @@ const withResolution = (leads: MyLeadRow[], resolutions: string[]) => {
   return leads.filter((l) => l.resolution && names.has(normResolution(l.resolution)));
 };
 
-const ACTIVITY_TARGET_GROUPS = [
+export const ACTIVITY_TARGET_GROUPS = [
   { key: 'pitched', label: 'Pitched / Meeting / Demo Given', resolutions: ['pitched', 'meeting scheduled', 'meeting done', 'demo given', 'demo done', 'demo scheduled', 'redemo done'] },
   { key: 'proposal', label: 'Proposal Sent / Agreement Sent', resolutions: ['proposal sent', 'agreement sent'] },
   { key: 'delivered', label: 'Delivered / Proposal Signed / Agreement Signed/Waived / Registered', resolutions: ['delivered', 'proposal signed', 'proposal signed/paid', 'agreement signed/waived', 'agreement signed', 'registered', 'converted'] },
@@ -173,13 +174,15 @@ const weekly = (target: number, range: DateRange) => Math.max(1, Math.round((tar
 const demosDone = (meetings: MeetingEvent[], range: DateRange) => meetings.filter((m) => Date.parse(m.at) <= Date.now() && inRange(m.at, range));
 export const demoProgress = (data: DashboardData, t: MyTargets, range: DateRange) => ({ done: demosDone(data.meetings, range).length, target: weekly(t.demos, range) });
 
-export function targetRows(leads: MyLeadRow[], data: DashboardData, t: MyTargets, range: DateRange): TargetRow[] {
+/** `focusedFrom`: the leads whose focus counts for "Calls on Focused Leads" — for one person among many (admin)
+ * that is every lead in view, as on the web; otherwise their own. */
+export function targetRows(leads: MyLeadRow[], data: DashboardData, t: MyTargets, range: DateRange, focusedFrom: MyLeadRow[] = leads): TargetRow[] {
   const days = rangeDays(range);
   const row = (key: string, label: string, target: number, items: TargetItem[]): TargetRow => ({
     key, label, target, actual: items.length, daily: +(items.length / days).toFixed(1), gap: items.length - target,
     items: [...items].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
   });
-  const focused = new Map(leads.filter((l) => l.focusedOn).map((l) => [l.assignmentId, l.name]));
+  const focused = new Map(focusedFrom.filter((l) => l.focusedOn).map((l) => [l.assignmentId, l.name]));
   const focusedCalls = data.calls.filter((c) => c.assignmentId && focused.has(c.assignmentId) && inRange(c.at, range));
   return [
     row('refs', 'References · wk', weekly(t.references, range), data.references.filter((r) => inRange(r.at, range)).map((r) => ({ label: r.name, at: r.at }))),

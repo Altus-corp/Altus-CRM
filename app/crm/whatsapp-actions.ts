@@ -10,6 +10,7 @@ import { clearUnread, ensureConversation, windowOpen, type ConversationRow } fro
 import { isSuppressed, toDialNumber } from "@/app/lib/whatsapp/consent";
 import { waDb } from "@/app/lib/whatsapp/db";
 import { requireWaAccount, requireWaUser, WaError } from "@/app/lib/whatsapp/guard";
+import type { MobileUser } from "@/app/lib/auth-token";
 import { explainGraphError, markRead } from "@/app/lib/whatsapp/meta-client";
 import { sendMediaMessage, sendTemplateMessage, sendTextMessage, type TemplateRow } from "@/app/lib/whatsapp/send";
 import { createTemplateForAccount, syncTemplates } from "@/app/lib/whatsapp/templates";
@@ -34,9 +35,9 @@ function idProblem(label: string, cleaned: string): string | null {
   return `${label} should be the numeric id from Meta (5–25 digits). You pasted ${cleaned.length} digit${cleaned.length === 1 ? "" : "s"}.`;
 }
 
-export async function waListAccounts(): Promise<{ ok: boolean; accounts: WaAccount[]; installed: boolean; message?: string }> {
+export async function waListAccounts(presetUser?: MobileUser): Promise<{ ok: boolean; accounts: WaAccount[]; installed: boolean; message?: string }> {
   try {
-    await requireWaUser();
+    await requireWaUser(presetUser);
     const accounts = await listAccounts();
     if (accounts === null) return { ok: true, accounts: [], installed: false, message: "WhatsApp Marketing tables are not installed yet." };
     return { ok: true, accounts, installed: true };
@@ -46,9 +47,9 @@ export async function waListAccounts(): Promise<{ ok: boolean; accounts: WaAccou
 export async function waAddAccount(input: {
   name: string; wabaId: string; phoneNumberId: string; displayPhoneNumber: string;
   accessToken: string; metaAppId: string; description: string; isDefault: boolean;
-}): Promise<WaResult & { account?: WaAccount }> {
+}, presetUser?: MobileUser): Promise<WaResult & { account?: WaAccount }> {
   try {
-    const user = await requireWaUser();
+    const user = await requireWaUser(presetUser);
     if (!user.canManageAccounts) throw new WaError("Only an admin or Marketing Manager can connect a WhatsApp account.", 403);
     const name = input.name.trim(), accessToken = input.accessToken.trim();
     const wabaId = cleanMetaId(input.wabaId), phoneNumberId = cleanMetaId(input.phoneNumberId);
@@ -62,9 +63,9 @@ export async function waAddAccount(input: {
   } catch (e) { return fail(e, "The account could not be connected."); }
 }
 
-export async function waUpdateAccount(accountId: string, patch: { name?: string; description?: string; metaAppId?: string; wabaId?: string; accessToken?: string; isActive?: boolean; isDefault?: boolean }): Promise<WaResult> {
+export async function waUpdateAccount(accountId: string, patch: { name?: string; description?: string; metaAppId?: string; wabaId?: string; accessToken?: string; isActive?: boolean; isDefault?: boolean }, presetUser?: MobileUser): Promise<WaResult> {
   try {
-    const user = await requireWaUser();
+    const user = await requireWaUser(presetUser);
     if (!user.canManageAccounts) throw new WaError("Only an admin or Marketing Manager can change a WhatsApp account.", 403);
     const account = await requireWaAccount(accountId, { allowInactive: true });
     if (!account) throw new WaError("That WhatsApp account is not available.", 404);
@@ -87,9 +88,9 @@ export async function waUpdateAccount(accountId: string, patch: { name?: string;
   } catch (e) { return fail(e, "The account could not be updated."); }
 }
 
-export async function waTestAccount(accountId: string): Promise<WaResult> {
+export async function waTestAccount(accountId: string, presetUser?: MobileUser): Promise<WaResult> {
   try {
-    await requireWaUser();
+    await requireWaUser(presetUser);
     const account = await requireWaAccount(accountId, { allowInactive: true });
     if (!account) throw new WaError("That WhatsApp account is not available.", 404);
     return await testAccount(account);
@@ -105,9 +106,9 @@ export async function waSaveCampaign(input: {
   recipients: { phone: string; name: string; leadId: string | null }[];
   variableMap: Record<string, string>; batchSize: number; excluded: number;
   scheduleAt: string; timezone: string;
-}): Promise<WaResult & { campaignId?: string }> {
+}, presetUser?: MobileUser): Promise<WaResult & { campaignId?: string }> {
   try {
-    const user = await requireWaUser();
+    const user = await requireWaUser(presetUser);
     const account = await requireWaAccount(input.accountId || null);
     if (!account) throw new WaError("Connect a WhatsApp account first.", 409);
     if (!input.name.trim()) return { ok: false, message: "Give the campaign a name." };
@@ -147,9 +148,9 @@ export async function waSaveCampaign(input: {
 
 /** Records consent. An empty accountId means global scope: suppression that applies to every connected
  * account, which is the only safe reading of "this person asked us to stop messaging them". */
-export async function waSetConsent(input: { accountId: string; phone: string; status: "opted_in" | "opted_out"; source?: string; note?: string }): Promise<WaResult> {
+export async function waSetConsent(input: { accountId: string; phone: string; status: "opted_in" | "opted_out"; source?: string; note?: string }, presetUser?: MobileUser): Promise<WaResult> {
   try {
-    const user = await requireWaUser();
+    const user = await requireWaUser(presetUser);
     const phone = input.phone.replace(/\D/g, "").slice(-10);
     if (phone.length !== 10) return { ok: false, message: "Enter a valid 10-digit number." };
     const global = !input.accountId;
@@ -187,9 +188,9 @@ async function conversationOf(accountId: string, conversationId: string) {
 }
 
 /** A reply in Chats: free text, or an attachment already uploaded to the CDN. */
-export async function waSendChatMessage(input: { accountId: string; conversationId: string; body: string; mediaId?: string }): Promise<WaResult & { messageId?: string }> {
+export async function waSendChatMessage(input: { accountId: string; conversationId: string; body: string; mediaId?: string }, presetUser?: MobileUser): Promise<WaResult & { messageId?: string }> {
   try {
-    const user = await requireWaUser();
+    const user = await requireWaUser(presetUser);
     const account = await requireWaAccount(input.accountId || null);
     if (!account) throw new WaError("Connect a WhatsApp account first.", 409);
     const conversation = await conversationOf(account.id, input.conversationId);
@@ -203,9 +204,9 @@ export async function waSendChatMessage(input: { accountId: string; conversation
 }
 
 /** The only way to message someone outside the 24-hour window. */
-export async function waSendChatTemplate(input: { accountId: string; conversationId: string; templateId: string; values: Record<string, string> }): Promise<WaResult> {
+export async function waSendChatTemplate(input: { accountId: string; conversationId: string; templateId: string; values: Record<string, string> }, presetUser?: MobileUser): Promise<WaResult> {
   try {
-    const user = await requireWaUser();
+    const user = await requireWaUser(presetUser);
     const account = await requireWaAccount(input.accountId || null);
     if (!account) throw new WaError("Connect a WhatsApp account first.", 409);
     const conversation = await conversationOf(account.id, input.conversationId);
@@ -223,9 +224,9 @@ export async function waSendChatTemplate(input: { accountId: string; conversatio
 
 /** Records a file the browser has just uploaded to the CRM's CDN and returns its id for a send.
  * The CDN URL is the permanent copy; Meta's media id is cached lazily on first send (send.ts). */
-export async function waRegisterMedia(input: { accountId: string; cdnUrl: string; fileName: string; mime: string; size: number }): Promise<WaResult & { mediaId?: string }> {
+export async function waRegisterMedia(input: { accountId: string; cdnUrl: string; fileName: string; mime: string; size: number }, presetUser?: MobileUser): Promise<WaResult & { mediaId?: string }> {
   try {
-    const user = await requireWaUser();
+    const user = await requireWaUser(presetUser);
     const account = await requireWaAccount(input.accountId || null);
     if (!account) throw new WaError("Connect a WhatsApp account first.", 409);
     const limit = mediaKindFor(input.mime);
@@ -245,9 +246,9 @@ export async function waRegisterMedia(input: { accountId: string; cdnUrl: string
 }
 
 /** Clears the unread badge and asks Meta to show the customer blue ticks. */
-export async function waMarkRead(input: { accountId: string; conversationId: string }): Promise<WaResult> {
+export async function waMarkRead(input: { accountId: string; conversationId: string }, presetUser?: MobileUser): Promise<WaResult> {
   try {
-    await requireWaUser();
+    await requireWaUser(presetUser);
     const account = await requireWaAccount(input.accountId || null, { allowInactive: true });
     if (!account) return { ok: true, message: "" };
     const conversation = await conversationOf(account.id, input.conversationId);
@@ -263,9 +264,9 @@ export async function waMarkRead(input: { accountId: string; conversationId: str
 
 /** "Send now": one batch, synchronously, so the user sees the result instead of waiting for a cron tick.
  * Larger campaigns continue on the scheduler — which is why the message says how many remain. */
-export async function waRunCampaign(input: { accountId: string; campaignId: string; limit?: number }): Promise<WaResult & { remaining?: number; sent?: number; failed?: number }> {
+export async function waRunCampaign(input: { accountId: string; campaignId: string; limit?: number }, presetUser?: MobileUser): Promise<WaResult & { remaining?: number; sent?: number; failed?: number }> {
   try {
-    const user = await requireWaUser();
+    const user = await requireWaUser(presetUser);
     if (!user.canManageAccounts) throw new WaError("Only an admin or Marketing Manager can send a campaign.", 403);
     const account = await requireWaAccount(input.accountId || null);
     if (!account) throw new WaError("Connect a WhatsApp account first.", 409);
@@ -280,9 +281,9 @@ export async function waRunCampaign(input: { accountId: string; campaignId: stri
 }
 
 /** Pause / resume / cancel. Pause takes effect between batches: a batch already in flight finishes. */
-export async function waSetCampaignState(input: { accountId: string; campaignId: string; action: "pause" | "resume" | "cancel" }): Promise<WaResult> {
+export async function waSetCampaignState(input: { accountId: string; campaignId: string; action: "pause" | "resume" | "cancel" }, presetUser?: MobileUser): Promise<WaResult> {
   try {
-    const user = await requireWaUser();
+    const user = await requireWaUser(presetUser);
     if (!user.canManageAccounts) throw new WaError("Only an admin or Marketing Manager can change a campaign.", 403);
     const account = await requireWaAccount(input.accountId || null, { allowInactive: true });
     if (!account) throw new WaError("That WhatsApp account is not available.", 404);
@@ -299,9 +300,9 @@ export async function waSetCampaignState(input: { accountId: string; campaignId:
 }
 
 /** Pulls this account's templates and their approval state from Meta. */
-export async function waSyncTemplates(accountId: string): Promise<WaResult> {
+export async function waSyncTemplates(accountId: string, presetUser?: MobileUser): Promise<WaResult> {
   try {
-    await requireWaUser();
+    await requireWaUser(presetUser);
     const account = await requireWaAccount(accountId || null, { allowInactive: true });
     if (!account) throw new WaError("Connect a WhatsApp account first.", 409);
     const report = await syncTemplates(account);
@@ -316,9 +317,9 @@ export async function waSyncTemplates(accountId: string): Promise<WaResult> {
 export async function waCreateTemplate(input: {
   accountId: string; name: string; language: string; category: string;
   header: string; body: string; footer: string; samples: Record<string, string>;
-}): Promise<WaResult> {
+}, presetUser?: MobileUser): Promise<WaResult> {
   try {
-    const user = await requireWaUser();
+    const user = await requireWaUser(presetUser);
     if (!user.canManageAccounts) throw new WaError("Only an admin or Marketing Manager can create a template.", 403);
     const account = await requireWaAccount(input.accountId || null);
     if (!account) throw new WaError("Connect a WhatsApp account first.", 409);
@@ -335,9 +336,9 @@ export async function waCreateTemplate(input: {
  * This only opens the thread; it sends nothing. A number that has not messaged us has no 24-hour
  * window, so the composer will offer a template rather than free text, which is Meta's rule and not
  * something this action can shortcut. Returning windowOpen lets the UI say so honestly. */
-export async function waStartChat(input: { accountId: string; phone: string; name?: string }): Promise<WaResult & { conversationId?: string; windowOpen?: boolean }> {
+export async function waStartChat(input: { accountId: string; phone: string; name?: string }, presetUser?: MobileUser): Promise<WaResult & { conversationId?: string; windowOpen?: boolean }> {
   try {
-    await requireWaUser();
+    await requireWaUser(presetUser);
     const account = await requireWaAccount(input.accountId || null);
     if (!account) throw new WaError("Connect a WhatsApp account first.", 409);
     const digits = (input.phone ?? "").replace(/\D/g, "");
@@ -359,9 +360,9 @@ export async function waStartChat(input: { accountId: string; phone: string; nam
 
 /** Rate card. Entered by the user because Meta bills per conversation category at country rates that
  * only they can see on their invoice — nothing here guesses a price. */
-export async function waSaveRate(input: { accountId: string; global: boolean; countryCode: string; category: string; currency: string; amount: number; effectiveFrom: string }): Promise<WaResult> {
+export async function waSaveRate(input: { accountId: string; global: boolean; countryCode: string; category: string; currency: string; amount: number; effectiveFrom: string }, presetUser?: MobileUser): Promise<WaResult> {
   try {
-    const user = await requireWaUser();
+    const user = await requireWaUser(presetUser);
     if (!user.canManageAccounts) throw new WaError("Only an admin or Marketing Manager can change the rate card.", 403);
     const account = await requireWaAccount(input.accountId || null, { allowInactive: true });
     if (!account) throw new WaError("Connect a WhatsApp account first.", 409);
@@ -375,9 +376,9 @@ export async function waSaveRate(input: { accountId: string; global: boolean; co
   } catch (e) { return fail(e, "The rate could not be saved."); }
 }
 
-export async function waDeleteRate(input: { accountId: string; rateId: string }): Promise<WaResult> {
+export async function waDeleteRate(input: { accountId: string; rateId: string }, presetUser?: MobileUser): Promise<WaResult> {
   try {
-    const user = await requireWaUser();
+    const user = await requireWaUser(presetUser);
     if (!user.canManageAccounts) throw new WaError("Only an admin or Marketing Manager can change the rate card.", 403);
     const account = await requireWaAccount(input.accountId || null, { allowInactive: true });
     if (!account) throw new WaError("That WhatsApp account is not available.", 404);

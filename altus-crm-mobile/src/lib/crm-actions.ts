@@ -94,6 +94,15 @@ export const dial = (assignmentId: string, number: string) => onLead('dial')(ass
 export const leadContacts = async (assignmentId: string) => deployed(await api.get<ContactBook>(`/api/mobile/leads/${assignmentId}/contacts`));
 export const leadProducts = async (assignmentId: string) => deployed(await api.get<LeadProducts>(`/api/mobile/leads/${assignmentId}/products`));
 
+// Admin only (app/api/mobile/admin/*): the web's own reassign, approve, grant and targets actions.
+export type HistoryRequest = { userId: string; name: string; requestedAt: string | null };
+export const adminAssign = async (action: 'reassign' | 'pool' | 'assign', assignmentIds: string[], assigneeId = '') =>
+  deployed(await api.post<Done>('/api/mobile/admin/assign', { action, assignmentIds, assigneeId }));
+export const approveProposal = async (proposalId: string, approved: boolean) => deployed(await api.post<Done>('/api/mobile/admin/proposals', { proposalId, approved }));
+export const historyRequests = async (leadId: string) => deployed(await api.get<{ requests: HistoryRequest[] }>(`/api/mobile/admin/history-access?leadId=${encodeURIComponent(leadId)}`));
+export const grantHistory = async (body: Body) => deployed(await api.post<Done>('/api/mobile/admin/history-access', body));
+export const saveTargets = async (userId: string, targets: Body) => deployed(await api.post<Done>('/api/mobile/admin/targets', { userId, targets }));
+
 export const mySignature = async () => deployed(await api.get<{ url: string | null; designation: string }>('/api/mobile/account/signature'));
 export const saveSignature = async (image: string, designation: string) => deployed(await api.post<Done>('/api/mobile/account/signature', { image, designation }));
 export const emailSettings = async () => deployed(await api.get<{ settings: EmailSettings | null }>('/api/mobile/account/email'));
@@ -104,3 +113,34 @@ export const addAmbassador = async (body: Body) => deployed(await api.post<Done>
 export const ambassadorLeads = async () => deployed(await api.get<{ leads: AmbassadorLead[] }>('/api/mobile/ambassadors/leads'));
 export const ambassadorTargets = async (from: number, to: number) => deployed(await api.get<{ ambassadors: AmbassadorTargets[] }>(`/api/mobile/ambassadors/targets?from=${Math.round(from)}&to=${Math.round(to)}`));
 export const ambassadorDocument = async (type: string, externalId: string) => deployed(await api.get<{ url: string }>(`/api/mobile/ambassadors/documents/${encodeURIComponent(type)}?externalId=${encodeURIComponent(externalId)}`));
+
+// Lead tools the web's Lead window has (Phase 4A): lead type, photo, Channel Partners, merge, sync calls, edit
+// note and the Ambassador agreement. Each runs the web's own action on the server.
+export type MergeCandidate = { id: string; name: string; phone: string | null; email: string | null; products: string[] };
+export type ChannelPartners = { ids: string[]; names: string; options: { id: string; name: string }[] };
+export type Signatory = { userId: string; name: string; designation: string | null };
+export type AgreementPreview = { documentUrl: string; documentMime: string; documentSize: number };
+export const LEAD_TYPES = [
+  { value: 'reference_leads', label: 'Reference Leads' },
+  { value: 'qualified_leads', label: 'Qualified Leads' },
+  { value: 'database_leads', label: 'Database Leads' },
+  { value: 'leads', label: 'Leads' },
+];
+export const changeLeadType = (assignmentId: string, leadType: string) => onLead('lead-type')(assignmentId, { leadType });
+export const setLeadPhoto = (assignmentId: string, url: string) => onLead('photo')(assignmentId, { url });
+export const editNote = (assignmentId: string, activityId: string, note: string) => onLead('notes')(assignmentId, { activityId, note });
+export const syncCalls = (assignmentId: string) => onLead('sync-calls')(assignmentId, {});
+export const channelPartners = async (assignmentId: string) => deployed(await api.get<ChannelPartners>(`/api/mobile/leads/${assignmentId}/channel-partners`));
+export const saveChannelPartners = (assignmentId: string, ambassadorIds: string[]) => onLead('channel-partners')(assignmentId, { ambassadorIds });
+export const mergeCandidates = async (assignmentId: string, q: string) =>
+  deployed(await api.get<{ results: MergeCandidate[] }>(`/api/mobile/leads/${assignmentId}/merge?q=${encodeURIComponent(q)}`));
+export const mergeLead = (assignmentId: string, otherLeadId: string, keep: 'this' | 'other') => onLead('merge')(assignmentId, { action: 'merge', otherLeadId, keep });
+export const resyncHistory = (assignmentId: string) => onLead('merge')(assignmentId, { action: 'resync' });
+export const signatories = async (assignmentId: string) => deployed(await api.get<{ signatories: Signatory[] }>(`/api/mobile/leads/${assignmentId}/agreement`));
+export const previewAgreement = async (assignmentId: string, signatoryId: string) =>
+  deployed(await api.post<Done & AgreementPreview>(`/api/mobile/leads/${assignmentId}/agreement`, { action: 'preview', signatoryId }));
+export const saveAgreement = (assignmentId: string, doc: AgreementPreview) => onLead('agreement')(assignmentId, { action: 'save', ...doc });
+// Admin bulk "Add value" (app/api/mobile/admin/bulk): add a product, or link Ambassadors, on many leads.
+export type BulkTarget = { leadId: string; assignmentId: string };
+export const bulkAddProduct = async (targets: BulkTarget[], productId: string) => deployed(await api.post<Done & { done?: number }>('/api/mobile/admin/bulk', { action: 'product', targets, productId }));
+export const bulkAddPartners = async (targets: BulkTarget[], ambassadorIds: string[]) => deployed(await api.post<Done & { done?: number }>('/api/mobile/admin/bulk', { action: 'partners', targets, ambassadorIds }));

@@ -3,12 +3,21 @@
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/app/lib/auth";
 import { createAdminClient } from "@/app/lib/supabase/admin";
+import { verifiedMobileUser } from "@/app/lib/verified-mobile-user";
 
 type TeamState = { error?: string; success?: string };
+type Admin = Awaited<ReturnType<typeof requireAdmin>>;
+/** The admin doing this: one a mobile route verified (presetUser: mobile only), otherwise the web session as before. */
+async function adminOf(presetUser?: Admin): Promise<Admin> {
+  const mobile = verifiedMobileUser(presetUser);
+  if (!mobile) return requireAdmin();
+  if (!mobile.roles.includes("admin")) throw new Error("Only an admin can do this.");
+  return mobile;
+}
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function saveTeam(_state: TeamState, form: FormData): Promise<TeamState> {
-  await requireAdmin();
+export async function saveTeam(_state: TeamState, form: FormData, presetUser?: Admin): Promise<TeamState> {
+  await adminOf(presetUser);
   const teamId = String(form.get("teamId") ?? "");
   const name = String(form.get("name") ?? "").trim();
   const managerId = String(form.get("managerId") ?? "");
@@ -22,8 +31,8 @@ export async function saveTeam(_state: TeamState, form: FormData): Promise<TeamS
   return { success: teamId ? "Team updated." : "Team created. You can now edit it below." };
 }
 
-export async function deleteTeam(_state: TeamState, form: FormData): Promise<TeamState> {
-  await requireAdmin();
+export async function deleteTeam(_state: TeamState, form: FormData, presetUser?: Admin): Promise<TeamState> {
+  await adminOf(presetUser);
   const teamId = String(form.get("teamId") ?? "");
   if (!uuid.test(teamId)) return { error: "Invalid team." };
 
