@@ -33,6 +33,10 @@ export type MyLeadRow = {
   fromAmbassador?: boolean;
   /** That ambassador's name, 'None', or 'Name not available'. Undefined = not loaded. */
   ambassador?: string;
+  /** That ambassador's account id, when there is one. */
+  ambassadorId?: string | null;
+  /** Amount recorded when the lead was marked Fully Paid. */
+  conversionAmount?: number | null;
   /** Synced phone calls in the last 60 days. */
   callCount?: number;
   connectedCount?: number;
@@ -100,7 +104,9 @@ export const BANT_TONE: Record<string, 'yellow' | 'grey' | 'green'> = {
 };
 
 export type CrmNotification = { id: string; title: string; body: string | null; createdAt: string; read: boolean };
-export type MyTargets = { demos: number; references: number; ambassadors: number; callsPerDay: number; meetings: number; focusedCalls: number; activity: Record<string, number> };
+export type MyTargets = { demos: number; references: number; ambassadors: number; callsPerDay: number; meetings: number; focusedCalls: number; activity: Record<string, number>;
+  /** An ambassador's leads to bring in per week. */
+  leads: number };
 
 // What the dashboards need beyond the lead list — read directly from Supabase (src/lib/extras.ts).
 export type CallEvent = { id: string; at: string; connected: boolean; outgoing: boolean; seconds: number; assignmentId: string | null };

@@ -10,9 +10,11 @@ import { ThemedText } from '@/components/themed-text';
 import { useInsets } from '@/hooks/use-insets';
 import { useTheme } from '@/hooks/use-theme';
 import { SHEET_TYPES, importLeads, pickFile, type Picked } from '@/lib/crm-actions';
+import { useAuth } from '@/lib/auth-context';
 import { useData } from '@/lib/data-context';
 import { attempt, shareExcel } from '@/lib/export';
 import { importTemplate } from '@/lib/import-template';
+import { isAmbassador } from '@/types/api';
 
 type Done = { message: string; imported: number; skipped: number; duplicates: number };
 
@@ -22,6 +24,7 @@ export default function BulkUploadScreen() {
   const router = useRouter();
   const insets = useInsets();
   const { dash, reload } = useData();
+  const { user } = useAuth();
   const [file, setFile] = useState<Picked | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
@@ -68,7 +71,7 @@ export default function BulkUploadScreen() {
             <ThemedText style={styles.name}>{file?.name ?? 'Choose an Excel or CSV file'}</ThemedText>
             <ThemedText style={styles.text} themeColor="textSecondary">{file ? 'Tap to choose another file' : '.xlsx or .csv, up to 5 MB'}</ThemedText>
           </Pressable>
-          <ThemedText style={styles.text} themeColor="textSecondary">The leads are assigned to you. Numbers that are already in the CRM are not added again.</ThemedText>
+          <ThemedText style={styles.text} themeColor="textSecondary">{isAmbassador(user?.roles ?? []) ? 'The leads go to your Sales Person, and you can follow them under My Leads. The Sales Person column is not used. Numbers that are already in the CRM are not added again.' : 'The leads are assigned to you. Numbers that are already in the CRM are not added again.'}</ThemedText>
         </View>
         {!!error && <ErrorNotice message={error} />}
         {done && (

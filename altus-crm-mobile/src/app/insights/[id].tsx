@@ -13,7 +13,8 @@ import { Sheet } from '@/components/sheet';
 import { EmptyNotice, ErrorNotice, LoadingView } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
-import { DASHBOARDS, type DashboardDef } from '@/lib/dashboards';
+import { dashboardById, type DashboardDef } from '@/lib/dashboards';
+import { useAuth } from '@/lib/auth-context';
 import { useData } from '@/lib/data-context';
 import { useSavedList } from '@/lib/prefs';
 import type { ModuleId } from '@/lib/sections';
@@ -26,8 +27,11 @@ export default function DashboardScreen() {
   const page = owner === 'ambassadors' ? `amb-${id}` : owner === 'sales' ? 'activity' : id;
   const theme = useTheme();
   const { leads, dash } = useData();
-  const def = DASHBOARDS.find((d) => d.id === id);
+  const { user } = useAuth();
+  const def = dashboardById(id);
   const list = def && DASH_LISTS[def.id];
+  // My Ambassador Desk lists only the leads this ambassador introduced.
+  const rows = id === 'my-ambassador' ? (leads ?? []).filter((l) => l.ambassadorId === user?.userId) : (leads ?? []);
 
   return (
     <View style={[styles.flex, { backgroundColor: theme.background }]}>
@@ -38,7 +42,7 @@ export default function DashboardScreen() {
         <LeadPage
           key={id}
           pid={`dash-${id}`}
-          rows={leads ?? []}
+          rows={rows}
           pick={list.pick}
           group={list.group}
           sort={list.sort}

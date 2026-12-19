@@ -6,7 +6,9 @@ import { Avatar } from '@/components/avatar';
 import { Sheet, SheetRow } from '@/components/sheet';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
+import { fetchAmbassadorProfile, useServerData } from '@/lib/ambassador-workspace';
 import { useAuth } from '@/lib/auth-context';
+import { openSite } from '@/lib/open-link';
 import { ROLE_LABELS } from '@/lib/roles';
 import { isAmbassador } from '@/types/api';
 
@@ -16,6 +18,9 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
   const { user, logout } = useAuth();
   const roles = user?.roles ?? [];
   const [form, setForm] = useState<'signature' | 'email' | null>(null);
+  // An ambassador's signed agreement, as in the web's profile menu: shown once a sales person has uploaded it.
+  const { data: profile } = useServerData(fetchAmbassadorProfile, isAmbassador(roles));
+  const agreement = profile?.agreementLink;
   const signOut = () =>
     Alert.alert('Sign out?', 'You will need your password to sign in again.', [
       { text: 'Cancel', style: 'cancel' },
@@ -47,6 +52,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
           </View>
         </View>
       </View>
+      {!!agreement && <SheetRow icon="document-text-outline" label="My Agreement" onPress={() => openSite(agreement)} />}
       {!isAmbassador(roles) && (
         <>
           <SheetRow icon="create-outline" label="My signature" onPress={() => setForm('signature')} />

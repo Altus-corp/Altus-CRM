@@ -192,6 +192,27 @@ export function targetRows(leads: MyLeadRow[], data: DashboardData, t: MyTargets
   ];
 }
 
+/** An ambassador's own targets (the web's ambTargets + activityTargets for "ambassador"): demos are their own
+ * meetings already held, leads are every lead of theirs created in the period (each lead once, whatever its
+ * products), and the activity groups count the leads they introduced. Defaults: 3 demos and 10 leads a week. */
+export function ambassadorTargetRows(leads: MyLeadRow[], data: DashboardData, t: MyTargets, range: DateRange, me: string): TargetRow[] {
+  const days = rangeDays(range);
+  const row = (key: string, label: string, target: number, items: TargetItem[]): TargetRow => ({
+    key, label, target, actual: items.length, daily: +(items.length / days).toFixed(1), gap: items.length - target,
+    items: [...items].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
+  });
+  const added = new Map<string, TargetItem>();
+  for (const l of leads) if (l.createdAt && inRange(l.createdAt, range) && !added.has(l.leadId)) added.set(l.leadId, { label: l.name, sub: productLabelOf(l.product), at: l.createdAt });
+  const introduced = leads.filter((l) => l.ambassadorId === me);
+  return [
+    row('demos', 'Demos / meetings / pitches · wk', weekly(t.demos || 3, range), demosDone(data.meetings, range).map((m) => ({ label: m.leadName, sub: m.kind, at: m.at }))),
+    row('leads', 'References (leads added) · wk', weekly(t.leads || 10, range), [...added.values()]),
+    ...ACTIVITY_TARGET_GROUPS.map((g) =>
+      row(g.key, `${g.label} · wk`, weekly(t.activity[g.key] ?? 0, range), withResolution(introduced, g.resolutions).filter((l) => inRange(l.lastCalledAt, range)).map((l) => ({ label: l.name, sub: l.resolution ?? undefined, at: l.lastCalledAt ?? '' })))),
+  ];
+}
+const productLabelOf = (code: string) => (code === 'ALTUS_OS' ? 'OS' : code === 'UNCATEGORIZED' ? 'Uncategorized' : code);
+
 export function ranking(leads: MyLeadRow[], data: DashboardData, t: MyTargets, range: DateRange) {
   const closing = leads.filter((l) => l.bucket === 'closing');
   const connected = data.calls.filter((c) => c.connected && inRange(c.at, range)).length;

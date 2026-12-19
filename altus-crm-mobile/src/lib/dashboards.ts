@@ -4,7 +4,7 @@ import type { ToneName } from '@/constants/theme';
 // The web's dashboards for a sales executive (config.ts DASHES), in the same order.
 // `period`: has the date chip. `filters`: the lead filters change its numbers.
 export type DashboardId =
-  | 'my-day' | 'hot' | 'calling' | 'ageing' | 'follow-ups' | 'ranking' | 'targets' | 'hygiene' | 'resolution' | 'reports' | 'best-time' | 'meetings' | 'custom';
+  | 'my-day' | 'ambassador-overview' | 'my-ambassador' | 'hot' | 'calling' | 'ageing' | 'follow-ups' | 'ranking' | 'targets' | 'hygiene' | 'resolution' | 'reports' | 'best-time' | 'meetings' | 'custom';
 export type DashboardDef = { id: DashboardId; label: string; icon: IconName; tone: ToneName; period?: boolean; filters?: boolean };
 
 export const DASHBOARDS: DashboardDef[] = [
@@ -22,3 +22,14 @@ export const DASHBOARDS: DashboardDef[] = [
   { id: 'meetings', label: 'Meetings & Demos', icon: 'videocam-outline', tone: 'sky', period: true },
   { id: 'custom', label: 'My Customized Dashboard', icon: 'options-outline', tone: 'lav', period: true, filters: true },
 ];
+
+// An ambassador's own dashboards (the web's DASHES with role "ambassador"), Overview first as their landing page.
+export const AMBASSADOR_DASHBOARDS: DashboardDef[] = [
+  { id: 'ambassador-overview', label: 'Overview', icon: 'home-outline', tone: 'mint' },
+  { id: 'my-ambassador', label: 'My Ambassador Desk', icon: 'person-outline', tone: 'slate', filters: true },
+  { id: 'targets', label: 'Targets · Surplus / Deficit', icon: 'radio-button-on-outline', tone: 'rose', period: true },
+  { id: 'meetings', label: 'Meetings & Demos', icon: 'videocam-outline', tone: 'sky', period: true },
+];
+
+/** A dashboard by id, from either list. */
+export const dashboardById = (id: string) => DASHBOARDS.find((d) => d.id === id) ?? AMBASSADOR_DASHBOARDS.find((d) => d.id === id);

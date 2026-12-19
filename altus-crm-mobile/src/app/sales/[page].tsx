@@ -6,6 +6,7 @@ import { Ambassadors } from '@/components/ambassadors';
 import { AppHeader } from '@/components/app-header';
 import { CustomLeads } from '@/components/custom-leads';
 import { LeadPage } from '@/components/lead-page';
+import { JuniorsPage, SubmittedLeadsPage } from '@/components/my-ambassador';
 import { UnassignedLeads } from '@/components/open-leads';
 import { SectionNav } from '@/components/section-nav';
 import { Templates } from '@/components/templates';
@@ -21,7 +22,11 @@ export default function SalesListScreen() {
   return (
     <View style={[styles.flex, { backgroundColor: theme.background }]}>
       <AppHeader module={isAmbassadorPage(page) ? 'ambassadors' : 'sales'} />
-      {page === 'custom-leads' ? (
+      {page === 'juniors' ? (
+        <JuniorsPage />
+      ) : page === 'submitted-leads' ? (
+        <SubmittedLeadsPage />
+      ) : page === 'custom-leads' ? (
         <CustomLeads />
       ) : page === 'templates' ? (
         <View style={styles.flex}>

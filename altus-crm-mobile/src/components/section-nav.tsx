@@ -42,9 +42,7 @@ export function SectionNav({ module, page, pushed }: Props) {
   const active = useRef<{ x: number; width: number } | null>(null);
   const viewport = useRef(0);
   const dragged = useRef(false);
-  const sections = sectionsFor(module, leads ?? [], dash?.products);
-  // Ambassadors still have the tab bar below this one, and it already clears the phone's own buttons.
-  const overTabs = !pushed && isAmbassador(user?.roles ?? []);
+  const sections = sectionsFor(module, leads ?? [], dash?.products, isAmbassador(user?.roles ?? []));
 
   // Back to the shared position, moved only if the current section would be out of sight.
   const reveal = useCallback(() => {
@@ -73,7 +71,7 @@ export function SectionNav({ module, page, pushed }: Props) {
   };
 
   return (
-    <View style={[styles.bar, { backgroundColor: theme.card, borderTopColor: theme.border, paddingBottom: overTabs ? 0 : insets.bottom }]}>
+    <View style={[styles.bar, { backgroundColor: theme.card, borderTopColor: theme.border, paddingBottom: insets.bottom }]}>
       <Pressable onPress={() => setAll(true)} accessibilityLabel={`All ${sections.length} sections`} style={[styles.all, { borderRightColor: theme.border }]}>
         <Ionicons name="menu-outline" size={22} color={theme.textSecondary} />
         <ThemedText style={styles.label} themeColor="textSecondary">All</ThemedText>

@@ -18,15 +18,15 @@ import { attempt, printSections, whatsappText, type Section } from '@/lib/export
 import { fdatetime } from '@/lib/format';
 import {
   ageing, callingReport, dailyCalls, dayLabel, daysSince, demoProgress, followUps, hasHygieneGaps, hourHeat, hygiene, inPeriod, periodLabel, periodRange, rangeDays, ranking, reportMatrix,
-  resolutionReport, targetRows, type DateRange, type TargetRow,
+  resolutionReport, ambassadorTargetRows, targetRows, type DateRange, type TargetRow,
 } from '@/lib/metrics';
 import { useSavedList } from '@/lib/prefs';
-import { isLive } from '@/lib/table';
+import { isLive, productLabel } from '@/lib/table';
 import { BucketTone, Tones, type ToneName } from '@/constants/theme';
-import type { BucketKey, DashboardData, MyLeadRow, MyTargets } from '@/types/api';
+import { isAmbassador, type BucketKey, type DashboardData, type MyLeadRow, type MyTargets } from '@/types/api';
 
 const BUCKET_TONE: Record<BucketKey, ToneName> = { closing: 'mint', negotiation: 'butter', followup: 'peach', approach: 'sky', new: 'lav', lost: 'rose' };
-const NO_TARGETS: MyTargets = { demos: 3, references: 15, ambassadors: 3, callsPerDay: 60, meetings: 3, focusedCalls: 20, activity: {} };
+const NO_TARGETS: MyTargets = { demos: 3, references: 15, ambassadors: 3, callsPerDay: 60, meetings: 3, focusedCalls: 20, activity: {}, leads: 10 };
 
 type DX = {
   /** Leads left after the filters. */
@@ -44,6 +44,8 @@ type DX = {
 /** Which leads a dashboard lists under its numbers, if it has a list. */
 export const DASH_LISTS: Partial<Record<DashboardId, { pick: (l: MyLeadRow) => boolean; group?: string; sort: { key: string; dir: 1 | -1 }; empty: string }>> = {
   'my-day': { pick: isLive, sort: { key: 'score', dir: -1 }, empty: 'No leads assigned to you yet.' },
+  // The page hands it only the leads this ambassador introduced.
+  'my-ambassador': { pick: () => true, sort: { key: 'score', dir: -1 }, empty: 'No leads introduced by you yet.' },
   hot: { pick: (l) => isLive(l) && l.bucket !== 'new', group: 'bucket', sort: { key: 'score', dir: -1 }, empty: 'No leads in your pipeline right now.' },
   'follow-ups': { pick: (l) => isLive(l) && !!l.nextFollowUp && (daysSince(l.nextFollowUp) ?? 0) >= -7, group: 'nextFollowUp', sort: { key: 'nextFollowUp', dir: 1 }, empty: 'No follow-ups overdue or due in the next 7 days.' },
   hygiene: { pick: hasHygieneGaps, group: 'bucket', sort: { key: 'missing', dir: -1 }, empty: 'No empty fields — all clean.' },
@@ -51,6 +53,8 @@ export const DASH_LISTS: Partial<Record<DashboardId, { pick: (l: MyLeadRow) => b
 
 const BODY: Record<Exclude<DashboardId, 'custom'>, (x: DX) => ReactNode> = {
   'my-day': (x) => <MyDay {...x} />,
+  'ambassador-overview': (x) => <AmbassadorOverview {...x} />,
+  'my-ambassador': (x) => <AmbassadorDesk {...x} />,
   hot: (x) => <Hot {...x} />,
   calling: (x) => <Calling {...x} />,
   ageing: (x) => <Ageing {...x} />,
@@ -74,7 +78,19 @@ function PanelButton({ icon, color, label, onPress }: { icon: 'logo-whatsapp' | 
 }
 
 /** The same summary the web shares from any dashboard. */
-function shareText(def: DashboardDef, period: string, leads: MyLeadRow[], all: MyLeadRow[], data: DashboardData, targets: MyTargets) {
+function shareText(def: DashboardDef, period: string, leads: MyLeadRow[], all: MyLeadRow[], data: DashboardData, targets: MyTargets, me?: string) {
+  if (def.id === 'ambassador-overview') {
+    const mine = all.filter((l) => l.ambassadorId === me);
+    const paid = mine.filter(resolutionIs('fully paid'));
+    return [
+      `*${def.label}*`,
+      `Conversion Amt: ${rupees(paid.reduce((sum, l) => sum + (l.conversionAmount ?? 0), 0))}`,
+      `Fully Paid: ${paid.length}`,
+      `Verbal Yes: ${mine.filter(resolutionIs('verbal yes')).length}`,
+      `Lost: ${mine.filter(resolutionIs('lost')).length}`,
+      `Leads introduced: ${mine.length}`,
+    ].join('\n');
+  }
   const today = callingReport(all, data, targets.callsPerDay, periodRange('today'));
   const demos = demoProgress(data, targets, periodRange('d7'));
   const count = (test: (l: MyLeadRow) => boolean) => leads.filter(test).length;
@@ -93,6 +109,7 @@ function shareText(def: DashboardDef, period: string, leads: MyLeadRow[], all: M
 /** One dashboard's panel. `listButton`: offer its lead list as a button, for pages that don't show it below. */
 export function Dashboard({ def, leads, period = 'today', listButton }: { def: DashboardDef; leads: MyLeadRow[]; period?: string; listButton?: boolean }) {
   const { leads: all, dash, targets } = useData();
+  const { user } = useAuth();
   const [sheet, setSheet] = useState<{ title: string; leads: MyLeadRow[] } | null>(null);
   const [run, setRun] = useState(0);
   const parts = useRef<Section[]>([]);
@@ -108,7 +125,7 @@ export function Dashboard({ def, leads, period = 'today', listButton }: { def: D
   const failed = [...dash.failed, ...(targets ? [] : ['targets'])];
   const actions = (
     <>
-      <PanelButton icon="logo-whatsapp" color="#1D6146" label={`Share ${def.label} on WhatsApp`} onPress={() => attempt(() => whatsappText(shareText(def, period, leads, all ?? [], dash, targets ?? NO_TARGETS)))} />
+      <PanelButton icon="logo-whatsapp" color="#1D6146" label={`Share ${def.label} on WhatsApp`} onPress={() => attempt(() => whatsappText(shareText(def, period, leads, all ?? [], dash, targets ?? NO_TARGETS, user?.userId)))} />
       <PanelButton icon="print-outline" label={`Print ${def.label}`} onPress={() => { parts.current = []; setRun(run + 1); }} />
     </>
   );
@@ -288,14 +305,17 @@ function Ranking({ all, data, targets, range, list }: DX) {
 const signed = (gap: number) => (gap >= 0 ? `+${gap} surplus` : `${gap} deficit`);
 function Targets({ all, data, targets, range, period }: DX) {
   const theme = useTheme();
+  const { user } = useAuth();
   const [open, setOpen] = useState<TargetRow | null>(null);
   const [team, setTeam] = useState(true);
-  const rows = targetRows(all, data, targets, range);
+  // An ambassador sees only their own targets, as on the web's Ambassadors tab.
+  const amb = isAmbassador(user?.roles ?? []);
+  const rows = amb ? ambassadorTargetRows(all, data, targets, range, user?.userId ?? '') : targetRows(all, data, targets, range);
   const refs = rows[0];
   // Web rule: references, meetings and focused calls decide this; activity targets don't.
   const met = rows.slice(0, 3).every((r) => r.gap >= 0) ? 1 : 0;
   const undated = data.meetings.filter((m) => !m.sentAt).length;
-  const choice = (
+  const choice = amb ? null : (
     <View style={styles.row}>
       <SmallButton icon="trending-up-outline" label="Sales team" active={team} onPress={() => setTeam(true)} />
       <SmallButton icon="people-outline" label="Ambassadors" active={!team} onPress={() => setTeam(false)} />
@@ -305,10 +325,18 @@ function Targets({ all, data, targets, range, period }: DX) {
   return (
     <>
       {choice}
-      <View style={styles.row}>
-        <TonePill tone={refs.gap >= 0 ? 'sage' : 'rose'} label={`References · ${refs.actual}/${refs.target} · ${signed(refs.gap)}`} />
-        <TonePill tone={met ? 'sage' : 'rose'} label={`People on all targets · ${met}/1 · ${signed(met - 1)}`} />
-      </View>
+      {amb ? (
+        <View style={styles.row}>
+          <TonePill tone={rows[0].gap >= 0 ? 'sage' : 'rose'} label={`Demos · ${rows[0].actual}/${rows[0].target} · ${signed(rows[0].gap)}`} />
+          <TonePill tone={rows[1].gap >= 0 ? 'sage' : 'rose'} label={`Leads · ${rows[1].actual}/${rows[1].target} · ${signed(rows[1].gap)}`} />
+          <TonePill tone={rows[0].gap >= 0 ? 'sage' : 'rose'} label={`On demo target · ${rows[0].gap >= 0 ? 1 : 0}/1`} />
+        </View>
+      ) : (
+        <View style={styles.row}>
+          <TonePill tone={refs.gap >= 0 ? 'sage' : 'rose'} label={`References · ${refs.actual}/${refs.target} · ${signed(refs.gap)}`} />
+          <TonePill tone={met ? 'sage' : 'rose'} label={`People on all targets · ${met}/1 · ${signed(met - 1)}`} />
+        </View>
+      )}
       <Note>{`Weekly targets scaled to ${period}. Tap a card to see what was counted.`}</Note>
       <PrintSection section={{ head: ['Activity', 'Target', 'Daily avg', 'Actual', 'Gap'], rows: rows.map((r) => [r.label, r.target, r.daily, r.actual, signed(r.gap)]) }} />
       {rows.map((row) => {
@@ -331,7 +359,11 @@ function Targets({ all, data, targets, range, period }: DX) {
           </Pressable>
         );
       })}
-      <Note>References count only leads still assigned to you, so the web can show a higher number.{undated ? ` ${undated} recent meeting(s) have no link-sent date here and are left out of Meetings scheduled.` : ''}</Note>
+      {amb ? (
+        <Note>Demos are your own Zoom / Google Meet meetings already held. Leads count each lead you added or are tagged on, by the date it was created.</Note>
+      ) : (
+        <Note>References count only leads still assigned to you, so the web can show a higher number.{undated ? ` ${undated} recent meeting(s) have no link-sent date here and are left out of Meetings scheduled.` : ''}</Note>
+      )}
       {open && (
         <Sheet title={`${open.label} (${open.items.length})`} onClose={() => setOpen(null)}>
           <View style={styles.sheetBody}>
@@ -488,6 +520,109 @@ function BestTime({ data, range, days }: DX) {
   );
 }
 
+const resolutionIs = (name: string) => (l: MyLeadRow) => (l.resolution ?? '').trim().toLowerCase() === name;
+const rupees = (amount: number) => `₹${Math.round(amount).toLocaleString('en-IN')}`;
+
+/** An ambassador's landing dashboard (the web's AmbassadorOverview): the outcomes of the leads they introduced,
+ * then the same counts product by product. */
+function AmbassadorOverview({ all, list }: DX) {
+  const { user } = useAuth();
+  const router = useRouter();
+  const jump = (id: string) => () => router.navigate({ pathname: '/insights/[id]', params: { id } });
+  const mine = all.filter((l) => l.ambassadorId === user?.userId);
+  const paid = mine.filter(resolutionIs('fully paid'));
+  const verbalYes = mine.filter(resolutionIs('verbal yes'));
+  const lost = mine.filter(resolutionIs('lost'));
+  const abandoned = mine.filter(resolutionIs('abandoned'));
+  const amount = paid.reduce((sum, l) => sum + (l.conversionAmount ?? 0), 0);
+  const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '0%');
+  const products = [...new Set(mine.map((l) => l.product))]
+    .map((code) => {
+      const rows = mine.filter((l) => l.product === code);
+      const of = (picked: MyLeadRow[]) => picked.filter((l) => l.product === code);
+      return { code, rows, paid: of(paid), verbalYes: of(verbalYes), lost: of(lost), abandoned: of(abandoned), connected: rows.filter((l) => (l.connectedCount ?? 0) > 0).length };
+    })
+    .sort((a, b) => b.rows.length - a.rows.length);
+  const open = (title: string, rows: MyLeadRow[]) => (): void => list(title, rows);
+
+  return (
+    <>
+      <Tiles items={[
+        { icon: 'trending-up-outline', label: 'Conversion Amt', value: rupees(amount), tone: 'sage', onPress: open('Fully Paid', paid) },
+        { icon: 'checkmark', label: 'Fully Paid', value: paid.length, tone: 'mint', onPress: open('Fully Paid', paid) },
+        { icon: 'checkmark-done-outline', label: 'Verbal Yes', value: verbalYes.length, tone: 'butter', onPress: open('Verbal Yes', verbalYes) },
+        { icon: 'flag-outline', label: 'Lost', value: lost.length, tone: 'rose', onPress: open('Lost', lost) },
+      ]} />
+      {products.length ? (
+        <>
+          <Block title="Product-wise breakdown">
+            <FrozenTable
+              head="Product"
+              labelWidth={120}
+              columnWidth={78}
+              columns={['Total leads', 'Fully Paid', 'Verbal Yes', 'Lost', 'Abandoned', 'Conversion %', 'Connected %']}
+              rows={products.map((p): GridRow => {
+                const name = productLabel(p.code);
+                return {
+                  key: p.code,
+                  label: name,
+                  cells: [
+                    { value: p.rows.length, onPress: open(`${name} · all leads`, p.rows) },
+                    { value: p.paid.length, onPress: open(`Fully Paid · ${name}`, p.paid) },
+                    { value: p.verbalYes.length, onPress: open(`Verbal Yes · ${name}`, p.verbalYes) },
+                    { value: p.lost.length, onPress: open(`Lost · ${name}`, p.lost) },
+                    { value: p.abandoned.length, onPress: open(`Abandoned · ${name}`, p.abandoned) },
+                    { value: pct(p.paid.length, p.rows.length) },
+                    { value: pct(p.connected, p.rows.length) },
+                  ],
+                };
+              })}
+            />
+          </Block>
+          <Block title="Fully Paid · Verbal Yes · Lost · Abandoned — by product">
+            {products.map((p) => (
+              <View key={p.code} style={styles.productBar}>
+                <ThemedText style={styles.productName}>{productLabel(p.code)}</ThemedText>
+                <StackBar segments={[
+                  { label: 'Fully Paid', value: p.paid.length, tone: 'mint', onPress: open(`Fully Paid · ${productLabel(p.code)}`, p.paid) },
+                  { label: 'Verbal Yes', value: p.verbalYes.length, tone: 'butter', onPress: open(`Verbal Yes · ${productLabel(p.code)}`, p.verbalYes) },
+                  { label: 'Lost', value: p.lost.length, tone: 'rose', onPress: open(`Lost · ${productLabel(p.code)}`, p.lost) },
+                  { label: 'Abandoned', value: p.abandoned.length, tone: 'slate', onPress: open(`Abandoned · ${productLabel(p.code)}`, p.abandoned) },
+                ]} />
+              </View>
+            ))}
+          </Block>
+        </>
+      ) : (
+        <EmptyNotice text="No leads introduced by you yet. Leads you add, or that a sales person tags you on, show up here." />
+      )}
+      <View style={styles.row}>
+        <SmallButton icon="person-outline" label="My Ambassador Desk" onPress={jump('my-ambassador')} />
+        <SmallButton icon="radio-button-on-outline" label="Targets" onPress={jump('targets')} />
+        <SmallButton icon="videocam-outline" label="Meetings & Demos" onPress={jump('meetings')} />
+      </View>
+    </>
+  );
+}
+
+/** My Ambassador Desk (the web's MyAmbassadorDash): this week against the weekly targets, then the leads they introduced. */
+function AmbassadorDesk({ all, data, targets, list }: DX) {
+  const { user } = useAuth();
+  const me = user?.userId ?? '';
+  const [demos, leads] = ambassadorTargetRows(all, data, targets, periodRange('d7'), me);
+  const mine = all.filter((l) => l.ambassadorId === me);
+  const hot = mine.filter((l) => l.bucket === 'closing' || l.bucket === 'negotiation');
+  const gap = (g: number) => (g >= 0 ? `+${g} surplus` : `${g} deficit`);
+  return (
+    <Tiles items={[
+      { icon: 'add', label: 'Leads this week', value: `${leads.actual} / ${leads.target}`, sub: gap(leads.gap), tone: leads.gap >= 0 ? 'sage' : 'rose' },
+      { icon: 'videocam-outline', label: 'Demos this week', value: `${demos.actual} / ${demos.target}`, sub: gap(demos.gap), tone: demos.gap >= 0 ? 'sage' : 'rose' },
+      { icon: 'flame-outline', label: 'In negotiation / closing', value: hot.length, tone: 'mint', onPress: () => list('In negotiation / closing', hot) },
+      { icon: 'list-outline', label: 'All my leads', value: mine.length, tone: 'slate', onPress: () => list('Leads I have introduced', mine) },
+    ]} />
+  );
+}
+
 function Meetings({ all, data, range }: DX) {
   const theme = useTheme();
   const router = useRouter();
@@ -534,6 +669,8 @@ export const CUSTOM_PALETTE = DASHBOARDS.filter((d) => d.id !== 'custom');
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  productBar: { gap: 4, marginBottom: 10 },
+  productName: { fontSize: 13, lineHeight: 18, fontWeight: '700' },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   strong: { fontSize: 13.5, lineHeight: 19, fontWeight: '700' },

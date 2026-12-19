@@ -4,18 +4,21 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
+import { useAuth } from '@/lib/auth-context';
 import { useData } from '@/lib/data-context';
 import { openSite } from '@/lib/open-link';
 import { modulesWith } from '@/lib/sections';
+import { isAmbassador } from '@/types/api';
 
 // The PWA's .modgrid: three-across module tiles, the current one tinted red.
 export function ModuleGrid({ current, onPicked }: { current?: string; onPicked?: () => void }) {
   const theme = useTheme();
   const router = useRouter();
   const { lmsUrl } = useData();
+  const { user } = useAuth();
   return (
     <View style={styles.grid}>
-      {modulesWith(lmsUrl).map((m) => {
+      {modulesWith(lmsUrl, isAmbassador(user?.roles ?? [])).map((m) => {
         const on = m.id === current;
         return (
           <Pressable

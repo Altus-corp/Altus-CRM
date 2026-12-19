@@ -1,6 +1,6 @@
 import type { Href } from 'expo-router';
 
-import { DASHBOARDS } from './dashboards';
+import { AMBASSADOR_DASHBOARDS, DASHBOARDS } from './dashboards';
 import { followUpWhen, isToday } from './format';
 import { isLive, productLabel, type IconName } from './table';
 import type { DashboardData, MyLeadRow } from '@/types/api';
@@ -21,18 +21,34 @@ export const MODULES: Module[] = [
   { id: 'sales-kpi', label: 'Sales KPI', icon: 'speedometer-outline', soon: true },
 ];
 
-/** LMS sits before Billing, for the roles an admin switched it on for (modulesFor in the web's config.ts). */
-export function modulesWith(lmsUrl: string | null): Module[] {
-  if (!lmsUrl) return MODULES;
-  return MODULES.flatMap((m) => (m.id === 'billing' ? [{ id: 'lms', label: 'LMS', icon: 'school-outline' as const, site: lmsUrl }, m] : [m]));
+/** LMS sits before Billing, for the roles an admin switched it on for (modulesFor in the web's config.ts).
+ * An ambassador gets only Dashboards and Sales, as on the web, plus LMS when it is on for them. */
+export function modulesWith(lmsUrl: string | null, asAmbassador = false): Module[] {
+  const lms: Module | null = lmsUrl ? { id: 'lms', label: 'LMS', icon: 'school-outline', site: lmsUrl } : null;
+  if (asAmbassador) return [...MODULES.filter((m) => m.id === 'dashboards' || m.id === 'sales'), ...(lms ? [lms] : [])];
+  if (!lms) return MODULES;
+  return MODULES.flatMap((m) => (m.id === 'billing' ? [lms, m] : [m]));
 }
 
 const dash = (id: string): Href => ({ pathname: '/insights/[id]', params: { id } });
 const sales = (page: string): Href => ({ pathname: '/sales/[page]', params: { page } });
 
 const DASHBOARD_SECTIONS: Section[] = DASHBOARDS.map((d) => ({ id: d.id, label: d.label, icon: d.icon, href: d.id === 'my-day' ? '/home' : dash(d.id) }));
+const AMBASSADOR_SECTIONS: Section[] = AMBASSADOR_DASHBOARDS.map((d) => ({ id: d.id, label: d.label, icon: d.icon, href: d.id === 'ambassador-overview' ? '/home' : dash(d.id) }));
+// Sales sections an ambassador doesn't get on the web (pages.tsx sidebar): nothing to claim, no uncategorized
+// queue, no personal column sets, and message templates are for the sales team.
+const NOT_FOR_AMBASSADORS = ['unassigned', 'custom-leads', 'uncategorized', 'templates'];
 
-export function sectionsFor(module: ModuleId, rows: MyLeadRow[], active: DashboardData['products'] = []): Section[] {
+export function sectionsFor(module: ModuleId, rows: MyLeadRow[], active: DashboardData['products'] = [], asAmbassador = false): Section[] {
+  if (asAmbassador) {
+    if (module === 'dashboards') return AMBASSADOR_SECTIONS;
+    return [
+      ...sectionsFor('sales', rows, active).filter((s) => !NOT_FOR_AMBASSADORS.includes(s.id)),
+      // The web's "My Ambassador" menu for an ambassador: their Junior Ambassadors and the leads they all submitted.
+      { id: 'juniors', label: 'My Ambassadors', icon: 'people-outline', group: 'My Ambassador', href: sales('juniors') },
+      { id: 'submitted-leads', label: 'Ambassador Leads', icon: 'list-outline', group: 'My Ambassador', href: sales('submitted-leads') },
+    ];
+  }
   const count = (page: string) => salesRows(page, rows).length;
   if (module === 'dashboards') return DASHBOARD_SECTIONS;
   if (module === 'ambassadors') {

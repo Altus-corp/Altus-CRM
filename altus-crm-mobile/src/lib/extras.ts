@@ -11,7 +11,7 @@ const ID_BATCH = 100;
 const LEADS_PAGE = 500;
 const DAY = 86_400_000;
 // Same fallbacks as the web (config.ts DEFAULT_TARGETS.sales).
-const DEFAULT_TARGETS: MyTargets = { demos: 3, references: 15, ambassadors: 3, callsPerDay: 60, meetings: 3, focusedCalls: 20, activity: {} };
+const DEFAULT_TARGETS: MyTargets = { demos: 3, references: 15, ambassadors: 3, callsPerDay: 60, meetings: 3, focusedCalls: 20, activity: {}, leads: 10 };
 // Used when an admin hasn't moved an outcome to another stage (config.ts DEFAULT_RESOLUTION_BUCKETS).
 const DEFAULT_BUCKETS: Partial<Record<BucketKey, string[]>> = {
   closing: ['verbal yes', 'agreement sent', 'agreement signed/ waived', 'agreement signed / waived', 'agreement signed', 'proposal signed', 'delivered', 'already done', 'fully paid'],
@@ -47,7 +47,7 @@ type Joined<T> = T | T[] | null;
 type Activity = { created_at: string };
 type AssignmentRow = {
   id: string; lead_id: string; assigned_at: string | null; updated_at: string | null; focused_on: string | null; is_new_inbound: boolean | null; latest_resolution_id: string | null;
-  ambassador_user_id: string | null; next_follow_up_at: string | null;
+  ambassador_user_id: string | null; next_follow_up_at: string | null; conversion_amount: number | string | null;
   product: Joined<{ code: string }>; stage: Joined<{ name: string }>; resolution: Joined<{ name: string }>;
   last: Activity[]; last_call: Activity[];
   lead: Joined<LeadJoin>;
@@ -56,24 +56,51 @@ const one = <T,>(v: Joined<T> | undefined) => (Array.isArray(v) ? v[0] : v) ?? n
 
 const LEAD_FIELDS = 'lead_number, created_at, updated_at, lead_database, first_name, last_name, phone, email, ambassador_imported_by, channel_partner_ids';
 const ROW_FIELDS =
-  'id, lead_id, assigned_at, updated_at, focused_on, is_new_inbound, latest_resolution_id, ambassador_user_id, next_follow_up_at, product:lead_products(code), stage:lead_stages(name), resolution:lead_resolutions(name), last:lead_activities(created_at), last_call:lead_activities(created_at)';
+  'id, lead_id, assigned_at, updated_at, focused_on, is_new_inbound, latest_resolution_id, ambassador_user_id, next_follow_up_at, conversion_amount, product:lead_products(code), stage:lead_stages(name), resolution:lead_resolutions(name), last:lead_activities(created_at), last_call:lead_activities(created_at)';
+
+/** Which leads are "mine": a sales person's are assigned to them; an ambassador's are the ones they sent in or a
+ * sales person tagged them on (the same two the web's ambassador workspace shows), with the focus date of that tag. */
+type Scope = { userId: string } | { leadIds: string[]; focus: Map<string, string | null> };
+
+/** An ambassador's leads, as the web reads them: tagged as Channel Partner (lead_channel_partners), or sent in
+ * through their own login (leads.ambassador_imported_by). Their own session may read both. */
+async function ambassadorScope(userId: string): Promise<Scope> {
+  const [partners, imported] = await Promise.all([
+    allRows<{ lead_id: string; focused_on: string | null }>((from, to) =>
+      supabase.from('lead_channel_partners').select('lead_id, focused_on').eq('ambassador_id', userId).order('lead_id').range(from, to)),
+    allRows<{ id: string }>((from, to) => supabase.from('leads').select('id').eq('ambassador_imported_by', userId).order('id').range(from, to)),
+  ]);
+  const focus = new Map(partners.map((p) => [p.lead_id, p.focused_on]));
+  return { leadIds: [...new Set([...focus.keys(), ...imported.map((l) => l.id)])], focus };
+}
 
 /** My active leads, with only the latest activity and latest logged call of each. The custom fields are by far
  * the largest part, so they come along only when asked for. */
-async function leadRows(userId: string, withCustom: boolean, leadId?: string): Promise<AssignmentRow[]> {
+async function leadRows(scope: Scope, withCustom: boolean, leadId?: string): Promise<AssignmentRow[]> {
+  if ('leadIds' in scope) {
+    const ids = leadId ? scope.leadIds.filter((id) => id === leadId) : scope.leadIds;
+    const out: AssignmentRow[] = [];
+    for (let i = 0; i < ids.length; i += ID_BATCH) out.push(...(await scopedRows({ leadIds: ids.slice(i, i + ID_BATCH) }, withCustom)));
+    return out;
+  }
+  return scopedRows({ assignedTo: scope.userId, leadId }, withCustom);
+}
+
+async function scopedRows(where: { assignedTo?: string; leadIds?: string[]; leadId?: string }, withCustom: boolean): Promise<AssignmentRow[]> {
   const out: AssignmentRow[] = [];
   for (;;) {
     let query = supabase
       .from('lead_product_assignments')
       .select(`${ROW_FIELDS}, lead:leads!inner(${LEAD_FIELDS}${withCustom ? ', custom_data' : ''})`)
-      .eq('assigned_to', userId)
       .eq('is_active', true)
       .order('created_at', { referencedTable: 'last', ascending: false })
       .limit(1, { referencedTable: 'last' })
       .eq('last_call.activity_type', 'call')
       .order('created_at', { referencedTable: 'last_call', ascending: false })
       .limit(1, { referencedTable: 'last_call' });
-    if (leadId) query = query.eq('lead_id', leadId);
+    if (where.assignedTo) query = query.eq('assigned_to', where.assignedTo);
+    if (where.leadIds) query = query.in('lead_id', where.leadIds);
+    if (where.leadId) query = query.eq('lead_id', where.leadId);
     // Go on after the last id instead of counting rows: a lead that leaves the list meanwhile can't make another one slip through.
     const after = out.at(-1)?.id;
     if (after) query = query.gt('id', after);
@@ -147,9 +174,12 @@ export function withCalls(leads: MyLeadRow[], calls: CallEvent[]): MyLeadRow[] {
  * My leads, newest change first. `known` (what the app already has) saves reading unchanged custom fields again;
  * without it everything is read. `leadId` reads just that lead, in every product I have it in. Throws when it can't be read.
  */
-export async function fetchLeads(userId: string, settings: Settings, known: MyLeadRow[] | null, leadId?: string): Promise<{ leads: MyLeadRow[]; names: Record<string, string> }> {
+export async function fetchLeads(userId: string, settings: Settings, known: MyLeadRow[] | null, leadId?: string, asAmbassador = false): Promise<{ leads: MyLeadRow[]; names: Record<string, string> }> {
   const all = !known || !!leadId;
-  const rows = await leadRows(userId, all, leadId);
+  const scope: Scope = asAmbassador ? await ambassadorScope(userId) : { userId };
+  const rows = await leadRows(scope, all, leadId);
+  // An ambassador's Focused Leads follow the date on their own tag, as on the web.
+  const focusOf = (row: AssignmentRow) => ('focus' in scope && scope.focus.has(row.lead_id) ? (scope.focus.get(row.lead_id) ?? null) : row.focused_on);
   const [custom, names] = await Promise.all([
     all ? new Map(rows.map((row) => [row.lead_id, textValues(one(row.lead)?.custom_data)])) : customFields(rows, known),
     ambassadorNames(rows, settings.names),
@@ -177,7 +207,7 @@ export async function fetchLeads(userId: string, settings: Settings, known: MyLe
       createdAt: lead?.created_at ?? null,
       source: (lead?.lead_database ?? '').replace(/_/g, ' '),
       priority: fields.priority ?? '',
-      focusedOn: row.focused_on,
+      focusedOn: focusOf(row),
       isNew: !!row.is_new_inbound,
       assignedAt: row.assigned_at,
       updatedAt: row.updated_at,
@@ -186,6 +216,8 @@ export async function fetchLeads(userId: string, settings: Settings, known: MyLe
       // The web reads lead_channel_partners, which a sales executive can't; channel_partner_ids is its copy on the lead.
       fromAmbassador: !!lead?.ambassador_imported_by || !!lead?.channel_partner_ids?.length,
       ambassador: ambassador ? names[ambassador] || 'Name not available' : 'None',
+      ambassadorId: ambassador,
+      conversionAmount: row.conversion_amount != null && row.conversion_amount !== '' ? Number(row.conversion_amount) : null,
       leadNumber: lead?.lead_number == null ? '' : String(lead.lead_number),
       firstName: lead?.first_name ?? '',
       lastName: lead?.last_name ?? '',
@@ -349,7 +381,7 @@ export async function fetchTargets(userId: string): Promise<MyTargets | null> {
   try {
     const { data, error } = await supabase
       .from('crm_targets')
-      .select('demos, references_per_week, ambassadors, calls_per_day, meetings, focused_calls, activity_targets')
+      .select('demos, references_per_week, ambassadors, calls_per_day, meetings, focused_calls, activity_targets, leads')
       .eq('user_id', userId)
       .maybeSingle();
     if (error) return null;
@@ -361,6 +393,7 @@ export async function fetchTargets(userId: string): Promise<MyTargets | null> {
       meetings: Number(data?.meetings) || DEFAULT_TARGETS.meetings,
       focusedCalls: Number(data?.focused_calls) || DEFAULT_TARGETS.focusedCalls,
       activity: (data?.activity_targets as Record<string, number> | null) ?? {},
+      leads: Number(data?.leads) || DEFAULT_TARGETS.leads,
     };
   } catch {
     return null;

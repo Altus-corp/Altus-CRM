@@ -7,7 +7,7 @@ import { fetchEvents, fetchLeads, fetchNotifications, fetchSettings, fetchTarget
 import { withCallCounts, withMissingFields } from './metrics';
 import { readSaved, removeSaved, saveSoon } from './saved-data';
 import { supabase } from './supabase-client';
-import type { CallLogRow, CrmNotification, DashboardData, MeetingRow, MyLeadRow, MyTargets } from '@/types/api';
+import { isAmbassador, type CallLogRow, type CrmNotification, type DashboardData, type MeetingRow, type MyLeadRow, type MyTargets } from '@/types/api';
 
 // One shared copy of "my leads / calls / meetings" for every tab, so Home, Leads and Follow-ups
 // show the same numbers from a single fetch instead of each screen loading its own slice.
@@ -103,6 +103,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const { user, checkSession } = useAuth();
   const userId = user?.userId ?? null;
   const roles = user?.roles.join(',') ?? '';
+  // An ambassador's leads are the ones they sent in or are tagged on, not the ones assigned to them.
+  const asAmbassador = isAmbassador(user?.roles ?? []);
   const [store, setStore] = useState<Store>(EMPTY);
   const [refreshing, setRefreshing] = useState(false);
   const activeUser = useRef<string | null>(null);
@@ -132,8 +134,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const settingsLoad = !full && settingsCurrent(before.settings, roles) ? Promise.resolve(before.settings) : fetchSettings(roles, before.settings);
     const leadsLoad = settingsLoad.then(async (settings) => {
       try {
-        return { ok: true as const, complete: true, read: true, ...(await fetchLeads(userId, settings, full ? null : before.leads)) };
+        return { ok: true as const, complete: true, read: true, ...(await fetchLeads(userId, settings, full ? null : before.leads, undefined, asAmbassador)) };
       } catch {
+        // The API's list holds only leads assigned to the person, which for an ambassador would be the wrong ones.
+        if (asAmbassador) return { ok: false as const, error: "Couldn't load your leads. Pull down to try again." };
         const result = await fetchAllLeads();
         return result.ok ? { ok: true as const, read: false, names: settings.names, ...fillFromKnown(result.leads, before.leads) } : result;
       }
@@ -169,7 +173,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       fullAt: !leadsResult.ok ? before.fullAt : !leadsResult.read ? 0 : full ? Date.now() : before.fullAt,
       error: leadsResult.ok ? null : leadsResult.error,
     });
-  }, [roles, checkSession, commit]);
+  }, [roles, asAmbassador, checkSession, commit]);
 
   const load = useCallback((full: boolean): Promise<void> => {
     if (!userId) return Promise.resolve();
@@ -196,7 +200,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       if (activeUser.current !== userId) return;
       try {
         if (ownerId !== userId || !leads || !settings || !dash || !(await hasSession(userId))) throw new Error('Nothing to add it to.');
-        const fresh = await fetchLeads(userId, settings, leads, leadId);
+        const fresh = await fetchLeads(userId, settings, leads, leadId, asAmbassador);
         if (activeUser.current !== userId) return;
         commit({ ...latest.current, leads: replaceLead(leads, leadId, describe(fresh.leads, dash)), settings: { ...settings, names: fresh.names } });
       } catch {
@@ -205,7 +209,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     });
     queue.current = done;
     return done;
-  }, [userId, load, commit]);
+  }, [userId, asAmbassador, load, commit]);
 
   useEffect(() => {
     activeUser.current = userId;
