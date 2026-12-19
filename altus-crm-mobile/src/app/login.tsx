@@ -1,11 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { useKeyboardSpace } from '@/hooks/use-keyboard-space';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth-context';
 import { CardShadow, Radius, Spacing } from '@/constants/theme';
@@ -19,6 +20,18 @@ export default function LoginScreen() {
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
+  // Leaves room for the keyboard (the same way as the other forms), then keeps the fields and the Sign in button above it.
+  const { ref: keyboardRef, onLayout: onKeyboardLayout, open: typing, space } = useKeyboardSpace();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const showForm = () => {
+    if (typing) scroll.current?.scrollToEnd({ animated: true });
+  };
+  useEffect(() => {
+    if (!typing) return;
+    // Phones report the keyboard and resize the screen in either order, so check again once both are done.
+    const timer = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 250);
+    return () => clearTimeout(timer);
+  }, [typing, space]);
 
   const submit = async () => {
     if (busy) return;
@@ -33,8 +46,14 @@ export default function LoginScreen() {
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safe, { backgroundColor: theme.background }]}>
       <StatusBar style="dark" />
-      <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <View ref={keyboardRef} onLayout={onKeyboardLayout} collapsable={false} style={[styles.safe, { paddingBottom: space }]}>
+      <ScrollView
+        ref={scroll}
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        onLayout={showForm}
+        onContentSizeChange={showForm}>
       <ThemedView style={styles.container} type="background">
         <ThemedView style={[styles.mark, { backgroundColor: theme.accent }]}>
           <ThemedText style={styles.markText}>A</ThemedText>
@@ -105,7 +124,7 @@ export default function LoginScreen() {
         </Pressable>
       </ThemedView>
       </ScrollView>
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }
