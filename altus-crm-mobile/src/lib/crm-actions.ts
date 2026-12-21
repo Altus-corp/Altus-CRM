@@ -136,10 +136,12 @@ export const mergeCandidates = async (assignmentId: string, q: string) =>
   deployed(await api.get<{ results: MergeCandidate[] }>(`/api/mobile/leads/${assignmentId}/merge?q=${encodeURIComponent(q)}`));
 export const mergeLead = (assignmentId: string, otherLeadId: string, keep: 'this' | 'other') => onLead('merge')(assignmentId, { action: 'merge', otherLeadId, keep });
 export const resyncHistory = (assignmentId: string) => onLead('merge')(assignmentId, { action: 'resync' });
-export const signatories = async (assignmentId: string) => deployed(await api.get<{ signatories: Signatory[] }>(`/api/mobile/leads/${assignmentId}/agreement`));
-export const previewAgreement = async (assignmentId: string, signatoryId: string) =>
-  deployed(await api.post<Done & AgreementPreview>(`/api/mobile/leads/${assignmentId}/agreement`, { action: 'preview', signatoryId }));
-export const saveAgreement = (assignmentId: string, doc: AgreementPreview) => onLead('agreement')(assignmentId, { action: 'save', ...doc });
+/** Altus signatories, and the commission (Referral Fee %) stored for this Ambassador (empty when none). */
+export const signatories = async (assignmentId: string) => deployed(await api.get<{ signatories: Signatory[]; commission?: string }>(`/api/mobile/leads/${assignmentId}/agreement`));
+// `commission` is the agreement's Referral Fee %: printed on a Digital agreement, and stored with the Ambassador on save.
+export const previewAgreement = async (assignmentId: string, signatoryId: string, commission: string) =>
+  deployed(await api.post<Done & AgreementPreview>(`/api/mobile/leads/${assignmentId}/agreement`, { action: 'preview', signatoryId, commission }));
+export const saveAgreement = (assignmentId: string, doc: AgreementPreview, commission: string) => onLead('agreement')(assignmentId, { action: 'save', ...doc, commission });
 // Admin bulk "Add value" (app/api/mobile/admin/bulk): add a product, or link Ambassadors, on many leads.
 export type BulkTarget = { leadId: string; assignmentId: string };
 export const bulkAddProduct = async (targets: BulkTarget[], productId: string) => deployed(await api.post<Done & { done?: number }>('/api/mobile/admin/bulk', { action: 'product', targets, productId }));

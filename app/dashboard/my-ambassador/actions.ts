@@ -642,7 +642,7 @@ export async function syncAltusCorpAmbassadors(actorUserId?: string): Promise<Ex
       // closed again on the next scheduled sync.
       const { data: priorAssignment } = await supabase
         .from("lead_product_assignments")
-        .select("ambassador_agreement_status")
+        .select("ambassador_agreement_status, ambassador_commission")
         .eq("lead_id", leadId)
         .eq("product_id", product.id)
         .maybeSingle();
@@ -651,7 +651,9 @@ export async function syncAltusCorpAmbassadors(actorUserId?: string): Promise<Ex
         lead_id: leadId, product_id: product.id, stage_id: (signed ? onboarding : preSales).id, latest_resolution_id: (signed ? agreementSigned : agreementSent).id,
         assigned_to: owner, assigned_at: owner ? new Date().toISOString() : null, focused_on: !signed && owner ? indiaToday() : null,
         is_active: true, is_closed: signed, is_ambassador: signed, exclude_from_round_robin: true, assignment_origin: "import", created_by: actor.userId,
-        ambassador_commission: record.referralFeePercent === null || record.referralFeePercent === undefined || record.referralFeePercent === "" ? null : Number(record.referralFeePercent),
+        // A commission entered in the CRM (agreement upload or Ambassador management) is kept; the website's
+        // Referral Fee only fills it when the CRM has none yet.
+        ambassador_commission: priorAssignment?.ambassador_commission ?? (record.referralFeePercent === null || record.referralFeePercent === undefined || record.referralFeePercent === "" ? null : Number(record.referralFeePercent)),
         ambassador_agreement_status: signed ? "Agreement Signed" : "Agreement Sent",
       }, { onConflict: "lead_id,product_id" }).select("id").single();
       if (assignmentError || !assignment) { skipped += 1; if (skipReasons.length < 3) skipReasons.push(assignmentError?.message || "The Ambassador product assignment could not be created."); continue; }
@@ -942,6 +944,56 @@ export async function updateAmbassadorAgreementStatus(assignmentId: string, agre
 // Ambassador and record the Agreement Signed / Waived resolution. Uploading
 // the document performs that transition automatically instead of requiring
 // a separate status change first.
+/** An agreement's commission, the Referral Fee %: 0–100 with at most 2 decimals ("10", "7.5", "10%"). */
+function agreementCommission(raw: unknown): number {
+  const value = String(raw ?? "").trim().replace(/\s*%$/, "");
+  if (!value) throw new Error("Enter the commission (Referral Fee %) for this agreement.");
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(value)) throw new Error("Commission must be a percentage like 10 or 7.5 (up to 2 decimals).");
+  const percent = Number(value);
+  if (percent > 100) throw new Error("Commission must be between 0 and 100%.");
+  return percent;
+}
+
+/** Copies the agreement's commission into the leads table's "Commission" column — the custom Number column added
+ * in Control Panel → Columns — so the table shows it too. The column is found by its name, the same way the
+ * "Ambassador Import Summary" column is (app/lib/crm2/workspace.ts); with no such column nothing happens. The
+ * agreement itself is already saved by then, so a problem here never undoes or fails it. */
+async function copyCommissionToColumn(supabase: ReturnType<typeof createAdminClient>, leadId: string, commission: number) {
+  try {
+    const { data: columns } = await supabase.from("lead_table_columns").select("field_key, label").eq("source", "custom");
+    const column = (columns ?? []).find((c) => String(c.label ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "") === "commission");
+    if (!column?.field_key) return;
+    const { data: lead } = await supabase.from("leads").select("custom_data").eq("id", leadId).maybeSingle();
+    const current = lead?.custom_data && typeof lead.custom_data === "object" && !Array.isArray(lead.custom_data) ? (lead.custom_data as Record<string, unknown>) : {};
+    // Custom column values are kept as text, like every other cell ("7.5").
+    await supabase.from("leads").update({ custom_data: { ...current, [column.field_key]: String(commission) } }).eq("id", leadId);
+  } catch {
+    // Left as it was; the next agreement save fills it.
+  }
+}
+
+/** The commission to start the agreement's Commission field with: the one stored on this Ambassador record
+ * (the website sync fills it from the Referral Fee there). Same access rule as the upload itself. */
+export async function getAmbassadorAgreementCommission(assignmentId: string, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; commission: string; message?: string }> {
+  try {
+    const user = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
+    if (!/^[0-9a-f-]{36}$/i.test(assignmentId)) throw new Error("Invalid Ambassador record.");
+    const supabase = createAdminClient();
+    const { data: assignment, error } = await supabase.from("lead_product_assignments").select("assigned_to, ambassador_commission").eq("id", assignmentId).maybeSingle();
+    if (error || !assignment) throw new Error(error?.message || "Ambassador record not found.");
+    let allowed = user.roles.includes("admin") || assignment.assigned_to === user.userId;
+    if (!allowed && user.roles.includes("sales_manager")) {
+      const teamMemberIds = await getSalesManagerTeamMemberIds(user.userId);
+      allowed = Boolean(assignment.assigned_to && teamMemberIds.includes(assignment.assigned_to));
+    }
+    if (!allowed) throw new Error("This Ambassador record is not assigned to you or your team.");
+    const stored = assignment.ambassador_commission;
+    return { ok: true, commission: stored === null || stored === undefined ? "" : String(Number(stored)) };
+  } catch (error) {
+    return { ok: false, commission: "", message: error instanceof Error ? error.message : "Unable to read the commission." };
+  }
+}
+
 export async function uploadAmbassadorAgreementDocument(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
   try {
     const user = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
@@ -949,6 +1001,10 @@ export async function uploadAmbassadorAgreementDocument(formData: FormData, pres
     const documentUrl = String(formData.get("documentUrl") ?? "").trim();
     const documentMime = String(formData.get("documentMime") ?? "").trim().toLowerCase();
     const documentSize = Number(formData.get("documentSize") ?? 0);
+    // The agreement's commission (Referral Fee %). Both upload paths ask for it; a caller that does not send it
+    // (an older app) leaves the stored commission as it is.
+    const commissionRaw = String(formData.get("commission") ?? "").trim();
+    const commission = commissionRaw ? agreementCommission(commissionRaw) : null;
     if (!/^[0-9a-f-]{36}$/i.test(assignmentId)) throw new Error("Invalid Ambassador record.");
     if (documentMime !== "application/pdf") throw new Error("Upload the signed agreement as a PDF.");
     if (!Number.isFinite(documentSize) || documentSize < 1 || documentSize > 20 * 1024 * 1024) throw new Error("The agreement PDF must be 20 MB or smaller.");
@@ -991,6 +1047,7 @@ export async function uploadAmbassadorAgreementDocument(formData: FormData, pres
     const { error } = await supabase.from("lead_product_assignments").update({
       ambassador_signed_agreement_link: uploadedUrl.toString(),
       ambassador_agreement_status: "Agreement Signed",
+      ...(commission !== null ? { ambassador_commission: commission } : {}),
       stage_id: onboarding.id,
       latest_resolution_id: signed.id,
       is_ambassador: true,
@@ -1001,13 +1058,14 @@ export async function uploadAmbassadorAgreementDocument(formData: FormData, pres
       updated_at: new Date().toISOString(),
     }).eq("id", assignmentId);
     if (error) throw new Error(error.message);
+    if (commission !== null) await copyCommissionToColumn(supabase, assignment.lead_id, commission);
 
     await supabase.from("lead_activities").insert({
       lead_id: assignment.lead_id,
       lead_product_assignment_id: assignmentId,
       activity_type: "ambassador_agreement_document_uploaded",
-      note: "Signed agreement PDF uploaded; agreement marked Signed and moved to Onboarded.",
-      metadata: { document_url: uploadedUrl.toString() },
+      note: `Signed agreement PDF uploaded; agreement marked Signed and moved to Onboarded.${commission !== null ? ` Commission: ${commission}%.` : ""}`,
+      metadata: { document_url: uploadedUrl.toString(), ...(commission !== null ? { commission_percent: commission } : {}) },
       created_by: user.userId,
     });
     revalidatePath("/dashboard/my-ambassador");
@@ -1043,9 +1101,10 @@ export type AgreementPreviewResult = { ok: boolean; message: string; documentUrl
  * mark the agreement Signed or change stage/resolution yet — that only happens once the preview is
  * confirmed via uploadAmbassadorAgreementDocument (the same finalize step the manual-upload path uses),
  * so a preview that's discarded leaves the record untouched. */
-export async function previewAmbassadorAgreementDigital(assignmentId: string, signatoryId: string, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<AgreementPreviewResult> {
+export async function previewAmbassadorAgreementDigital(assignmentId: string, signatoryId: string, commissionPercent: string, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<AgreementPreviewResult> {
   try {
     const user = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
+    const commission = agreementCommission(commissionPercent);
     if (!/^[0-9a-f-]{36}$/i.test(assignmentId)) throw new Error("Invalid Ambassador record.");
     const supabase = createAdminClient();
     const { data: assignment, error: assignmentError } = await supabase.from("lead_product_assignments").select("lead_id, product_id, assigned_to").eq("id", assignmentId).maybeSingle();
@@ -1103,7 +1162,8 @@ export async function previewAmbassadorAgreementDigital(assignmentId: string, si
       contactNumber: cleanText(record.contactNumber) || null,
       pan: cleanText(record.pan) || null,
       gstin: cleanText(record.gstin) || null,
-      referralFeePercent: Number(record.referralFeePercent) || 0,
+      // The commission entered for this agreement, not the website's Referral Fee.
+      referralFeePercent: commission,
       aadhaar: cleanText(record.kyc?.aadhaarNumber ?? record.kyc?.aadhaarOrGovId) || null,
       bank: { bankName: cleanText(record.bank?.bankName) || null, accountHolderName: cleanText(record.bank?.accountHolderName) || null, accountNumber: cleanText(record.bank?.accountNumber) || null, ifscCode: cleanText(record.bank?.ifscCode) || null, invoiceEmail: cleanText(record.bank?.invoiceEmail) || null },
       documentsUploaded: {
