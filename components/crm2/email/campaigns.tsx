@@ -125,7 +125,7 @@ function CampaignBuilder({ state, id, onBack, go }: EmailScreenProps & { id: str
       const r = await emApi<{ campaign: EmailCampaign; check?: StartCheck }>(`campaigns/${id}/action`, { body: { action, startsAt } });
       setC(r.campaign); setSaved(JSON.stringify(r.campaign));
       if (r.check && (r.check.blockers.length || r.check.warnings.length)) setCheck(r.check);
-      if (!r.check?.blockers.length) { setScheduling(false); if (STARTED.includes(r.campaign.status)) setTab("progress"); }
+      if (!r.check?.blockers.length) { setScheduling(false); if (STARTED.includes(r.campaign.status)) setTab("progress"); else setTab((t) => (t === "progress" ? "details" : t)); }
       toast(r.message ?? "Done.");
     } catch (e) { toast(e instanceof Error ? e.message : "That did not work."); }
     finally { setBusy(""); }
@@ -393,7 +393,7 @@ function ProgressTab({ id, status }: { id: string; status: CampaignStatus }) {
     emApi<{ progress: CampaignProgress }>(`campaigns/${id}/progress`).then((r) => { if (live) { setP(r.progress); setError(""); } })
       .catch((e) => live && setError(e instanceof Error ? e.message : "Could not load progress."));
     return () => { live = false; };
-  }, [id, gen]);
+  }, [id, gen, status]);
   useEffect(() => { // keep a running campaign's numbers fresh
     if (status !== "running") return;
     const t = setInterval(refresh, 30000);

@@ -82,13 +82,13 @@ export function DashboardScreen({ state, go }: EmailScreenProps) {
       {d.totals.sent > 0 && d.totals.bounces / d.totals.sent > 0.03 && <div className="sample" style={{ whiteSpace: "normal", display: "block" }}>
         Bounce rate is above 3% — check the audience for old or mistyped addresses before sending more.</div>}
 
-      <Section title="Campaigns">{d.campaigns.length ? <DataTable<DashCampaign> id="em-dash-campaigns" rows={d.campaigns} cols={campCols} frozen={1} exportName="Email campaign results" />
+      <Section title="Campaigns">{d.campaigns.length ? <DataTable<DashCampaign> id="em-dash-campaigns" rows={d.campaigns} minHeight={Math.min(420, 150 + d.campaigns.length * 40)} cols={campCols} frozen={1} exportName="Email campaign results" />
         : <div className="empty">No campaign has started yet. <button type="button" className="btn sm" onClick={() => go("campaigns")}>Open Campaigns</button></div>}</Section>
 
-      <Section title="Latest replies">{d.replies.length ? <DataTable<DashReply> id="em-dash-replies" rows={d.replies} cols={replyCols} exportName="Email replies" />
+      <Section title="Latest replies">{d.replies.length ? <DataTable<DashReply> id="em-dash-replies" rows={d.replies} minHeight={Math.min(420, 150 + d.replies.length * 40)} cols={replyCols} exportName="Email replies" />
         : <div className="empty">No replies in this period. Inboxes are read every 10 minutes (or “Check inbox” in Email Accounts).</div>}</Section>
 
-      <Section title="Mailboxes">{d.mailboxes.length ? <DataTable<DashMailbox> id="em-dash-mailboxes" rows={d.mailboxes} cols={boxCols} frozen={1} exportName="Email mailboxes" />
+      <Section title="Mailboxes">{d.mailboxes.length ? <DataTable<DashMailbox> id="em-dash-mailboxes" rows={d.mailboxes} minHeight={Math.min(420, 150 + d.mailboxes.length * 40)} cols={boxCols} frozen={1} exportName="Email mailboxes" />
         : <div className="empty">No mailbox yet.</div>}
         <span className="em-tip" style={{ display: "block", marginTop: 6 }}>Spam-complaint rate is not visible to any app: Gmail shows it only in Google Postmaster Tools (postmaster.google.com) for a domain you verify there.</span></Section>
 
@@ -104,5 +104,5 @@ export function DashboardScreen({ state, go }: EmailScreenProps) {
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <div style={{ display: "flex", flexDirection: "column", gap: 6, minHeight: 0 }}><b style={{ fontSize: 12.5 }}>{title}</b>{children}</div>;
+  return <div style={{ display: "flex", flexDirection: "column", gap: 6, minHeight: 0, flex: "none" }}><b style={{ fontSize: 12.5 }}>{title}</b>{children}</div>;
 }
