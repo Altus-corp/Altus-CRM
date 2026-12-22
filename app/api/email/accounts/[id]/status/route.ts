@@ -1,4 +1,4 @@
-// Activate or pause a mailbox. Activating still sends nothing by itself (no campaign engine yet; master switch off).
+// Activate or pause a mailbox. Activating sends nothing by itself: only running campaigns send, behind the master switch.
 import { setAccountStatus } from "@/app/lib/email/accounts";
 import { EmailError, requireEmailAdmin } from "@/app/lib/email/guard";
 import { emailJson, readJson } from "@/app/lib/email/http";

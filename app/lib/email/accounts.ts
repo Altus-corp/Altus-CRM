@@ -5,7 +5,7 @@ import "server-only";
 //   * the App Password is write-only (encrypted here, only the last 4 characters ever leave the server);
 //   * the connection test never sends;
 //   * activating needs stored credentials that passed the test.
-// Activating still sends nothing on its own: campaigns arrive in Phase 3/4, behind the master switch.
+// Activating sends nothing on its own: only running campaigns send, and only while the master switch is Test or Live.
 import { EM } from "./config";
 import { decryptSecret, encryptSecret, last4 } from "./crypto";
 import { emDb, isMissingTable } from "./db";

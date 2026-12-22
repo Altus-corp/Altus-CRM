@@ -91,6 +91,22 @@ export type AudienceOptions = {
   owners: { id: string; name: string }[];
 };
 
+// ---------------- sending engine (Phase 4) ----------------
+export type SendingMode = "off" | "test" | "live";
+export type CampaignAction = "schedule" | "start" | "unschedule" | "pause" | "resume" | "stop" | "archive" | "unarchive" | "reset";
+/** What Start / Schedule found: blockers stop it, warnings do not. */
+export type StartCheck = { blockers: string[]; warnings: string[]; eligible: number };
+export type ProgressLead = { id: string; name: string; email: string; status: string; step: string; nextRunAt: string | null; note: string | null; lastSentAt: string | null; sent: number };
+export type EngineRun = { id: number; startedAt: string; trigger: string; test: boolean; processed: number; sent: number; skipped: number; failed: number; note: string | null };
+export type CampaignProgress = {
+  counts: { enrolled: number; active: number; due: number; waiting: number; completed: number; replied: number; bounced: number; suppressed: number; stopped: number };
+  messages: { sent: number; failed: number; test: number };
+  /** True once a real (non-test) email went out: a campaign with real sends can no longer be reset. */
+  hasLiveSends: boolean;
+  leads: ProgressLead[];
+  runs: EngineRun[];
+};
+
 export type SimStep = { nodeId: string; type: string; label: string; count: number; date: string; note?: string };
 export type SimResult = { steps: SimStep[]; warnings: string[]; totals: { emails: number }; audience: AudiencePreview };
 
@@ -98,6 +114,10 @@ export type SimResult = { steps: SimStep[]; warnings: string[]; totals: { emails
 export type EmailState = {
   installed: boolean; notice: string;
   canManageAccounts: boolean; userEmail: string; sendingEnabled: boolean;
+  /** Master switch: off / test (runs everything, sends nothing) / live. */
+  sendingMode: SendingMode;
+  /** APP_URL is set, so {{unsubscribe_link}} can be filled. */
+  appUrlSet: boolean;
   me: { userId: string; rank: number; isAdmin: boolean };
   accounts: EmailAccount[]; templates: EmailTemplateRow[]; products: EmailProduct[];
   campaigns: EmailCampaignRow[];
@@ -105,7 +125,7 @@ export type EmailState = {
 };
 
 export const EMPTY_STATE: EmailState = {
-  installed: false, notice: "", canManageAccounts: false, userEmail: "", sendingEnabled: false,
+  installed: false, notice: "", canManageAccounts: false, userEmail: "", sendingEnabled: false, sendingMode: "off", appUrlSet: false,
   me: { userId: "", rank: 0, isAdmin: false },
   accounts: [], templates: [], products: [], campaigns: [], assignableUsers: [],
 };

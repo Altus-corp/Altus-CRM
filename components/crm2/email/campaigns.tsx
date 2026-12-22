@@ -1,16 +1,16 @@
 "use client";
 // Email Campaigns — ported from Marketing-Manager components/campaigns.tsx + workflow builder, in the CRM's own
-// look, with CRM leads as the audience (product → batch / stage / owner). Phase 3: build + dry run only;
-// starting a campaign (actual sending) arrives with the sending engine in Phase 4.
-import { useEffect, useMemo, useState } from "react";
-import type { AudienceOptions, AudiencePreview, CampaignStatus, EmailAudience, EmailCampaign, EmailCampaignRow, EmailRule, RuleAction, RuleEvent, SimResult, Workflow } from "@/app/lib/email/types";
+// look, with CRM leads as the audience (product → batch / stage / owner). Build, dry run, then Schedule (starts on
+// its own at the chosen time) or Start now; the sending engine (app/lib/email/engine.ts) sends; Progress shows it.
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { AudienceOptions, AudiencePreview, CampaignAction, CampaignProgress, CampaignStatus, EmailAudience, EmailCampaign, EmailCampaignRow, EmailRule, RuleAction, RuleEvent, SimResult, StartCheck, Workflow } from "@/app/lib/email/types";
 import { DataTable, type Col } from "../DataTable";
 import { Icon, Pill, Win, fdate, fdt, useToast } from "../ui";
 import { emApi, uid } from "./api";
 import type { EmailScreenProps } from "./EmailApp";
 import { WorkflowBuilder } from "./workflow";
 
-export const STATUS_LABEL: Record<CampaignStatus, string> = { draft: "Draft", scheduled: "Ready", running: "Running", paused: "Paused", completed: "Completed", archived: "Archived" };
+export const STATUS_LABEL: Record<CampaignStatus, string> = { draft: "Draft", scheduled: "Scheduled", running: "Running", paused: "Paused", completed: "Completed", archived: "Archived" };
 const STATUS_TONE = { draft: "slate", scheduled: "sky", running: "mint", paused: "butter", completed: "lav", archived: "slate" } as const;
 
 export function CampaignsScreen(props: EmailScreenProps) {
@@ -28,6 +28,7 @@ export function CampaignsScreen(props: EmailScreenProps) {
     { k: "product", label: "Product", val: (c) => code(c.productId) },
     { k: "batchDate", label: "Batch", render: (c) => (c.batchDate ? fdate(c.batchDate) : <span style={{ color: "var(--faint)" }}>—</span>) },
     { k: "status", label: "Status", groupVal: (c) => STATUS_LABEL[c.status], groupTone: (c) => STATUS_TONE[c.status], render: (c) => <Pill tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Pill> },
+    { k: "startsAt", label: "Starts", render: (c) => (c.startsAt && c.status !== "draft" ? fdt(c.startsAt) : <span style={{ color: "var(--faint)" }}>—</span>) },
     { k: "templates", label: "Templates", num: true, val: (c) => state.templates.filter((t) => t.campaignId === c.id).length },
     { k: "ownerName", label: "Created by" },
     { k: "updatedAt", label: "Updated", render: (c) => fdt(c.updatedAt) },
@@ -38,7 +39,7 @@ export function CampaignsScreen(props: EmailScreenProps) {
     <div className="bar" style={{ flex: "none" }}>
       <span className="lbl">{rows.length} campaign{rows.length === 1 ? "" : "s"}</span>
       <button type="button" className={`fchip ${showArchived ? "on" : ""}`} onClick={() => setShowArchived((x) => !x)}>Show archived</button>
-      <span className="sample" style={{ marginLeft: "auto" }}>Audience = CRM leads. Dry run shows counts and dates; nothing is sent yet.</span>
+      <span className="sample" style={{ marginLeft: "auto" }}>Audience = CRM leads. Build → Dry run → Schedule or Start now.</span>
       <button type="button" className="btn red sm" onClick={() => setCreating(true)}><Icon n="plus" s="s" /> New campaign</button>
     </div>
     {rows.length === 0
@@ -73,7 +74,8 @@ function NewCampaign({ state, onClose, onCreated }: { state: EmailScreenProps["s
   </div></Win>;
 }
 
-type Tab = "details" | "audience" | "workflow" | "rules";
+type Tab = "details" | "audience" | "workflow" | "rules" | "progress";
+const STARTED: CampaignStatus[] = ["running", "paused", "completed", "archived"];
 
 function CampaignBuilder({ state, id, onBack, go }: EmailScreenProps & { id: string; onBack: () => void }) {
   const toast = useToast();
@@ -83,11 +85,16 @@ function CampaignBuilder({ state, id, onBack, go }: EmailScreenProps & { id: str
   const [tab, setTab] = useState<Tab>("details");
   const [busy, setBusy] = useState("");
   const [sim, setSim] = useState<SimResult | null>(null);
+  const [check, setCheck] = useState<StartCheck | null>(null);
+  const [scheduling, setScheduling] = useState(false);
 
   useEffect(() => {
     let live = true;
-    emApi<{ campaign: EmailCampaign }>(`campaigns/${id}`).then((r) => { if (live) { setC(r.campaign); setSaved(JSON.stringify(r.campaign)); } })
-      .catch((e) => live && setError(e instanceof Error ? e.message : "Could not load the campaign."));
+    emApi<{ campaign: EmailCampaign }>(`campaigns/${id}`).then((r) => {
+      if (!live) return;
+      setC(r.campaign); setSaved(JSON.stringify(r.campaign));
+      if (STARTED.includes(r.campaign.status)) setTab("progress");
+    }).catch((e) => live && setError(e instanceof Error ? e.message : "Could not load the campaign."));
     return () => { live = false; };
   }, [id]);
 
@@ -96,18 +103,31 @@ function CampaignBuilder({ state, id, onBack, go }: EmailScreenProps & { id: str
 
   const dirty = JSON.stringify(c) !== saved;
   const ro = !c.canEdit || c.status === "running";
-  const body = () => ({ name: c.name, productId: c.productId, batchDate: c.batchDate, startsAt: c.startsAt, accountIds: c.accountIds, audience: c.audience, workflow: c.workflow, rules: c.rules });
+  // The audience is taken when the campaign starts: after that its product and filters are fixed.
+  const audienceRo = ro || !["draft", "scheduled"].includes(c.status);
+  const body = () => ({ name: c.name, productId: c.productId, batchDate: c.batchDate, accountIds: c.accountIds, audience: c.audience, workflow: c.workflow, rules: c.rules });
   const save = async () => {
     setBusy("save");
     try { const r = await emApi<{ campaign: EmailCampaign }>(`campaigns/${id}`, { method: "PATCH", body: body() }); setC(r.campaign); setSaved(JSON.stringify(r.campaign)); toast("Campaign saved."); }
     catch (e) { toast(e instanceof Error ? e.message : "Save failed."); }
     finally { setBusy(""); }
   };
-  const setStatus = async (status: CampaignStatus) => {
+  const act = async (action: CampaignAction, startsAt?: string) => {
     if (dirty) { toast("Save your changes first."); return; }
-    setBusy("status");
-    try { const r = await emApi<{ campaign: EmailCampaign }>(`campaigns/${id}`, { method: "PATCH", body: { status } }); setC(r.campaign); setSaved(JSON.stringify(r.campaign)); toast(`Status: ${STATUS_LABEL[status]}.`); }
-    catch (e) { toast(e instanceof Error ? e.message : "Could not change the status."); }
+    const ask: Partial<Record<CampaignAction, string>> = {
+      start: `Start “${c.name}” now? Its leads are enrolled immediately and the first emails go out on the next engine run.`,
+      stop: `Stop “${c.name}”? No lead in it gets another email. This cannot be undone (you can duplicate it).`,
+      reset: `Reset “${c.name}”? The test run is cleared and the campaign goes back to draft.`,
+    };
+    if (ask[action] && !confirm(ask[action])) return;
+    setBusy(action); setCheck(null);
+    try {
+      const r = await emApi<{ campaign: EmailCampaign; check?: StartCheck }>(`campaigns/${id}/action`, { body: { action, startsAt } });
+      setC(r.campaign); setSaved(JSON.stringify(r.campaign));
+      if (r.check && (r.check.blockers.length || r.check.warnings.length)) setCheck(r.check);
+      if (!r.check?.blockers.length) { setScheduling(false); if (STARTED.includes(r.campaign.status)) setTab("progress"); }
+      toast(r.message ?? "Done.");
+    } catch (e) { toast(e instanceof Error ? e.message : "That did not work."); }
     finally { setBusy(""); }
   };
   const runSim = async () => {
@@ -140,9 +160,7 @@ function CampaignBuilder({ state, id, onBack, go }: EmailScreenProps & { id: str
       <span className="lbl">{dirty ? "Unsaved changes" : "Saved"}</span>
       <span style={{ flex: 1 }} />
       <button type="button" className="btn sm" disabled={!!busy} onClick={() => void runSim()}><Icon n="play" s="s" /> {busy === "sim" ? "Running…" : "Dry run"}</button>
-      {c.canEdit && c.status !== "running" && <select className="em-sel" value={c.status} disabled={!!busy || dirty} title={dirty ? "Save first" : "Status"} onChange={(e) => void setStatus(e.target.value as CampaignStatus)}>
-        {(["draft", "scheduled", "paused", "completed", "archived"] as CampaignStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-      </select>}
+      {c.canEdit && <Actions c={c} busy={!!busy || dirty} onAct={(a) => void act(a)} onSchedule={() => setScheduling(true)} />}
       <button type="button" className="btn sm" disabled={!!busy} onClick={() => void duplicate()}><Icon n="copy" s="s" /> Duplicate</button>
       {c.canEdit && c.status === "draft" && <button type="button" className="btn sm ghost" disabled={!!busy} onClick={() => void remove()}><Icon n="x" s="s" /> Delete</button>}
       {!ro && <button type="button" className="btn red sm" disabled={!!busy || !dirty} onClick={() => void save()}><Icon n="check" s="s" /> {busy === "save" ? "Saving…" : "Save"}</button>}
@@ -150,16 +168,19 @@ function CampaignBuilder({ state, id, onBack, go }: EmailScreenProps & { id: str
     {!c.canEdit && <div className="sample" style={{ flex: "none", whiteSpace: "normal", display: "block" }}>Created by {c.ownerName}. You can view it, run a dry run or duplicate it; only {c.ownerName}, an admin or a marketing manager can change it.</div>}
 
     <div className="bar" style={{ flex: "none" }}>
-      {(["details", "audience", "workflow", "rules"] as Tab[]).map((t) => <button key={t} type="button" className={`fchip ${tab === t ? "on" : ""}`} onClick={() => setTab(t)}>
-        {t === "details" ? "Details" : t === "audience" ? "Audience (leads)" : t === "workflow" ? "Workflow" : "Auto rules"}</button>)}
+      {(["details", "audience", "workflow", "rules", ...(STARTED.includes(c.status) ? ["progress"] : [])] as Tab[]).map((t) => <button key={t} type="button" className={`fchip ${tab === t ? "on" : ""}`} onClick={() => setTab(t)}>
+        {t === "details" ? "Details" : t === "audience" ? "Audience (leads)" : t === "workflow" ? "Workflow" : t === "rules" ? "Auto rules" : "Progress"}</button>)}
       <span style={{ flex: 1 }} />
-      <span className="em-tip">Starting a campaign (real sending) comes with the sending engine — Phase 4.</span>
+      <span className="em-tip">{statusLine(c, state.sendingMode)}</span>
     </div>
 
+    {scheduling && <ScheduleWin c={c} busy={busy === "schedule"} onClose={() => setScheduling(false)} onSchedule={(iso) => void act("schedule", iso)} />}
+    {check && <CheckPanel check={check} onClose={() => setCheck(null)} />}
     {sim && <SimPanel sim={sim} onClose={() => setSim(null)} />}
 
-    {tab === "details" && <DetailsTab c={c} set={setC} ro={ro} state={state} />}
-    {tab === "audience" && <AudienceTab c={c} set={setC} ro={ro} />}
+    {tab === "details" && <DetailsTab c={c} set={setC} ro={ro} productRo={audienceRo} state={state} />}
+    {tab === "audience" && <AudienceTab c={c} set={setC} ro={audienceRo} />}
+    {tab === "progress" && <ProgressTab id={c.id} status={c.status} />}
     {tab === "workflow" && (c.productId
       ? <WorkflowBuilder key={c.id} workflow={c.workflow} readOnly={ro} accounts={state.accounts} templates={campaignTemplates} sim={sim}
         onChange={(w: Workflow) => setC((x) => (x ? { ...x, workflow: w } : x))} onMakeTemplate={() => go("templates")} />
@@ -168,16 +189,14 @@ function CampaignBuilder({ state, id, onBack, go }: EmailScreenProps & { id: str
   </>;
 }
 
-function DetailsTab({ c, set, ro, state }: { c: EmailCampaign; set: (c: EmailCampaign) => void; ro: boolean; state: EmailScreenProps["state"] }) {
-  const local = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
+function DetailsTab({ c, set, ro, productRo, state }: { c: EmailCampaign; set: (c: EmailCampaign) => void; ro: boolean; productRo: boolean; state: EmailScreenProps["state"] }) {
   return <div className="fgrid" style={{ padding: 0 }}>
     <div className="fld"><label>Campaign name</label><input value={c.name} readOnly={ro} onChange={(e) => set({ ...c, name: e.target.value })} /></div>
-    <div className="fld"><label>Product</label><select value={c.productId ?? ""} disabled={ro} onChange={(e) => {
+    <div className="fld"><label>Product</label><select value={c.productId ?? ""} disabled={productRo} onChange={(e) => {
       if (c.productId && e.target.value !== c.productId && !confirm("Changing the product clears the audience filters (batches, stages and owners belong to a product).")) return;
       set({ ...c, productId: e.target.value || null, batchDate: null, audience: { batchDates: [], stageIds: [], ownerIds: [], includeClosed: c.audience.includeClosed } });
     }}>{state.products.map((p) => <option key={p.id} value={p.id}>{p.code} — {p.name}</option>)}</select></div>
-    <div className="fld"><label>Planned start (optional)</label><input type="datetime-local" value={local(c.startsAt)} readOnly={ro} onChange={(e) => set({ ...c, startsAt: e.target.value ? new Date(e.target.value).toISOString() : null })} />
-      <span style={{ display: "block", marginTop: 3, fontSize: 10.5, color: "var(--faint)" }}>Blank = next send window (11:30 IST)</span></div>
+    <div className="fld"><label>{c.status === "scheduled" ? "Starts at" : "Started"}</label><input value={c.startsAt && c.status !== "draft" ? fdt(c.startsAt) : "Not scheduled — use Schedule or Start now"} readOnly /></div>
     <div className="fld" style={{ gridColumn: "1 / -1" }}><label>Mailboxes this campaign may send from</label>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
         {state.accounts.length === 0 && <span className="em-tip">No mailbox yet — add one in Email Accounts.</span>}
@@ -257,7 +276,7 @@ function RulesTab({ rules, ro, onChange }: { rules: EmailRule[]; ro: boolean; on
   const free = (Object.keys(EVENT_LABEL) as RuleEvent[]).filter((e) => !used.has(e));
   const patch = (i: number, p: Partial<EmailRule>) => onChange(rules.map((r, j) => (j === i ? { ...r, ...p } : r)));
   return <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-    <span className="em-tip">What happens automatically for a lead in this campaign. Replies, bounces and opt-outs are read from the mailbox (Phase 5); the engine applies these rules from Phase 4.</span>
+    <span className="em-tip">What happens automatically for a lead in this campaign. The engine checks these before every email. Unsubscribe-link clicks and the do-not-email list work now; replies, bounces and opt-outs are read from the mailbox in Phase 5.</span>
     {rules.map((r, i) => <div key={r.id} className="em-rule">
       <label className="em-pick" style={{ border: 0, padding: 0 }}><input type="checkbox" className="cb" disabled={ro} checked={r.enabled} onChange={() => patch(i, { enabled: !r.enabled })} /></label>
       <b>When</b>
@@ -290,5 +309,126 @@ function SimPanel({ sim, onClose }: { sim: SimResult; onClose: () => void }) {
     </div>
     {sim.warnings.map((w) => <div key={w} className="sample" style={{ whiteSpace: "normal", display: "block" }}>{w}</div>)}
     <div className="em-steps">{steps.map((s, i) => <div key={i} className="em-step"><span className="dot" /><div><b>{s.label}</b> · {s.count}<span className="em-tip" style={{ display: "block" }}>{fdate(s.date)}{s.note ? " · " + s.note : ""}</span></div></div>)}</div>
+  </div>;
+}
+
+// ---------------------------------------------------------------- Phase 4: schedule / start / progress
+
+function statusLine(c: EmailCampaign, mode: EmailScreenProps["state"]["sendingMode"]) {
+  const sw = mode === "off" ? " Send switch is Off — nothing goes out yet." : mode === "test" ? " Send switch is on Test — no real email is delivered." : "";
+  switch (c.status) {
+    case "draft": return "Draft — Dry run, then Schedule or Start now." + sw;
+    case "scheduled": return `Starts on its own at ${c.startsAt ? fdt(c.startsAt) : "the scheduled time"}. The audience is taken at that moment.` + sw;
+    case "running": return "Running — the engine sends inside each mailbox's window and daily cap." + sw;
+    case "paused": return "Paused — nothing is sent until you resume.";
+    case "completed": return "Completed — every lead has finished or was stopped.";
+    default: return "Archived.";
+  }
+}
+
+function Actions({ c, busy, onAct, onSchedule }: { c: EmailCampaign; busy: boolean; onAct: (a: CampaignAction) => void; onSchedule: () => void }) {
+  const b = (a: CampaignAction, label: string, icon: string, red = false) =>
+    <button key={a} type="button" className={`btn sm${red ? " red" : ""}`} disabled={busy} onClick={() => onAct(a)}><Icon n={icon} s="s" /> {label}</button>;
+  const schedule = <button key="sch" type="button" className="btn sm" disabled={busy} onClick={onSchedule}><Icon n="cal" s="s" /> {c.status === "scheduled" ? "Reschedule" : "Schedule"}</button>;
+  switch (c.status) {
+    case "draft": return <>{schedule}{b("start", "Start now", "play", true)}</>;
+    case "scheduled": return <>{schedule}{b("unschedule", "Unschedule", "x")}{b("start", "Start now", "play", true)}</>;
+    case "running": return <>{b("pause", "Pause", "clock")}{b("stop", "Stop", "x")}</>;
+    case "paused": return <>{b("resume", "Resume", "play", true)}{b("stop", "Stop", "x")}{b("reset", "Reset test run", "refresh")}</>;
+    case "completed": return <>{b("archive", "Archive", "archive")}{b("reset", "Reset test run", "refresh")}</>;
+    default: return b("unarchive", "Restore", "refresh");
+  }
+}
+
+/** datetime-local value (browser time zone) ↔ ISO. */
+const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+
+function ScheduleWin({ c, busy, onClose, onSchedule }: { c: EmailCampaign; busy: boolean; onClose: () => void; onSchedule: (iso: string) => void }) {
+  const [value, setValue] = useState(() => {
+    if (c.status === "scheduled" && c.startsAt) return toLocalInput(new Date(c.startsAt));
+    const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(11, 30, 0, 0); return toLocalInput(t); // tomorrow, start of the default send window
+  });
+  const [openedAt] = useState(() => Date.now()); // the server checks again with its own clock
+  const at = value ? new Date(value) : null;
+  const past = !at || isNaN(at.getTime()) || at.getTime() < openedAt + 60000;
+  return <Win small title={c.status === "scheduled" ? "Reschedule campaign" : "Schedule campaign"} onClose={onClose}><div className="win-b">
+    <div className="fgrid">
+      <div className="fld" style={{ gridColumn: "1 / -1" }}><label>Start on *</label>
+        <input type="datetime-local" value={value} min={toLocalInput(new Date(openedAt))} onChange={(e) => setValue(e.target.value)} />
+        <span className="em-tip" style={{ display: "block", marginTop: 4 }}>Your time zone ({Intl.DateTimeFormat().resolvedOptions().timeZone}). At that time the audience is taken from the CRM and the first emails start, inside each mailbox&apos;s send window and daily cap. It is checked now, so problems show before you leave.</span>
+        {at && !past && <span className="em-tip" style={{ display: "block", marginTop: 4 }}>Starts: <b>{fdt(at.toISOString())}</b></span>}
+        {past && <span className="em-tip" style={{ display: "block", marginTop: 4, color: "var(--red, #C8102E)" }}>Pick a time in the future.</span>}
+      </div>
+    </div>
+    <div style={{ padding: 14, display: "flex", gap: 8, justifyContent: "flex-end" }}>
+      <button className="btn" onClick={onClose}>Cancel</button>
+      <button className="btn red" disabled={busy || past} onClick={() => at && onSchedule(at.toISOString())}><Icon n="check" s="s" /> {busy ? "Scheduling…" : "Schedule"}</button>
+    </div>
+  </div></Win>;
+}
+
+function CheckPanel({ check, onClose }: { check: StartCheck; onClose: () => void }) {
+  return <div className="em-sim">
+    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <b>{check.blockers.length ? "Cannot start yet" : "Started with notes"}</b><span className="em-tip">{check.eligible} leads would be emailed.</span>
+      <span style={{ flex: 1 }} /><button type="button" className="btn sm ghost" onClick={onClose}><Icon n="x" s="s" /></button>
+    </div>
+    {check.blockers.map((w) => <div key={w} className="sample" style={{ whiteSpace: "normal", display: "block" }}><b>Fix:</b> {w}</div>)}
+    {check.warnings.map((w) => <div key={w} className="em-tip">{w}</div>)}
+  </div>;
+}
+
+const LEAD_STATUS: Record<string, { l: string; tone: "mint" | "butter" | "rose" | "slate" | "sky" | "lav" }> = {
+  active: { l: "In progress", tone: "sky" }, completed: { l: "Finished", tone: "mint" }, replied: { l: "Replied", tone: "lav" },
+  bounced: { l: "Bounced", tone: "rose" }, suppressed: { l: "Do-not-email", tone: "rose" }, stopped: { l: "Stopped", tone: "slate" },
+};
+
+function ProgressTab({ id, status }: { id: string; status: CampaignStatus }) {
+  const [p, setP] = useState<CampaignProgress | null>(null);
+  const [error, setError] = useState("");
+  const [gen, setGen] = useState(0);
+  const refresh = useCallback(() => setGen((g) => g + 1), []);
+  useEffect(() => {
+    let live = true;
+    emApi<{ progress: CampaignProgress }>(`campaigns/${id}/progress`).then((r) => { if (live) { setP(r.progress); setError(""); } })
+      .catch((e) => live && setError(e instanceof Error ? e.message : "Could not load progress."));
+    return () => { live = false; };
+  }, [id, gen]);
+  useEffect(() => { // keep a running campaign's numbers fresh
+    if (status !== "running") return;
+    const t = setInterval(refresh, 30000);
+    return () => clearInterval(t);
+  }, [status, refresh]);
+  if (error) return <div className="sample" style={{ whiteSpace: "normal", display: "block" }}>{error}</div>;
+  if (!p) return <div className="empty">Loading progress…</div>;
+  const k = p.counts;
+  return <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <span className="em-tip">Updates every 30 seconds while running.</span><span style={{ flex: 1 }} />
+      <button type="button" className="btn sm" onClick={refresh}><Icon n="refresh" s="s" /> Refresh</button>
+    </div>
+    <div className="em-kpis">
+      <div><b>{k.enrolled}</b><span>leads enrolled</span></div>
+      <div><b>{p.messages.sent}</b><span>emails sent</span></div>
+      {p.messages.test > 0 && <div><b>{p.messages.test}</b><span>test sends (not delivered)</span></div>}
+      <div><b>{k.active}</b><span>in progress ({k.due} due now)</span></div>
+      <div><b>{k.completed}</b><span>finished</span></div>
+      <div><b>{k.replied + k.bounced + k.suppressed + k.stopped}</b><span>stopped (reply / bounce / opt-out / other)</span></div>
+      <div><b>{p.messages.failed}</b><span>failed attempts</span></div>
+    </div>
+    {p.leads.length === 0 ? <div className="empty">No leads enrolled yet.</div> : <div className="em-list em-list-p">
+      <div className="em-list-h"><span>Lead</span><span>Email</span><span>Status</span><span>Step</span><span>Next</span><span>Sent</span><span>Note</span></div>
+      {p.leads.map((l) => { const st = LEAD_STATUS[l.status] ?? { l: l.status, tone: "slate" as const }; return <div key={l.id} className="em-list-r">
+        <span>{l.name}</span><span>{l.email}</span><span><Pill tone={st.tone}>{st.l}</Pill></span><span>{l.step}</span>
+        <span>{l.nextRunAt ? fdt(l.nextRunAt) : "—"}</span><span>{l.sent}{l.lastSentAt ? ` · ${fdt(l.lastSentAt)}` : ""}</span><span>{l.note ?? ""}</span>
+      </div>; })}
+      {k.enrolled > p.leads.length && <div className="em-tip" style={{ padding: 6 }}>Showing the {p.leads.length} most recently updated of {k.enrolled}.</div>}
+    </div>}
+    {p.runs.length > 0 && <div>
+      <b style={{ fontSize: 12 }}>Recent engine runs (all campaigns)</b>
+      <div className="em-steps">{p.runs.map((r) => <div key={r.id} className="em-step"><span className="dot" /><div>
+        <b>{fdt(r.startedAt)}</b> · {r.trigger}{r.test ? " · test" : ""} · {r.sent} sent · {r.skipped} held/stopped · {r.failed} failed
+        {r.note && <span className="em-tip" style={{ display: "block" }}>{r.note}</span>}</div></div>)}</div>
+    </div>}
   </div>;
 }

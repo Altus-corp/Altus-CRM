@@ -1,6 +1,6 @@
 import "server-only";
 // Campaigns — ported from Marketing-Manager's campaigns + workflow API, rewritten for Supabase and CRM leads.
-// Phase 3 = build + dry run only. "running" can only be set by the sending engine's Start (Phase 4).
+// Status changes (schedule / start / pause / resume / stop / archive / reset) go through lifecycle.ts, never PATCH.
 // Who can change a campaign: its creator, or an admin / marketing manager. Everyone in the module can see them.
 import { normalizeAudience } from "./audience";
 import { EM, SYSTEM_PRODUCT_CODES } from "./config";
@@ -17,8 +17,6 @@ type Row = {
 const LIST_COLS = "id, name, product_id, batch_date, status, account_ids, starts_at, created_by, created_at, updated_at";
 const UUID = /^[0-9a-f-]{36}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-/** Statuses a person may set by hand now. 'running' comes from Start (Phase 4); 'scheduled' is shown as "Ready". */
-const MANUAL_STATUS: CampaignStatus[] = ["draft", "scheduled", "paused", "completed", "archived"];
 
 const NODE_TYPES = ["trigger", "send", "wait", "condition", "followup", "stop"];
 const RULE_EVENTS: RuleEvent[] = ["reply", "bounce", "unsubscribe", "opt_out", "auto_reply"];
@@ -115,15 +113,17 @@ async function columns(input: EmailCampaignInput, current?: Row) {
   if (input.audience !== undefined) out.audience = normalizeAudience(input.audience);
   if (input.workflow !== undefined) out.workflow = normalizeWorkflow(input.workflow);
   if (input.rules !== undefined) out.rules = normalizeRules(input.rules);
+  // A new campaign is always a draft; afterwards the status only changes through the campaign buttons (lifecycle.ts).
   if (input.status !== undefined) {
-    if (!MANUAL_STATUS.includes(input.status)) throw new EmailError("A campaign starts sending only from Start (sending engine, Phase 4).");
-    if (current?.status === "running" && input.status !== "paused") throw new EmailError("Pause the running campaign first.", 409);
-    out.status = input.status;
+    if (current) throw new EmailError("Use the campaign's Schedule / Start / Pause buttons to change its status.");
+    out.status = "draft";
   }
   // The audience filters are per product: if the product changes, its old batch/stage/owner picks are meaningless.
   if (current && out.product_id !== undefined && out.product_id !== current.product_id && input.audience === undefined) out.audience = EMPTY_AUDIENCE;
   return out;
 }
+
+const differs = (a: unknown, b: unknown) => a !== undefined && JSON.stringify(normalizeAudience(a)) !== JSON.stringify(b);
 
 export async function createCampaign(user: EmailUser, input: EmailCampaignInput): Promise<EmailCampaign> {
   if (!input.name?.trim()) throw new EmailError("Give the campaign a name.");
@@ -139,7 +139,12 @@ export async function createCampaign(user: EmailUser, input: EmailCampaignInput)
 export async function updateCampaign(user: EmailUser, id: string, input: EmailCampaignInput): Promise<EmailCampaign> {
   const r = await rowById(id);
   if (!canEditRow(user, r)) throw new EmailError("Only the person who created this campaign, an admin or a marketing manager can change it.", 403);
-  if (r.status === "running" && (input.workflow !== undefined || input.audience !== undefined || input.productId !== undefined)) throw new EmailError("Pause the campaign before changing its audience or workflow.", 409);
+  if (r.status === "running" && (input.workflow !== undefined || input.audience !== undefined || input.productId !== undefined || input.startsAt !== undefined)) throw new EmailError("Pause the campaign before changing it.", 409);
+  // The audience is taken when the campaign starts; after that, product / filters can no longer change.
+  if (!["draft", "scheduled"].includes(r.status) && (differs(input.audience, normalizeAudience(r.audience ?? EMPTY_AUDIENCE)) || (input.productId !== undefined && input.productId !== r.product_id)))
+    throw new EmailError("The audience was taken when this campaign started, so its product and filters can no longer change. Duplicate it for a new audience.", 409);
+  // A scheduled start time is set with Schedule (which checks the campaign); a plain save never moves it.
+  if (input.startsAt !== undefined) input = { ...input, startsAt: undefined };
   const cols = await columns(input, r);
   if (Object.keys(cols).length) {
     const { error } = await emDb().from(EM.campaigns).update(cols).eq("id", id);
