@@ -8,7 +8,7 @@ Status: branch `marketing-manager`, not merged, not live.
   (WhatsApp tracker, Altus agent rounds 4 and 5) are already in the files, so it builds with plain `npm run build`.
 - It is its own Next.js app (Next 16.3, Tailwind 3, its own login, Neon database) with its own deploy.
   The CRM's TypeScript and ESLint skip the folder, the same way they skip `altus-crm-mobile/`.
-- The CRM's **Marketing KPI** module (top bar) now shows Marketing Manager in a frame instead of "Coming soon".
+- The CRM's **Marketing Manager** module (top bar, formerly "Marketing KPI"; address still /crm/marketing-kpi) now shows Marketing Manager in a frame instead of "Coming soon".
   Neither app's own screens changed. `NEXT_PUBLIC_MARKETING_MANAGER_URL` sets the address (default
   https://marketing.altuscorp.in).
 - Marketing Manager now allows being framed only by the CRM (`frame-ancestors`: crm.altuscorp.in, altuscrm.vercel.app and the CRM's Vercel previews; change with `MM_FRAME_ANCESTORS`),

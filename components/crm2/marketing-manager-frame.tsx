@@ -1,6 +1,6 @@
 "use client";
 
-// Marketing KPI module: shows the Marketing Manager app (its own UI, unchanged) inside the CRM shell.
+// Marketing Manager module (top bar; address /crm/marketing-kpi): shows the Marketing Manager app (its own UI, unchanged) inside the CRM shell.
 // Marketing Manager is a separate Next.js app in ./marketing-manager with its own build and deploy;
 // it only allows itself to be framed by the CRM (frame-ancestors in marketing-manager/next.config.mjs).
 import { useState } from "react";
