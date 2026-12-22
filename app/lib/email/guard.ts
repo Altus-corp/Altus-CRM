@@ -7,7 +7,7 @@ import { verifiedMobileUser } from "@/app/lib/verified-mobile-user";
 import type { AppRole } from "@/app/lib/roles";
 import { EMAIL_ADMIN_ROLES, EMAIL_ROLES } from "./config";
 
-export type EmailUser = { userId: string; roles: AppRole[]; canManageAccounts: boolean };
+export type EmailUser = { userId: string; email: string; roles: AppRole[]; canManageAccounts: boolean };
 
 export class EmailError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
@@ -15,13 +15,13 @@ export class EmailError extends Error {
 
 export async function requireEmailUser(presetUser?: MobileUser): Promise<EmailUser> {
   // requireUser() redirects to /login when there is no session; a fetch needs a status instead.
-  let user: { userId: string; roles: readonly string[] };
+  let user: { userId: string; email: string; roles: readonly string[] };
   const mobile = verifiedMobileUser(presetUser); // presetUser: mobile only
   try { user = mobile ?? await requireUser(); }
   catch { throw new EmailError("Your session has expired. Sign in again.", 401); }
   const roles = user.roles as AppRole[];
   if (!roles.some((r) => (EMAIL_ROLES as readonly string[]).includes(r))) throw new EmailError("You do not have access to Email Marketing.", 403);
-  return { userId: user.userId, roles, canManageAccounts: roles.some((r) => (EMAIL_ADMIN_ROLES as readonly string[]).includes(r)) };
+  return { userId: user.userId, email: user.email, roles, canManageAccounts: roles.some((r) => (EMAIL_ADMIN_ROLES as readonly string[]).includes(r)) };
 }
 
 /** For mailbox / master-switch changes: admin and marketing manager only. */

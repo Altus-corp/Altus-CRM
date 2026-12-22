@@ -1,7 +1,53 @@
 /* Email Marketing — only what crm.css does not already provide. Everything else uses the CRM's own
-   classes (.card, .card-h, .card-b, .empty, .btn, .pill …). Scoped under .crm2 like the rest of the v2 UI. */
+   classes (.card, .card-h, .card-b, .bar, .fgrid, .fld, .fchip, .btn, .pill, .empty, .sample).
+   Editor + preview styles ported from Marketing-Manager (app.css .rt / .te / .device), recoloured to
+   the CRM palette. Scoped under .crm2 like the rest of the v2 UI. */
 
 .crm2 .em-hi { background: var(--red-50); border-color: #F5C2CB; color: var(--red); }
-.crm2 .em-body { display: flex; flex-direction: column; gap: 10px; padding: 10px; }
-.crm2 .em-soon { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 40px 16px; text-align: center; color: var(--muted); }
+.crm2 .em-body { display: flex; flex-direction: column; gap: 10px; padding: 10px; min-height: 0; overflow: auto; }
+.crm2 .em-soon { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 40px 16px; text-align: center; color: var(--muted); }
 .crm2 .em-soon b { color: var(--ink); font-size: 13.5px; }
+.crm2 .em-tip { font-size: 11px; color: var(--muted); }
+.crm2 .em-in { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font-family: inherit; font-size: 12.5px; background: #fff; resize: vertical; }
+.crm2 .em-in:focus { outline: 0; border-color: var(--red); }
+.crm2 .em-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.crm2 .em-sel { height: 27px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 11.8px; font-weight: 700; padding: 0 6px; max-width: 220px; }
+.crm2 .em-split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: start; }
+
+/* Rich text editor */
+.crm2 .rt { border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.crm2 .rt-bar { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; padding: 6px; border-bottom: 1px solid var(--line); background: var(--bg); border-radius: 10px 10px 0 0; position: sticky; top: 0; z-index: 2; }
+.crm2 .rt-btn { position: relative; min-width: 28px; height: 28px; border: 0; background: transparent; border-radius: 6px; font-weight: 700; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; }
+.crm2 .rt-btn:hover { background: var(--line); }
+.crm2 .rt-btn input[type=color] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.crm2 .rt-sel { height: 28px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font-size: 12px; }
+.crm2 .rt-sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+.crm2 .rt-area { padding: 14px 16px; outline: none; font: 15px/1.6 Arial, sans-serif; color: #222; }
+.crm2 .rt-area img { cursor: pointer; }
+.crm2 .rt-area blockquote { border-left: 3px solid #ddd; margin: 0 0 0 4px; padding-left: 12px; color: #555; }
+.crm2 .rt .em-tip { padding: 4px 10px 8px; }
+
+/* Drag & drop block builder */
+.crm2 .te { display: grid; grid-template-columns: 170px minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.crm2 .te-pal { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: #fff; cursor: grab; font-size: 12px; font-weight: 700; }
+.crm2 .te-pal:hover { border-color: var(--red); color: var(--red); }
+.crm2 .te-canvas { background: #fff; border: 1px dashed var(--line); border-radius: 10px; min-height: 420px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.crm2 .te-block { border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; background: var(--bg); display: flex; flex-direction: column; gap: 6px; }
+.crm2 .te-block.drag-over { border-color: var(--red); box-shadow: 0 -3px 0 var(--red); }
+.crm2 .te-block header { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--muted); cursor: grab; }
+.crm2 .te-style { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); }
+.crm2 .te-style input[type=range] { width: 110px; }
+.crm2 .te-style input[type=number], .crm2 .te-style select { height: 26px; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; background: #fff; }
+.crm2 .te-handle { position: absolute; right: -6px; bottom: -6px; width: 14px; height: 14px; background: var(--red); border-radius: 3px; cursor: nwse-resize; }
+
+/* Device preview */
+.crm2 .em-stage { display: flex; justify-content: center; padding: 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.crm2 .em-device { background: var(--ink); padding: 12px; border-radius: 18px; box-shadow: 0 10px 30px #14141433; }
+.crm2 .em-device iframe { display: block; border: 0; background: #fff; border-radius: 6px; }
+.crm2 .em-device.laptop { padding: 10px 10px 18px; border-radius: 12px 12px 4px 4px; }
+.crm2 .em-device.mobile { border-radius: 30px; padding: 14px 10px; }
+
+@media (max-width: 1100px) {
+  .crm2 .te { grid-template-columns: 1fr; }
+  .crm2 .em-split { grid-template-columns: 1fr; }
+}
