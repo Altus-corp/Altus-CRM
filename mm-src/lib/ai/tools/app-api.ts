@@ -90,8 +90,8 @@ export function classify(method: string, path: string, body: Record<string, unkn
 
 // ---------- signed confirmation payloads ----------
 function signKey() {
-  const s = process.env.MM_JWT_SECRET || process.env.MM_ENCRYPTION_KEY;
-  if (!s) throw new Error("Confirmations are unavailable: MM_JWT_SECRET is not set.");
+  const s = process.env.MM_ENCRYPTION_KEY;
+  if (!s) throw new Error("Confirmations are unavailable: MM_ENCRYPTION_KEY is not set.");
   return s;
 }
 const canon = (p: { method: string; path: string; body: unknown; exp: number }) => JSON.stringify([p.method, p.path, p.body ?? {}, p.exp]);

@@ -5,7 +5,7 @@ import { fetchOrgsAndChannels } from "@mm/lib/buffer";
 import { sendEmail, SendRefused } from "@mm/lib/send";
 import { SendBlocked, checkRecipient } from "@mm/lib/send-guard";
 import { recordPending } from "@mm/lib/pending-changes";
-import { COOKIE, readCookie, verifyJwt, type AccessClaims } from "@mm/lib/jwt";
+import { getMarketingSession } from "@mm/lib/crm-user";
 import { blocksToHtml, applyMerge, type Block } from "@mm/lib/email-render";
 import type { Database } from "@mm/lib/db";
 import { readFile } from "node:fs/promises";
@@ -110,7 +110,7 @@ export function registerRound2() {
     if (hosted) {
       const [c] = await db.query<{ email: string }>("select email::text email from contacts where id=$1", [id]);
       const keep = ["first_name", "last_name", "phone", "job_title", "city", "industry", "company", "attributes", "tags"];
-      if (c) await recordPending(db, { entity: "contact", key: c.email, op: "patch", payload: Object.fromEntries(Object.entries(body).filter(([k]) => keep.includes(k))), actor: actorOf(caller, request) });
+      if (c) await recordPending(db, { entity: "contact", key: c.email, op: "patch", payload: Object.fromEntries(Object.entries(body).filter(([k]) => keep.includes(k))), actor: await actorOf(caller, request) });
       return { ok: true, queued_for_kartik: true };
     }
     return { ok: true };
@@ -169,7 +169,7 @@ export function registerRound2() {
     const vars = { ...(c.custom as object ?? {}), first_name: c.first_name || String(c.full_name ?? "").split(" ")[0] || null, last_name: c.last_name, full_name: c.full_name, email: c.email, company: c.company, city: c.city, job_title: c.job_title } as Record<string, unknown>;
     const merged = { subject: applyMerge(subject, vars as never), html: applyMerge(html, vars as never) };
     try {
-      return await sendEmail(db, { accountId: uuid(String(need(body.account_id, "account_id"))), contactId: id, to: str(body.test_to, 200) ?? undefined, subject: merged.subject, html: merged.html, test: !!body.test_to, approve: body.approve === true, override: body.override === true, actor: actorOf(caller, request) });
+      return await sendEmail(db, { accountId: uuid(String(need(body.account_id, "account_id"))), contactId: id, to: str(body.test_to, 200) ?? undefined, subject: merged.subject, html: merged.html, test: !!body.test_to, approve: body.approve === true, override: body.override === true, actor: await actorOf(caller, request) });
     } catch (e) {
       if (e instanceof SendBlocked) throw new HttpError(409, e.message, { blocked: true, email: e.email, reasons: e.reasons });
       if (e instanceof SendRefused) throw new HttpError(e.status, e.message); throw e;
@@ -308,8 +308,10 @@ export function registerRound2() {
 }
 
 /** Who pressed send, for the override log: the signed-in user's name, else the API key name. */
-function actorOf(caller: Ctx["caller"], request: Request) {
-  const s = verifyJwt<AccessClaims>(readCookie(request.headers.get("cookie"), COOKIE.access), "access");
-  if (s) return s.name + " (" + s.role + ")";
+async function actorOf(caller: Ctx["caller"], request: Request) {
+  if (!request.headers.get("authorization")?.startsWith("Bearer ")) {
+    const { user } = await getMarketingSession();
+    if (user) return user.name + " (" + user.role + ")";
+  }
   return caller.via === "key" ? "api key " + caller.name : "admin";
 }

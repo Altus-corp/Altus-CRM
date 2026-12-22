@@ -1,8 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api, ist, useApi } from "@mm/lib/client";
-import { PageHeader, useLive, useMe } from "@mm/components/shell";
-import { AccountPanel, UsersPanel } from "@mm/components/auth-settings";
+import { PageHeader, useLive } from "@mm/components/shell";
 import { EngineCard } from "@mm/components/sending";
 import { InboxCheckPanel } from "@mm/components/inbox-check";
 
@@ -30,17 +29,14 @@ export function SettingsPage() {
   const runImport = async () => { setBusy(true); try { const r = await api<{ ok: boolean; error?: string }>("admin/reimport", { body: {} }); setMsg(r.ok ? "Re-import finished." : "Re-import failed: " + r.error); re.reload(); } finally { setBusy(false); } };
   const [origin, setOrigin] = useState("http://127.0.0.1:3210");
   const [sec, setSec] = useState("brand");
-  const me = useMe();
   useEffect(() => { setOrigin(window.location.origin); const s = new URLSearchParams(window.location.search).get("sec"); if (s) setSec(s); }, []);
-  const SECTIONS: [string, string][] = [...(me?.role === "admin" ? [["users", "Users"] as [string, string]] : []), ["account", "My account"], ["brand", "General & brand"], ["sending", "Sending & copy"], ["ai", "AI"], ["integrations", "Integrations & keys"], ["api", "API keys"], ["engine", "Direct sending"], ["approvals", "Approvals"], ["sync", "Data sync"], ["inbox", "Inbox checking"], ["keywords", "Reply keywords"]];
+  const SECTIONS: [string, string][] = [["brand", "General & brand"], ["sending", "Sending & copy"], ["ai", "AI"], ["integrations", "Integrations & keys"], ["api", "API keys"], ["engine", "Direct sending"], ["approvals", "Approvals"], ["sync", "Data sync"], ["inbox", "Inbox checking"], ["keywords", "Reply keywords"]];
   return <>
     <PageHeader title="Settings & API" description="Everything the app uses, stored in the database and editable here." />
     <div className="rd-settings">
       <nav className="rd-tabs" aria-label="Settings sections">{SECTIONS.map(([k, l]) => <button key={k} type="button" className={sec === k ? "on" : ""} onClick={() => setSec(k)}>{l}</button>)}</nav>
       <div className="stack rd-settings-body" style={{ minWidth: 0 }}>
-        {sec === "users" && me?.role === "admin" && <UsersPanel />}
         {sec === "inbox" && <InboxCheckPanel />}
-        {sec === "account" && <AccountPanel />}
         {sec === "brand" && <ConfigCard groups={["Brand"]} title="General & brand" />}
         {sec === "sending" && <ConfigCard groups={["Sending defaults (new accounts)", "Campaign defaults", "Email copy"]} title="Sending & copy" />}
         {sec === "ai" && <ConfigCard groups={["AI"]} title="AI drafting" />}

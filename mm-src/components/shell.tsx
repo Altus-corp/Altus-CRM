@@ -152,7 +152,7 @@ function AppShell({ children }: { children: ReactNode }) {
               <div className="bell-foot"><Link href="/activity" onClick={() => setBell(false)}>All activity</Link><Link href="/alerts" onClick={() => setBell(false)}>All alerts</Link></div>
             </div>}
           </div>
-          <Link href="/settings?sec=account" className="avatar" title={me ? (me.full_name || me.username) + " · My account" : "My account"}>{(me?.full_name || me?.username || "R").slice(0, 1).toUpperCase()}</Link>
+          <Link href="/settings" className="avatar" title={me ? (me.full_name || me.username) + " · Settings" : "Settings"}>{(me?.full_name || me?.username || "R").slice(0, 1).toUpperCase()}</Link>
         </div>
       </header>
       <div className="rd-frame">

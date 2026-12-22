@@ -1,10 +1,9 @@
-import { isAdmin } from "@mm/lib/auth";
-import { COOKIE, readCookie, verifyJwt, type AccessClaims } from "@mm/lib/jwt";
+import { getMarketingSession } from "@mm/lib/crm-user";
 import { sha256 } from "@mm/lib/app";
 import type { Sql } from "@mm/lib/db";
 
 export type Caller = { via: "admin" } | { via: "key"; keyId: string; name: string; scope: string };
-/** Admin login or a full-access API key (Settings → API keys → scope "full"). */
+/** A CRM admin or a full-access API key (Settings → API keys → scope "full"). */
 export const privileged = (c: Caller) => c.via === "admin" || c.scope === "full";
 
 /** A key's scope is "read", "standard" or "full", optionally followed by ";areas=a,b" (not for full). */
@@ -30,9 +29,8 @@ export async function authorize(db: Sql, request: Request): Promise<Caller | nul
     await db.query("update api_keys set last_used_at=now() where id=$1", [row.id]);
     return { via: "key", keyId: row.id, name: row.name, scope: row.scope ?? "standard" };
   }
-  // Signed-in browser session (JWT cookie, checked again here after proxy.ts).
-  const session = verifyJwt<AccessClaims>(readCookie(request.headers.get("cookie"), COOKIE.access), "access");
-  if (session) return session.role === "admin" ? { via: "admin" } : { via: "key", keyId: "user:" + session.sub, name: session.name, scope: "standard" };
-  if (isAdmin(header, process.env.ADMIN_PASSWORD)) return { via: "admin" };
-  return null;
+  // Signed in to the CRM: CRM admins are Marketing Manager admins, marketing managers and executives get standard access.
+  const { user } = await getMarketingSession();
+  if (!user) return null;
+  return user.role === "admin" ? { via: "admin" } : { via: "key", keyId: "user:" + user.id, name: user.name, scope: "standard" };
 }

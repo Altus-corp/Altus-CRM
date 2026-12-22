@@ -170,26 +170,9 @@ function speakText(text: string, enabled: boolean) {
   } catch { /* ignore */ }
 }
 
-function readCookie(name: string): string | null {
-  if (typeof document === "undefined") return null;
-  const m = document.cookie.match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
-  return m ? decodeURIComponent(m[1]) : null;
-}
-
-/** POST to the agent with the CSRF header the app expects; if the 15-minute session lapsed, refresh it once and retry. */
+/** POST to the agent. It uses the CRM sign-in, so there is no separate session to refresh. */
 async function agentFetch(url: string, init: RequestInit): Promise<Response> {
-  const send = () => {
-    const headers = new Headers(init.headers);
-    const csrf = readCookie("mm_csrf");
-    if (csrf) headers.set("x-mm-csrf", csrf);
-    return fetch(url, { ...init, headers, credentials: "same-origin" });
-  };
-  let r = await send();
-  if (r.status === 401) {
-    try { await fetch("/api/auth/refresh?next=%2Fapi%2Fhealth", { credentials: "same-origin" }); } catch { /* ignore */ }
-    r = await send();
-  }
-  return r;
+  return fetch(url, { ...init, credentials: "same-origin" });
 }
 
 async function readJson<T>(r: Response): Promise<T & { error?: string }> {

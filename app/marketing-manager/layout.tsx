@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Inter } from "next/font/google";
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { requireUser } from "@/app/lib/auth";
+import { marketingRole } from "@mm/lib/crm-user";
 import { Shell } from "@mm/components/shell";
 import "@mm/styles/tokens.css";
 import "@mm/styles/compat.css";
@@ -10,7 +12,6 @@ import "@mm/styles/globals.css";
 import "@mm/styles/app.css";
 import "@mm/styles/redesign.css";
 import "@mm/styles/dark.css";
-import "@mm/styles/auth.css";
 import "@mm/styles/drill.css";
 import "@mm/styles/mobile.css";
 
@@ -31,7 +32,9 @@ const themeScript = "try{if(localStorage.getItem('mm.theme')==='dark')document.d
 
 export default async function MarketingManagerLayout({ children }: { children: ReactNode }) {
   await connection();
-  await requireUser();
+  // The CRM sign-in is Marketing Manager's sign-in; CRM roles decide who can open it (mm-src/lib/crm-user.ts).
+  const user = await requireUser();
+  if (!marketingRole(user.roles)) redirect("/crm");
   return <>
     <style>{`:root{--mm-inter:${inter.style.fontFamily}}`}</style>
     <script dangerouslySetInnerHTML={{ __html: themeScript }} />

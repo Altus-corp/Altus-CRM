@@ -1,11 +1,11 @@
 import "server-only";
-import { createClient } from "@/app/lib/supabase/server";
+import { getMarketingSession } from "./crm-user";
 import { DatabaseNotConnected } from "./db";
 import { MM_BASE } from "./base";
 
 // Request rules for Marketing Manager's API inside the CRM. On its own, Marketing Manager ran these in its
 // proxy.ts; the CRM has a single proxy.ts, so each Marketing Manager route handler runs them itself.
-// - Browser calls need a CRM sign-in. API keys (Authorization: Bearer mm_...) still work for /api/v1.
+// - Browser calls need a CRM sign-in with a marketing role (see crm-user.ts). API keys (Authorization: Bearer mm_...) still work for /api/v1.
 // - Writes must come from this site (CSRF).
 // - Same online rules as marketing.altuscorp.in: reads everywhere, a short list of writes, and no email
 //   sending at all (sending isn't available inside the CRM yet).
@@ -23,7 +23,7 @@ const PUBLIC_GETS = new Set(["/api/health", "/api/v1/health", "/api/v1/openapi.j
 const json = (status: number, error: string) => Response.json({ error }, { status, headers: { "Cache-Control": "private, no-store" } });
 
 function allowedWrite(path: string, method: string) {
-  if (path.startsWith("/api/auth/")) return true;
+  if (path === "/api/auth/logout") return true;
   if (method === "POST" && READ_POSTS.some((rx) => rx.test(path))) return true;
   if (method === "PATCH" && (EDIT_PATCHES.some((rx) => rx.test(path)) || WA_MARK_PATCHES.some((rx) => rx.test(path)))) return true;
   if (method === "POST" && WA_MARK_POSTS.some((rx) => rx.test(path))) return true;
@@ -50,9 +50,12 @@ async function check(request: Request): Promise<Response | null> {
       const origin = request.headers.get("origin");
       if (origin && new URL(origin).host !== url.host) return json(403, "Cross-site request blocked.");
     }
-    const supabase = await createClient();
-    const { data } = await supabase.auth.getClaims();
-    if (typeof data?.claims?.sub !== "string") return json(401, "Please sign in again.");
+    const session = await getMarketingSession();
+    if (!session.user) {
+      return session.reason === "no-access"
+        ? json(403, "Marketing Manager is for admins, marketing managers and marketing executives.")
+        : json(401, "Please sign in again.");
+    }
   }
   if (unsafe && !allowedWrite(path, method)) {
     return json(403, "Sending and most changes aren't available in Marketing Manager inside the CRM yet.");
