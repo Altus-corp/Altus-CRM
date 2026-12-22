@@ -32,6 +32,7 @@ const SHORT: Record<string, string> = {
   'ctrl-products': 'Products', 'ctrl-dropdowns': 'Dropdowns', 'ctrl-smtp': 'Email', 'ctrl-lms': 'LMS',
   'give-and-ask': 'Give & Ask', 'wa-dashboard': 'WA Dashboard', 'wa-accounts': 'Accounts', 'wa-chats': 'Chats', 'wa-campaigns': 'Campaigns',
   'wa-scheduled': 'Scheduled', 'wa-templates': 'WA Templates', 'wa-consent': 'Consent', 'wa-analytics': 'Analytics', 'wa-billing': 'WA Billing',
+  'em-dashboard': 'Email Dash', 'em-campaigns': 'Email Camp.', 'em-templates': 'Email Tmpl.', 'em-accounts': 'Mailboxes', 'em-suppression': 'Do-not-email',
 };
 
 // Every screen draws its own bar, so the scroll position is shared: it stays put when you change section.

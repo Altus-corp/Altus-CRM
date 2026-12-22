@@ -118,7 +118,7 @@ const CONTROL_PANEL: Section[] = [
 ];
 
 const marketing = (page: string): Href => ({ pathname: '/marketing/[page]', params: { page } });
-/** The web's Marketing sidebar (pages.tsx): Give and Ask, then WhatsApp Marketing (WA_SECTIONS). */
+/** The web's Marketing sidebar (pages.tsx): Give and Ask, WhatsApp Marketing (WA_SECTIONS), then Email Marketing (EMAIL_SECTIONS). */
 const MARKETING: Section[] = [
   { id: 'give-and-ask', label: 'Give and Ask', icon: 'people-outline', href: marketing('give-and-ask') },
   { id: 'wa-dashboard', label: 'Dashboard', icon: 'grid-outline', group: 'WhatsApp Marketing', href: marketing('wa-dashboard') },
@@ -130,6 +130,11 @@ const MARKETING: Section[] = [
   { id: 'wa-consent', label: 'Contacts & Consent', icon: 'shield-checkmark-outline', group: 'WhatsApp Marketing', href: marketing('wa-consent') },
   { id: 'wa-analytics', label: 'Analytics', icon: 'trending-up-outline', group: 'WhatsApp Marketing', href: marketing('wa-analytics') },
   { id: 'wa-billing', label: 'Billing', icon: 'receipt-outline', group: 'WhatsApp Marketing', href: marketing('wa-billing') },
+  { id: 'em-dashboard', label: 'Dashboard', icon: 'grid-outline', group: 'Email Marketing', href: marketing('em-dashboard') },
+  { id: 'em-campaigns', label: 'Campaigns', icon: 'megaphone-outline', group: 'Email Marketing', href: marketing('em-campaigns') },
+  { id: 'em-templates', label: 'Templates', icon: 'document-text-outline', group: 'Email Marketing', href: marketing('em-templates') },
+  { id: 'em-accounts', label: 'Email Accounts', icon: 'key-outline', group: 'Email Marketing', href: marketing('em-accounts') },
+  { id: 'em-suppression', label: 'Suppression', icon: 'ban-outline', group: 'Email Marketing', href: marketing('em-suppression') },
 ];
 
 function adminSections(module: ModuleId, rows: MyLeadRow[], active: DashboardData['products']): Section[] {
