@@ -11,7 +11,7 @@ Marketing Manager is now part of the CRM app, the same way the LMS is:
 | Pages and API routes | `app/marketing-manager/**` (served at `/marketing-manager`) |
 | Components, logic, styles | `mm-src/` (import alias `@mm/*`) |
 | Tables | `marketing` schema in the CRM's Supabase project; `supabase/migrations/20261222_marketing_manager_schema.sql` |
-| Tab in the CRM | **Marketing Manager** (formerly "Marketing KPI", address still `/crm/marketing-kpi`) frames `/marketing-manager`, so its styles stay apart from the CRM's |
+| Tab in the CRM | **Marketing Manager** (formerly "Marketing KPI", address still `/crm/marketing-kpi`) opens `/marketing-manager` as its own full page, with nothing from the CRM around it |
 
 - Its screens and style sheets are copied as they are, so it looks the same as marketing.altuscorp.in.
   Its style sheets load only under `/marketing-manager` (`app/marketing-manager/layout.tsx`).
