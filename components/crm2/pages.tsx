@@ -16,6 +16,7 @@ import { CreateAmbassadorAccountModal } from "@/components/ambassadors/create-am
 import { AmbassadorAddModal } from "@/components/ambassadors/ambassador-add-modal";
 import { displayProductCode } from "@/app/lib/product-display";
 import type { WaSection } from "@/app/lib/whatsapp/types";
+import type { EmailSection } from "@/app/lib/email/config";
 import { APP_ROLES, ROLE_LABELS, type AppRole } from "@/app/lib/roles";
 import { toggleUserSuspension } from "@/app/dashboard/users/actions";
 import { UserModal } from "@/app/dashboard/users/user-modal";
@@ -49,6 +50,16 @@ const WA_SECTIONS: { id: string; label: string; icon: string }[] = [
   { id: "wa-analytics", label: "Analytics", icon: "trend" },
   { id: "wa-billing", label: "Billing", icon: "receipt" },
 ];
+// Email Marketing — same pattern as WhatsApp Marketing (own email_* tables, own stylesheet, lazy-loaded).
+const EmailApp = dynamic(() => import("@/components/crm2/email/EmailApp").then((m) => m.EmailApp), { ssr: false });
+// Sidebar id -> section. The "em-" prefix keeps these ids clear of the WhatsApp and Give & Ask ids.
+const EMAIL_SECTIONS: { id: string; label: string; icon: string }[] = [
+  { id: "em-dashboard", label: "Dashboard", icon: "dash" },
+  { id: "em-campaigns", label: "Campaigns", icon: "megaphone" },
+  { id: "em-templates", label: "Templates", icon: "note" },
+  { id: "em-accounts", label: "Email Accounts", icon: "key" },
+  { id: "em-suppression", label: "Suppression", icon: "ban" },
+];
 
 export type NavItem = { id: string; label: string; icon?: string; cnt?: number; group?: string };
 export function sidebar(ctx: Ctx, mod: string): NavItem[] {
@@ -59,7 +70,7 @@ export function sidebar(ctx: Ctx, mod: string): NavItem[] {
   if (mod === "dashboards") return dashesFor(ws.roles).map((d) => ({ id: d.id, label: d.label, icon: d.icon }));
   // Give and Ask stays exactly where it was; WhatsApp Marketing is added beside it as its own group,
   // which the sidebar already renders as a collapsible section (see Nav in CrmApp.tsx).
-  if (mod === "marketing") return [{ id: "give-and-ask", label: "Give and Ask", icon: "users" }, ...WA_SECTIONS.map((s) => ({ ...s, group: "WhatsApp Marketing" }))];
+  if (mod === "marketing") return [{ id: "give-and-ask", label: "Give and Ask", icon: "users" }, ...WA_SECTIONS.map((s) => ({ ...s, group: "WhatsApp Marketing" })), ...EMAIL_SECTIONS.map((s) => ({ ...s, group: "Email Marketing" }))];
   if (mod === "sales") return [
     { id: "leads", label: isMgr ? "Leads Master" : "My Leads", icon: "list", cnt: live.length },
     { id: "focus-leads", label: "Focused Leads", icon: "fire", cnt: live.filter((r) => r.focusedOn === indiaToday()).length },
@@ -272,6 +283,7 @@ export function PageBody({ mod, page }: { mod: string; page: string }) {
   }
   if (mod === "marketing" && page === "give-and-ask") return <GiveAskApp embedded />;
   if (mod === "marketing" && page.startsWith("wa-")) return <WhatsAppApp section={page.slice(3) as WaSection} onGo={(s) => ctx.go({ module: "marketing", page: "wa-" + s })} />;
+  if (mod === "marketing" && page.startsWith("em-")) return <EmailApp section={page.slice(3) as EmailSection} onGo={(s) => ctx.go({ module: "marketing", page: "em-" + s })} />;
   if (mod === "admin" && page === "targets") return <TargetsSetup />;
   if (mod === "admin" && page === "users") return <AdminUsersPage />;
   if (mod === "admin" && page === "marketplace") return <AdminMarketplacePage />;
