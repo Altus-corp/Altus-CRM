@@ -1,13 +1,14 @@
 "use client";
 // Email Marketing — module shell under Marketing (own email_* tables, own /api/email endpoints, own
 // stylesheet). Lazy-loaded from components/crm2/pages.tsx exactly like WhatsAppApp, so users who never
-// open it download none of it. Phase 2: Accounts + Templates. Dashboard, Campaigns and Suppression
-// arrive in later phases.
+// open it download none of it. Ready: Accounts, Templates (Product / Marketing), Campaigns (build + dry run).
+// Dashboard and Suppression arrive in Phase 5; real sending in Phase 4.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { EmailSection } from "@/app/lib/email/config";
 import { EMPTY_STATE, type EmailState } from "@/app/lib/email/types";
 import { Icon } from "../ui";
 import { AccountsScreen } from "./accounts";
+import { CampaignsScreen } from "./campaigns";
 import { emApi } from "./api";
 import { TemplatesScreen } from "./templates";
 import "./email.css";
@@ -19,7 +20,7 @@ const SECTION_TITLES: Record<EmailSection, { label: string; icon: string; sub: s
   accounts: { label: "Email Accounts", icon: "key", sub: "Gmail sending mailboxes, daily caps and send windows" },
   suppression: { label: "Suppression", icon: "ban", sub: "Bounced, unsubscribed and do-not-email addresses" },
 };
-const LATER: Partial<Record<EmailSection, string>> = { dashboard: "Phase 5", campaigns: "Phase 3", suppression: "Phase 5" };
+const LATER: Partial<Record<EmailSection, string>> = { dashboard: "Phase 5", suppression: "Phase 5" };
 
 export type EmailScreenProps = {
   state: EmailState;
@@ -53,10 +54,11 @@ export function EmailApp({ section, onGo }: { section: EmailSection; onGo: (s: E
     const props: EmailScreenProps = { state: s, reload: load, go: onGo };
     if (section === "accounts") return <AccountsScreen {...props} />;
     if (section === "templates") return <TemplatesScreen {...props} />;
+    if (section === "campaigns") return <CampaignsScreen {...props} />;
     return <div className="empty em-soon">
       <Icon n={t.icon} />
       <b>{t.label} arrives in {LATER[section] ?? "a later phase"}</b>
-      <span>Ready now: <button type="button" className="btn sm" onClick={() => onGo("accounts")}>Email Accounts</button> <button type="button" className="btn sm" onClick={() => onGo("templates")}>Templates</button></span>
+      <span>Ready now: <button type="button" className="btn sm" onClick={() => onGo("campaigns")}>Campaigns</button> <button type="button" className="btn sm" onClick={() => onGo("templates")}>Templates</button> <button type="button" className="btn sm" onClick={() => onGo("accounts")}>Email Accounts</button></span>
     </div>;
   })();
 

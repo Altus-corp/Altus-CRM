@@ -5,9 +5,13 @@ import { requireUser } from "@/app/lib/auth";
 import type { MobileUser } from "@/app/lib/auth-token";
 import { verifiedMobileUser } from "@/app/lib/verified-mobile-user";
 import type { AppRole } from "@/app/lib/roles";
-import { EMAIL_ADMIN_ROLES, EMAIL_ROLES } from "./config";
+import { EMAIL_ADMIN_ROLES, EMAIL_ROLES, emailRank } from "./config";
 
-export type EmailUser = { userId: string; email: string; roles: AppRole[]; canManageAccounts: boolean };
+export type EmailUser = {
+  userId: string; email: string; roles: AppRole[]; canManageAccounts: boolean;
+  /** Role rank inside this module (admin 3, marketing manager 2, marketing executive 1). */
+  rank: number; isAdmin: boolean;
+};
 
 export class EmailError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
@@ -21,7 +25,7 @@ export async function requireEmailUser(presetUser?: MobileUser): Promise<EmailUs
   catch { throw new EmailError("Your session has expired. Sign in again.", 401); }
   const roles = user.roles as AppRole[];
   if (!roles.some((r) => (EMAIL_ROLES as readonly string[]).includes(r))) throw new EmailError("You do not have access to Email Marketing.", 403);
-  return { userId: user.userId, email: user.email, roles, canManageAccounts: roles.some((r) => (EMAIL_ADMIN_ROLES as readonly string[]).includes(r)) };
+  return { userId: user.userId, email: user.email, roles, canManageAccounts: roles.some((r) => (EMAIL_ADMIN_ROLES as readonly string[]).includes(r)), rank: emailRank(roles), isAdmin: roles.includes("admin") };
 }
 
 /** For mailbox / master-switch changes: admin and marketing manager only. */

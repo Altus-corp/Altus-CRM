@@ -1,54 +1,91 @@
 "use client";
 // Email Templates — ported from Marketing-Manager components/templates.tsx (list + editor: Write / Drag &
-// drop blocks / HTML, placeholders, copy warnings, live device preview), in the CRM's own look, plus the
-// CRM split: a template is tied to a product and a role. AI drafting is left out (not part of this module).
+// drop blocks / HTML, placeholders, copy warnings, live device preview), in the CRM's own look, with the
+// CRM structure:
+//   * two sections — Product (one group per CRM product) and Marketing (one group per campaign);
+//   * everyone creates their own templates; admin sees all; others see their own + those assigned to them;
+//   * the creator (or admin) edits and assigns — only DOWN the rank (admin → marketing manager → executive);
+//   * an assigned template is read-only for the assignee: use it, or Duplicate it into an own copy.
+// AI drafting is left out (not part of this module).
 import { useEffect, useMemo, useState } from "react";
 import { applyMerge, blocksToHtml, copyWarnings, leadMergeValues, mergeFields, type Block } from "@/app/lib/email/render";
 import type { EmailSampleLead, EmailTemplate, EmailTemplateRow } from "@/app/lib/email/types";
-import { APP_ROLES, ROLE_LABELS, type AppRole } from "@/app/lib/roles";
+import type { TemplateSection } from "@/app/lib/email/config";
 import { DataTable, type Col } from "../DataTable";
-import { Icon, Pill, fdt, useToast } from "../ui";
+import { Icon, Pill, Win, fdt, useToast } from "../ui";
 import { emApi, uid } from "./api";
 import { DevicePreview, RichEditor } from "./editor";
 import type { EmailScreenProps } from "./EmailApp";
 
-const roleLabel = (r: string | null) => (r ? ROLE_LABELS[r as AppRole] ?? r : "All roles");
+type Scope = "all" | "mine" | "assigned";
+const SEL_KEY = "crm2:email:tpl-group";
 
 export function TemplatesScreen(props: EmailScreenProps) {
-  const { state, reload } = props;
+  const { state, reload, go } = props;
   const toast = useToast();
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const productCode = (id: string | null) => (id ? state.products.find((p) => p.id === id)?.code ?? "—" : "All products");
+  const [section, setSection] = useState<TemplateSection>(() => { try { return (localStorage.getItem(SEL_KEY + ":s") as TemplateSection) || "product"; } catch { return "product"; } });
+  const [group, setGroup] = useState<string>(() => { try { return localStorage.getItem(SEL_KEY + ":g") ?? ""; } catch { return ""; } });
+  const [scope, setScope] = useState<Scope>("all");
+  const campaigns = state.campaigns.filter((c) => c.status !== "archived");
+  const groups = section === "product"
+    ? state.products.map((p) => ({ id: p.id, label: p.code, title: p.name }))
+    : campaigns.map((c) => ({ id: c.id, label: c.name, title: state.products.find((p) => p.id === c.productId)?.code ?? "" }));
+  const current = groups.find((g) => g.id === group) ?? groups[0] ?? null;
+  const inGroup = (t: EmailTemplateRow) => t.section === section && (section === "product" ? t.productId === current?.id : t.campaignId === current?.id);
+  const inScope = (t: EmailTemplateRow) => scope === "all" || (scope === "mine" ? t.mine : t.assignedToMe);
+  const rows = current ? state.templates.filter((t) => inGroup(t) && inScope(t)) : [];
+  const countFor = (id: string) => state.templates.filter((t) => t.section === section && (section === "product" ? t.productId === id : t.campaignId === id) && inScope(t)).length;
+  const pick = (s: TemplateSection, g: string) => { setSection(s); setGroup(g); try { localStorage.setItem(SEL_KEY + ":s", s); localStorage.setItem(SEL_KEY + ":g", g); } catch { /* ignore */ } };
+  const name = (id: string) => state.assignableUsers.find((u) => u.id === id)?.name ?? "someone";
 
   if (open) return <TemplateEditor {...props} id={open} onBack={async () => { setOpen(null); await reload(); }} />;
 
   const create = async () => {
+    if (!current) return;
     setBusy(true);
-    try { const r = await emApi<{ template: EmailTemplate }>("templates", { body: { name: "Untitled template" } }); setOpen(r.template.id); }
-    catch (e) { toast(e instanceof Error ? e.message : "Could not create the template."); }
+    try {
+      const body = section === "product" ? { section, productId: current.id, name: `${current.label} template` } : { section, campaignId: current.id, name: `${current.label} — email` };
+      const r = await emApi<{ template: EmailTemplate }>("templates", { body });
+      setOpen(r.template.id);
+    } catch (e) { toast(e instanceof Error ? e.message : "Could not create the template."); }
     finally { setBusy(false); }
   };
 
   const cols: Col<EmailTemplateRow>[] = [
     { k: "name", label: "Template", group: false, render: (t) => <span><b>{t.name}</b><span style={{ display: "block", color: "var(--muted)", fontSize: 11 }}>{t.subject || "No subject"}</span></span> },
-    { k: "product", label: "Product", val: (t) => productCode(t.productId) },
-    { k: "role", label: "Role", val: (t) => roleLabel(t.role) },
+    { k: "ownerName", label: "Created by", render: (t) => t.mine ? <b>You</b> : t.ownerName },
+    { k: "access", label: "Access", val: (t) => (t.mine ? (t.assigneeIds.length ? `Assigned to ${t.assigneeIds.length}` : "Only you") : t.assignedToMe ? "Assigned to you" : "Admin view"),
+      render: (t) => t.mine ? (t.assigneeIds.length ? <span title={t.assigneeIds.map(name).join(", ")}>Assigned to {t.assigneeIds.length}</span> : <span style={{ color: "var(--faint)" }}>Only you</span>)
+        : t.assignedToMe ? <Pill tone="sky">Assigned to you</Pill> : <span style={{ color: "var(--faint)" }}>{t.assigneeIds.length ? `Assigned to ${t.assigneeIds.length}` : "—"}</span> },
     { k: "mode", label: "Editor", val: (t) => (t.mode === "html" ? "HTML" : "Blocks") },
     { k: "isActive", label: "Status", groupVal: (t) => (t.isActive ? "Active" : "Inactive"), render: (t) => <Pill tone={t.isActive ? "mint" : "slate"}>{t.isActive ? "Active" : "Inactive"}</Pill> },
     { k: "updatedAt", label: "Updated", render: (t) => fdt(t.updatedAt) },
-    { k: "act", label: "Actions", group: false, render: (t) => <button type="button" className="btn sm" onClick={() => setOpen(t.id)}><Icon n="edit" s="s" /> Open</button> },
+    { k: "act", label: "Actions", group: false, render: (t) => <button type="button" className="btn sm" onClick={() => setOpen(t.id)}><Icon n={t.canEdit ? "edit" : "note"} s="s" /> {t.canEdit ? "Open" : "View"}</button> },
   ];
 
   return <>
-    <div className="bar" style={{ flex: "none" }}>
-      <span className="lbl">{state.templates.length} template{state.templates.length === 1 ? "" : "s"}</span>
-      <span className="sample" style={{ marginLeft: "auto" }}>Placeholders like {"{{first_name}}"} fill in from each CRM lead.</span>
-      <button type="button" className="btn red sm" disabled={busy} onClick={() => void create()}><Icon n="plus" s="s" /> New template</button>
+    <div className="bar" style={{ flex: "none", flexWrap: "wrap" }}>
+      <button type="button" className={`fchip ${section === "product" ? "on" : ""}`} onClick={() => pick("product", state.products[0]?.id ?? "")}><Icon n="layers" s="s" /> Product</button>
+      <button type="button" className={`fchip ${section === "marketing" ? "on" : ""}`} onClick={() => pick("marketing", campaigns[0]?.id ?? "")}><Icon n="megaphone" s="s" /> Marketing</button>
+      <span className="em-vsep" />
+      {(["all", "mine", "assigned"] as Scope[]).map((s) => <button key={s} type="button" className={`fchip ${scope === s ? "on" : ""}`} onClick={() => setScope(s)}>{s === "all" ? (state.me.isAdmin ? "All templates" : "All I can use") : s === "mine" ? "Created by me" : "Assigned to me"}</button>)}
+      <span style={{ flex: 1 }} />
+      {current && <button type="button" className="btn red sm" disabled={busy} onClick={() => void create()}><Icon n="plus" s="s" /> New {section === "product" ? `${current.label} template` : "campaign template"}</button>}
     </div>
-    {state.templates.length === 0
-      ? <div className="empty">No email templates yet. Use “New template” to create the first one.</div>
-      : <DataTable<EmailTemplateRow> id="em-templates" rows={state.templates} cols={cols} frozen={1} exportName="Email templates" onOpen={(t) => setOpen(t.id)} />}
+
+    {groups.length === 0
+      ? <div className="empty">{section === "product" ? "No products found." : <>No campaigns yet. Marketing templates belong to a campaign. <button type="button" className="btn sm" onClick={() => go("campaigns")}>Create a campaign</button></>}</div>
+      : <>
+        <div className="em-groups">
+          {groups.map((g) => <button key={g.id} type="button" title={g.title} className={`fchip ${current?.id === g.id ? "on" : ""}`} onClick={() => pick(section, g.id)}>
+            {g.label}{section === "marketing" && g.title ? <span className="em-sub">{g.title}</span> : null}<span className="em-count">{countFor(g.id)}</span></button>)}
+        </div>
+        {rows.length === 0
+          ? <div className="empty">No {scope === "mine" ? "templates created by you" : scope === "assigned" ? "templates assigned to you" : "templates"} for <b>{current?.label}</b> yet.</div>
+          : <DataTable<EmailTemplateRow> id={`em-templates-${section}`} rows={rows} cols={cols} frozen={1} exportName={`Email templates · ${current?.label ?? ""}`} onOpen={(t) => setOpen(t.id)} />}
+      </>}
   </>;
 }
 
@@ -73,6 +110,7 @@ const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 
 function TemplateEditor({ state, id, onBack }: EmailScreenProps & { id: string; onBack: () => void }) {
   const toast = useToast();
+  const [assigning, setAssigning] = useState(false);
   const [t, setT] = useState<EmailTemplate | null>(null);
   const [saved, setSaved] = useState("");
   const [error, setError] = useState("");
@@ -149,7 +187,7 @@ function TemplateEditor({ state, id, onBack }: EmailScreenProps & { id: string; 
   const save = async () => {
     setBusy("save");
     try {
-      const r = await emApi<{ template: EmailTemplate }>(`templates/${id}`, { method: "PATCH", body: { name: t.name, subject: t.subject, mode: t.mode, blocks: t.blocks, html: t.html, role: t.role, productId: t.productId, isActive: t.isActive } });
+      const r = await emApi<{ template: EmailTemplate }>(`templates/${id}`, { method: "PATCH", body: { name: t.name, subject: t.subject, mode: t.mode, blocks: t.blocks, html: t.html, section: t.section, productId: t.productId, campaignId: t.campaignId, isActive: t.isActive } });
       setT(r.template); setSaved(JSON.stringify(r.template)); toast(warnings.length ? "Saved — check the warnings." : "Template saved.");
     } catch (e) { toast(e instanceof Error ? e.message : "Save failed."); }
     finally { setBusy(""); }
@@ -174,18 +212,38 @@ function TemplateEditor({ state, id, onBack }: EmailScreenProps & { id: string; 
     finally { setBusy(""); }
   };
   const testable = state.accounts.filter((a) => a.hasSecret);
+  const where = t.section === "product"
+    ? `Product · ${state.products.find((p) => p.id === t.productId)?.code ?? "—"}`
+    : `Marketing · ${state.campaigns.find((c) => c.id === t.campaignId)?.name ?? "campaign removed"}`;
+  const testBar = state.canManageAccounts && testable.length > 0 && <>
+    <select className="em-sel" value={testAccount} onChange={(e) => setTestAccount(e.target.value)} title="Send from">
+      <option value="">Send test from…</option>{testable.map((a) => <option key={a.id} value={a.id}>{a.email}</option>)}
+    </select>
+    <button type="button" className="btn sm" disabled={!!busy || !testAccount} title={`Sends this template once to ${state.userEmail}`} onClick={() => void sendTest()}><Icon n="send" s="s" /> {busy === "test" ? "Sending…" : "Send test to me"}</button>
+  </>;
+
+  if (!t.canEdit) return <>
+    <div className="bar" style={{ flex: "none", flexWrap: "wrap" }}>
+      <button type="button" className="btn sm" onClick={onBack}><Icon n="chevl" s="s" /> All templates</button>
+      <span className="lbl">{where}</span>
+      <span style={{ flex: 1 }} />
+      {testBar}
+      <button type="button" className="btn red sm" disabled={!!busy} onClick={() => void duplicate()}><Icon n="copy" s="s" /> Duplicate to edit</button>
+    </div>
+    <div className="sample" style={{ flex: "none", whiteSpace: "normal", display: "block" }}>
+      <b>{t.name}</b> was created by <b>{t.ownerName}</b>{t.assignedToMe ? " and assigned to you" : ""}. You can use it in campaigns, or press “Duplicate to edit” to make your own copy. Only {t.ownerName} or an admin can change the original.
+    </div>
+    <div className="fld" style={{ flex: "none" }}><label>Subject line</label><input value={applyMerge(t.subject, values)} readOnly /></div>
+    <DevicePreview html={preview} />
+  </>;
 
   return <>
     <div className="bar" style={{ flex: "none", flexWrap: "wrap" }}>
       <button type="button" className="btn sm" onClick={back}><Icon n="chevl" s="s" /> All templates</button>
       <span className="lbl">{dirty ? "Unsaved changes" : "Saved"}</span>
       <span style={{ flex: 1 }} />
-      {state.canManageAccounts && testable.length > 0 && <>
-        <select className="em-sel" value={testAccount} onChange={(e) => setTestAccount(e.target.value)} title="Send from">
-          <option value="">Send test from…</option>{testable.map((a) => <option key={a.id} value={a.id}>{a.email}</option>)}
-        </select>
-        <button type="button" className="btn sm" disabled={!!busy || !testAccount} title={`Sends this template once to ${state.userEmail}`} onClick={() => void sendTest()}><Icon n="send" s="s" /> {busy === "test" ? "Sending…" : "Send test to me"}</button>
-      </>}
+      {testBar}
+      {t.canAssign && <button type="button" className="btn sm" disabled={!!busy || dirty} title={dirty ? "Save first" : "Give this template to people below you"} onClick={() => setAssigning(true)}><Icon n="users" s="s" /> Assign{t.assigneeIds.length ? ` (${t.assigneeIds.length})` : ""}</button>}
       <button type="button" className="btn sm" disabled={!!busy} onClick={() => void duplicate()}><Icon n="copy" s="s" /> Duplicate</button>
       <button type="button" className="btn sm ghost" disabled={!!busy} onClick={() => void remove()}><Icon n="x" s="s" /> Delete</button>
       <button type="button" className="btn red sm" disabled={!!busy || !dirty} onClick={() => void save()}><Icon n="check" s="s" /> {busy === "save" ? "Saving…" : "Save"}</button>
@@ -194,12 +252,19 @@ function TemplateEditor({ state, id, onBack }: EmailScreenProps & { id: string; 
     <div className="fgrid" style={{ padding: 0, flex: "none" }}>
       <div className="fld"><label>Template name</label><input value={t.name} onChange={(e) => setT({ ...t, name: e.target.value })} /></div>
       <div className="fld" style={{ gridColumn: "span 2" }}><label>Subject line</label><input value={t.subject} onFocus={(e) => setFocus(e.currentTarget)} onChange={(e) => setT({ ...t, subject: e.target.value })} /></div>
-      <div className="fld"><label>Product</label><select value={t.productId ?? ""} onChange={(e) => setT({ ...t, productId: e.target.value || null })}>
-        <option value="">All products</option>{state.products.map((p) => <option key={p.id} value={p.id}>{p.code} — {p.name}</option>)}</select></div>
-      <div className="fld"><label>Role</label><select value={t.role ?? ""} onChange={(e) => setT({ ...t, role: e.target.value || null })}>
-        <option value="">All roles</option>{APP_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}</select></div>
+      <div className="fld"><label>Section</label><select value={t.section} onChange={(e) => {
+        const sec = e.target.value as TemplateSection;
+        setT(sec === "product" ? { ...t, section: sec, productId: t.productId ?? state.products[0]?.id ?? null, campaignId: null } : { ...t, section: sec, campaignId: state.campaigns.find((c) => c.status !== "archived")?.id ?? null });
+      }}><option value="product">Product</option><option value="marketing">Marketing (campaign)</option></select></div>
+      {t.section === "product"
+        ? <div className="fld"><label>Product</label><select value={t.productId ?? ""} onChange={(e) => setT({ ...t, productId: e.target.value || null })}>
+          {state.products.map((p) => <option key={p.id} value={p.id}>{p.code} — {p.name}</option>)}</select></div>
+        : <div className="fld"><label>Campaign</label><select value={t.campaignId ?? ""} onChange={(e) => setT({ ...t, campaignId: e.target.value || null })}>
+          <option value="">Choose…</option>{state.campaigns.filter((c) => c.status !== "archived" || c.id === t.campaignId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>}
       <div className="fld"><label>Status</label><select value={t.isActive ? "1" : "0"} onChange={(e) => setT({ ...t, isActive: e.target.value === "1" })}><option value="1">Active</option><option value="0">Inactive</option></select></div>
+      <div className="fld"><label>Created by</label><input value={t.mine ? "You" : t.ownerName} readOnly /></div>
     </div>
+    {assigning && <AssignWindow template={t} users={state.assignableUsers} onClose={() => setAssigning(false)} onSaved={(ids) => { setAssigning(false); const next = { ...t, assigneeIds: ids }; setT(next); setSaved(JSON.stringify(next)); }} />}
 
     <div className="bar" style={{ flex: "none", flexWrap: "wrap" }}>
       <span className="lbl">Editor</span>
@@ -247,4 +312,32 @@ function TemplateEditor({ state, id, onBack }: EmailScreenProps & { id: string; 
     </div>}
     <div className="em-tip" style={{ flex: "none" }}>Preview fills placeholders with {sample ? `a real CRM lead (${[sample.firstName, sample.lastName].filter(Boolean).join(" ")}${sample.product ? ` · ${sample.product}` : ""})` : "nothing yet (no lead with an email found)"}. Block mode adds the footer line “If this isn&apos;t relevant, just reply &quot;no&quot;…”.</div>
   </>;
+}
+
+/** Give a template to people of a lower rank (admin → marketing manager → marketing executive). */
+function AssignWindow({ template, users, onClose, onSaved }: { template: EmailTemplate; users: EmailScreenProps["state"]["assignableUsers"]; onClose: () => void; onSaved: (ids: string[]) => void }) {
+  const toast = useToast();
+  const [picked, setPicked] = useState<string[]>(template.assigneeIds);
+  const [busy, setBusy] = useState(false);
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const save = async () => {
+    setBusy(true);
+    try { const r = await emApi(`templates/${template.id}/assign`, { method: "PUT", body: { userIds: picked } }); toast(r.message ?? "Saved."); onSaved(picked); }
+    catch (e) { toast(e instanceof Error ? e.message : "Could not save."); }
+    finally { setBusy(false); }
+  };
+  return <Win small title={`Assign · ${template.name}`} onClose={onClose}><div className="win-b">
+    <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 6 }}>
+      <span className="em-tip">They can use this template in their campaigns and make their own copy. Only you (or an admin) can change it.</span>
+      {users.length === 0 && <div className="empty">There is no one below you to assign to yet.</div>}
+      {users.map((u) => <label key={u.id} className="em-pick">
+        <input type="checkbox" className="cb" checked={picked.includes(u.id)} onChange={() => toggle(u.id)} />
+        <b>{u.name}</b><span>{u.role}</span>
+      </label>)}
+    </div>
+    <div style={{ padding: 14, display: "flex", gap: 8, justifyContent: "flex-end" }}>
+      <button className="btn" onClick={onClose}>Cancel</button>
+      <button className="btn red" disabled={busy || users.length === 0} onClick={() => void save()}><Icon n="check" s="s" /> {busy ? "Saving…" : "Save"}</button>
+    </div>
+  </div></Win>;
 }

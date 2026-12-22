@@ -51,3 +51,63 @@
   .crm2 .te { grid-template-columns: 1fr; }
   .crm2 .em-split { grid-template-columns: 1fr; }
 }
+
+/* Templates: Product / Marketing groups */
+.crm2 .em-vsep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+.crm2 .em-groups { display: flex; flex-wrap: wrap; gap: 6px; flex: none; }
+.crm2 .em-count { margin-left: 6px; min-width: 18px; height: 16px; padding: 0 5px; border-radius: 8px; background: var(--line); color: var(--ink-2); font-size: 10px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+.crm2 .fchip.on .em-count { background: #fff; color: var(--red); }
+.crm2 .em-sub { margin-left: 6px; font-size: 10px; font-weight: 700; color: var(--muted); }
+.crm2 .em-pick { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px; cursor: pointer; }
+.crm2 .em-pick span { margin-left: auto; color: var(--muted); font-size: 11px; }
+
+/* Campaigns: audience, rules, dry run */
+.crm2 .em-aud { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; align-items: start; }
+.crm2 .em-chipbox { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; max-height: 150px; overflow: auto; }
+.crm2 .em-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.crm2 .em-kpis > div { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #fff; display: flex; flex-direction: column; }
+.crm2 .em-kpis b { font-size: 20px; line-height: 1.2; }
+.crm2 .em-kpis span { font-size: 11px; color: var(--muted); }
+.crm2 .em-list { border: 1px solid var(--line); border-radius: 10px; overflow: auto; max-height: 420px; background: #fff; }
+.crm2 .em-list-h, .crm2 .em-list-r { display: grid; grid-template-columns: 1.1fr 1.5fr 1fr 1fr .8fr; gap: 8px; padding: 6px 10px; font-size: 12px; }
+.crm2 .em-list-h { position: sticky; top: 0; background: var(--bg); font-size: 10px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); }
+.crm2 .em-list-r { border-bottom: 1px solid var(--line-2, var(--line)); }
+.crm2 .em-list-r span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crm2 .em-rule { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #fff; font-size: 12.5px; }
+.crm2 .em-sim { border: 1px solid #F5C2CB; background: var(--red-50); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; flex: none; }
+.crm2 .em-steps { display: flex; flex-direction: column; gap: 6px; }
+.crm2 .em-step { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; }
+.crm2 .em-step .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); margin-top: 5px; flex: none; }
+
+/* Workflow builder (ported from Marketing-Manager .wf) */
+.crm2 .wf { display: grid; grid-template-columns: 170px minmax(0, 1fr) 280px; height: calc(100vh - 290px); min-height: 520px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
+.crm2 .wf.ro { grid-template-columns: minmax(0, 1fr) 280px; }
+.crm2 .wf-palette { border-right: 1px solid var(--line); padding: 10px; display: flex; flex-direction: column; gap: 7px; background: var(--bg); overflow-y: auto; }
+.crm2 .wf-palette .pal { display: flex; align-items: center; gap: 8px; padding: 8px 9px; border-radius: 9px; border: 1px solid var(--line); background: #fff; font-size: 12.5px; font-weight: 700; cursor: grab; }
+.crm2 .wf-palette .pal:hover { border-color: var(--red); }
+.crm2 .wf-canvas { position: relative; background: #FAFAFB; }
+.crm2 .wf-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.crm2 .wf-empty > div { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; display: flex; flex-direction: column; gap: 4px; text-align: center; max-width: 320px; font-size: 12.5px; color: var(--muted); }
+.crm2 .wf-empty b { color: var(--ink); font-size: 13.5px; }
+.crm2 .wf-inspector { border-left: 1px solid var(--line); padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; background: #fff; font-size: 12.5px; }
+.crm2 .wf-node { position: relative; box-sizing: border-box; width: 240px; min-height: 60px; background: #fff; border: 1.5px solid var(--line); border-radius: 12px; padding: 8px 11px; box-shadow: 0 1px 4px rgba(0,0,0,.06); font-size: 12.5px; }
+.crm2 .wf-node.selected { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-50); }
+.crm2 .wf-node .t { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 13px; line-height: 1.25; }
+.crm2 .wf-node .wf-name { flex: 1; min-width: 0; }
+.crm2 .wf-node .s { color: var(--muted); margin-top: 4px; line-height: 1.35; font-size: 11.5px; overflow-wrap: anywhere; }
+.crm2 .wf-yn { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted); margin-top: 4px; padding: 0 18%; }
+.crm2 .wf-ico { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 11px; flex: 0 0 auto; }
+.crm2 .wf-check { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 800; background: #FCF5D9; color: #7A5F08; flex: none; }
+.crm2 .wf-check.ok { background: #EAF7F0; color: #216B45; }
+.crm2 .wf-sim { font-size: 11px; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); color: var(--red); font-weight: 700; }
+.crm2 .wf .react-flow__handle { width: 9px; height: 9px; border: 2px solid #fff; background: #3D3B36; }
+.crm2 .wf .react-flow__edge-path { stroke-linecap: round; }
+.crm2 .wf-edge-label { position: absolute; pointer-events: all; display: inline-flex; align-items: center; gap: 4px; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 1px 6px; font: 700 11px/1.6 Arial, sans-serif; box-shadow: 0 1px 3px rgba(0,0,0,.08); z-index: 5; }
+.crm2 .wf-edge-label.selected { border-color: var(--ink); }
+.crm2 .wf-edge-label button { border: 0; background: var(--red); color: #fff; width: 16px; height: 16px; border-radius: 50%; font: 700 12px/16px Arial, sans-serif; padding: 0; cursor: pointer; }
+
+@media (max-width: 1100px) {
+  .crm2 .em-aud { grid-template-columns: 1fr; }
+  .crm2 .wf { grid-template-columns: 1fr; height: auto; }
+  .crm2 .wf-canvas { height: 520px; }
+}

@@ -1,4 +1,5 @@
 // Shapes the Email Marketing screens render from. Client-safe; never contains a password.
+import type { TemplateSection } from "./config";
 import type { Block } from "./render";
 
 export type EmailAccountStatus = "active" | "paused" | "disabled" | "error";
@@ -25,25 +26,86 @@ export type EmailAccountInput = {
   productIds: string[]; signatureHtml: string;
 };
 
+// ---------------- templates ----------------
 export type EmailTemplateRow = {
   id: string; name: string; subject: string; mode: "blocks" | "html";
-  role: string | null; productId: string | null; isActive: boolean; updatedAt: string; createdAt: string;
+  section: TemplateSection; productId: string | null; campaignId: string | null;
+  isActive: boolean; updatedAt: string; createdAt: string;
+  ownerId: string | null; ownerName: string;
+  /** Users this template was given to (only filled for people allowed to see the assignment list). */
+  assigneeIds: string[];
+  mine: boolean; assignedToMe: boolean;
+  /** Creator or admin. Assignees can use and copy, never edit the original. */
+  canEdit: boolean;
+  /** May give it to lower-ranked users (creator or admin, and only if anyone ranks below them). */
+  canAssign: boolean;
 };
 export type EmailTemplate = EmailTemplateRow & { blocks: Block[]; html: string };
-export type EmailTemplateInput = { name: string; subject: string; mode: "blocks" | "html"; blocks: Block[]; html: string; role: string | null; productId: string | null; isActive: boolean };
+export type EmailTemplateInput = {
+  name: string; subject: string; mode: "blocks" | "html"; blocks: Block[]; html: string;
+  section: TemplateSection; productId: string | null; campaignId: string | null; isActive: boolean;
+};
+
+/** Someone a template can be assigned to (always a lower rank than the current user). */
+export type EmailUserOption = { id: string; name: string; role: string; rank: number };
 
 export type EmailProduct = { id: string; code: string; name: string };
 
 /** A real lead used to fill the template preview. */
 export type EmailSampleLead = { firstName: string; lastName: string | null; email: string | null; product: string | null; batchDate: string | null };
 
+// ---------------- campaigns ----------------
+export type CampaignStatus = "draft" | "scheduled" | "running" | "paused" | "completed" | "archived";
+
+/** Who enters a campaign: CRM leads of one product, narrowed by batch / stage / owner. All filters are optional. */
+export type EmailAudience = {
+  batchDates: string[];      // lead_product_assignments.scheduled_event_date (PSO / BSSO batches …)
+  stageIds: string[];
+  ownerIds: string[];        // lead_product_assignments.assigned_to
+  includeClosed: boolean;
+};
+export const EMPTY_AUDIENCE: EmailAudience = { batchDates: [], stageIds: [], ownerIds: [], includeClosed: false };
+
+export type WfNode = { id: string; type: string; position: { x: number; y: number }; width?: number; height?: number; data: Record<string, unknown> };
+export type WfEdge = { id: string; source: string; target: string; sourceHandle?: string | null; label?: string };
+export type Workflow = { nodes: WfNode[]; edges: WfEdge[] };
+
+/** Auto rule: when something happens to a lead in this campaign, do something. Run by the engine (Phase 4/5). */
+export type RuleEvent = "reply" | "bounce" | "unsubscribe" | "opt_out" | "auto_reply";
+export type RuleAction = "stop_followups" | "suppress" | "log_activity" | "continue";
+export type EmailRule = { id: string; event: RuleEvent; actions: RuleAction[]; enabled: boolean };
+
+export type EmailCampaignRow = {
+  id: string; name: string; productId: string | null; batchDate: string | null; status: CampaignStatus;
+  accountIds: string[]; startsAt: string | null; createdBy: string | null; ownerName: string; createdAt: string; updatedAt: string;
+  canEdit: boolean;
+};
+export type EmailCampaign = EmailCampaignRow & { audience: EmailAudience; workflow: Workflow; rules: EmailRule[] };
+export type EmailCampaignInput = Partial<{ name: string; productId: string | null; batchDate: string | null; status: CampaignStatus; accountIds: string[]; startsAt: string | null; audience: EmailAudience; workflow: Workflow; rules: EmailRule[] }>;
+
+export type AudienceLead = { assignmentId: string; leadId: string; name: string; email: string; stage: string; owner: string; batchDate: string | null };
+export type AudiencePreview = { matched: number; noEmail: number; suppressed: number; eligible: number; sample: AudienceLead[] };
+export type AudienceOptions = {
+  batches: { date: string; leads: number }[];
+  stages: { id: string; name: string }[];
+  owners: { id: string; name: string }[];
+};
+
+export type SimStep = { nodeId: string; type: string; label: string; count: number; date: string; note?: string };
+export type SimResult = { steps: SimStep[]; warnings: string[]; totals: { emails: number }; audience: AudiencePreview };
+
+// ---------------- module state ----------------
 export type EmailState = {
   installed: boolean; notice: string;
   canManageAccounts: boolean; userEmail: string; sendingEnabled: boolean;
+  me: { userId: string; rank: number; isAdmin: boolean };
   accounts: EmailAccount[]; templates: EmailTemplateRow[]; products: EmailProduct[];
+  campaigns: EmailCampaignRow[];
+  assignableUsers: EmailUserOption[];
 };
 
 export const EMPTY_STATE: EmailState = {
   installed: false, notice: "", canManageAccounts: false, userEmail: "", sendingEnabled: false,
-  accounts: [], templates: [], products: [],
+  me: { userId: "", rank: 0, isAdmin: false },
+  accounts: [], templates: [], products: [], campaigns: [], assignableUsers: [],
 };

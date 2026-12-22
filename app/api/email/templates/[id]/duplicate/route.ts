@@ -1,4 +1,4 @@
-// Copy a template (e.g. make the Sales Executive version from the Admin one).
+// Copy a template you can see into your own editable copy (e.g. one that was assigned to you).
 import { requireEmailUser } from "@/app/lib/email/guard";
 import { emailJson } from "@/app/lib/email/http";
 import { duplicateTemplate } from "@/app/lib/email/templates";
