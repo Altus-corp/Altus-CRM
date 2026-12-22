@@ -1,20 +1,33 @@
 # Marketing Manager inside Altus CRM
 
-Status: branch `marketing-manager`, not merged, not live.
+Status: branch `marketing-manager`, not merged, not live. marketing.altuscorp.in keeps running on its own
+Vercel project (and Kartik's updates) until everything here is moved over and linked.
 
-## What is here
-- `marketing-manager/` is the Marketing Manager app, exactly as it runs today on marketing.altuscorp.in
-  (Vercel deployment dpl_CkijeYryRX2xhb2CxjadaiqmDTK7). The build-time patches that production applied
-  (WhatsApp tracker, Altus agent rounds 4 and 5) are already in the files, so it builds with plain `npm run build`.
-- It is its own Next.js app (Next 16.3, Tailwind 3, its own login, Neon database) with its own deploy.
-  The CRM's TypeScript and ESLint skip the folder, the same way they skip `altus-crm-mobile/`.
-- The CRM's **Marketing Manager** module (top bar, formerly "Marketing KPI"; address still /crm/marketing-kpi) now shows Marketing Manager in a frame instead of "Coming soon".
-  Neither app's own screens changed. `NEXT_PUBLIC_MARKETING_MANAGER_URL` sets the address (default
-  https://marketing.altuscorp.in).
-- Marketing Manager now allows being framed only by the CRM (`frame-ancestors`: crm.altuscorp.in, altuscrm.vercel.app and the CRM's Vercel previews; change with `MM_FRAME_ANCESTORS`),
-  instead of refusing all frames. This takes effect only once Marketing Manager is deployed from this folder.
+## How it is built in
+Marketing Manager is now part of the CRM app, the same way the LMS is:
 
-## Not done yet
-- Linking the two databases (CRM on Supabase, Marketing Manager on Neon, refreshed from the Kartik PC every 15 min).
-- Pointing the marketing-manager Vercel project at this repo (Root Directory `marketing-manager`).
-- One sign-in for both apps. Today Marketing Manager asks for its own login inside the frame.
+| Part | Where |
+| --- | --- |
+| Pages and API routes | `app/marketing-manager/**` (served at `/marketing-manager`) |
+| Components, logic, styles | `mm-src/` (import alias `@mm/*`) |
+| Tables | `marketing` schema in the CRM's Supabase project; `supabase/migrations/20261222_marketing_manager_schema.sql` |
+| Tab in the CRM | **Marketing Manager** (formerly "Marketing KPI", address still `/crm/marketing-kpi`) frames `/marketing-manager`, so its styles stay apart from the CRM's |
+
+- Its screens and style sheets are copied as they are, so it looks the same as marketing.altuscorp.in.
+  Its style sheets load only under `/marketing-manager` (`app/marketing-manager/layout.tsx`).
+- Database code uses the CRM's `pg` setup (`mm-src/lib/db.ts`, `MM_DATABASE_URL`, search path `marketing`).
+  Drizzle and the embedded PGlite database are gone.
+- The Altus agent calls Groq and Gemini directly with `fetch`, in the style of `app/lib/ai`
+  (`mm-src/lib/ai/providers`), with the same models and fallback. The `ai` and `@ai-sdk/*` packages are gone.
+- Links: `mm-src/lib/nav.ts` and `mm-src/lib/nav-link.tsx` wrap `next/navigation` and `next/link` and add `/marketing-manager`.
+- Every API route is wrapped by `mm-src/lib/guard.ts`: it needs a CRM sign-in (or a Marketing Manager API key for `/api/v1`),
+  blocks cross-site writes, and keeps all sending off (email sending stays unavailable for now).
+  Kartik's ingest endpoint is closed here.
+- `marketing-manager/` still holds the original app exactly as it runs on marketing.altuscorp.in, as the reference copy.
+  The CRM's TypeScript and ESLint skip that folder.
+
+## Not done yet (each step needs a yes first)
+1. One sign-in: use the CRM sign-in and roles in place of Marketing Manager's own login.
+2. Point `MM_DATABASE_URL` at the Supabase `marketing` schema.
+3. Copy the data from Neon.
+4. Link CRM leads with Marketing Manager contacts, and the do-not-contact lists.

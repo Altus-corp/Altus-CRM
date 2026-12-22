@@ -1,0 +1,7 @@
+/* Marketing Manager was built on Tailwind 3; the CRM loads Tailwind 4, whose base styles differ in a few
+   defaults. These rules put Tailwind 3's defaults back for Marketing Manager's pages only, so they look
+   exactly as before. Unlayered, so they win over Tailwind 4's base layer. */
+*, ::before, ::after { border-color: #e5e7eb; }
+input::placeholder, textarea::placeholder { opacity: 1; color: #9ca3af; }
+button, [role="button"] { cursor: pointer; }
+:disabled { cursor: default; }

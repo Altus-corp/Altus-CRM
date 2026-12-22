@@ -1,12 +1,12 @@
 "use client";
 
-// Marketing Manager module (top bar; address /crm/marketing-kpi): shows the Marketing Manager app (its own UI, unchanged) inside the CRM shell.
-// Marketing Manager is a separate Next.js app in ./marketing-manager with its own build and deploy;
-// it only allows itself to be framed by the CRM (frame-ancestors in marketing-manager/next.config.mjs).
+// Marketing Manager module (top bar; address /crm/marketing-kpi): shows Marketing Manager (its own UI, unchanged)
+// inside the CRM shell. Marketing Manager is part of this app, under /marketing-manager (app/marketing-manager, mm-src);
+// the frame keeps its own styles apart from the CRM's.
 import { useState } from "react";
 import { Icon } from "./ui";
 
-const MM_URL = (process.env.NEXT_PUBLIC_MARKETING_MANAGER_URL || "https://marketing.altuscorp.in").replace(/\/$/, "");
+const MM_URL = "/marketing-manager";
 
 export function MarketingManagerFrame() {
   const [loaded, setLoaded] = useState(false);
