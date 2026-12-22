@@ -129,7 +129,7 @@ async function completeFinished(): Promise<number> {
 }
 
 // ---------------------------------------------------------------- the tick
-export async function runEngine(opts: { trigger?: string } = {}): Promise<EngineReport> {
+export async function runEngine(opts: { trigger?: string; budgetMs?: number } = {}): Promise<EngineReport> {
   const mode = await getSendingMode();
   const report: EngineReport = { mode, started: 0, processed: 0, sent: 0, held: 0, failed: 0, stopped: 0, completed: 0, note: null, steps: [] };
   if (mode === "off") return { ...report, skipped: "The master send switch is Off." };
@@ -186,7 +186,7 @@ export async function runEngine(opts: { trigger?: string } = {}): Promise<Engine
     };
 
     for (const e of due) {
-      if (Date.now() - t0 > TIME_BUDGET_MS) { report.note = "Time limit reached — the rest continue on the next run."; break; }
+      if (Date.now() - t0 > (opts.budgetMs ?? TIME_BUDGET_MS)) { report.note = "Time limit reached — the rest continue on the next run."; break; }
       report.processed++;
       const wf = e.campaign.workflow ?? { nodes: [], edges: [] };
       const nodes = new Map(wf.nodes.map((n) => [n.id, n]));

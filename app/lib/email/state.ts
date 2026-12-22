@@ -30,7 +30,7 @@ export async function loadEmailState(user: EmailUser): Promise<EmailState> {
     installed: true, notice: "", ...base,
     sendingEnabled: sendingMode === "live", sendingMode, appUrlSet: !!appBaseUrl(),
     // Marketing executives never see mailbox login details (they cannot manage them).
-    accounts: user.canManageAccounts ? accounts : accounts.map((a) => ({ ...a, username: "", secretLast4: "", smtpHost: "", imapHost: "", statusMessage: "" })),
+    accounts: user.canManageAccounts ? accounts : accounts.map((a) => ({ ...a, username: "", secretLast4: "", smtpHost: "", imapHost: "", statusMessage: "", inboxError: null })),
     templates, products, campaigns, assignableUsers: lower,
   };
 }

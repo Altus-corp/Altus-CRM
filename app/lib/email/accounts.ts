@@ -25,7 +25,8 @@ type Row = {
 
 export const istToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 
-const toAccount = (r: Row, sentToday = 0): EmailAccount => ({
+type Cursor = { last_ok_at: string | null; last_status: string | null; last_error: string | null };
+const toAccount = (r: Row, sentToday = 0, c?: Cursor): EmailAccount => ({
   id: r.id, key: r.key, email: r.email, displayName: r.display_name,
   smtpHost: r.smtp_host, smtpPort: r.smtp_port, smtpSecurity: r.smtp_security, imapHost: r.imap_host, imapPort: r.imap_port, username: r.username,
   secretLast4: r.secret_last4, hasSecret: !!r.secret_encrypted, verifiedSmtpAt: r.verified_smtp_at,
@@ -33,6 +34,7 @@ const toAccount = (r: Row, sentToday = 0): EmailAccount => ({
   sendWindowStart: (r.send_window_start ?? "").slice(0, 5), sendWindowEnd: (r.send_window_end ?? "").slice(0, 5), timezone: r.timezone, minGapSeconds: r.min_gap_seconds,
   status: r.status, statusMessage: r.status_message, productIds: r.product_ids ?? [], signatureHtml: r.signature_html,
   sentToday, createdAt: r.created_at,
+  inboxCheckedAt: c?.last_ok_at ?? null, inboxStatus: c?.last_status ?? null, inboxError: c?.last_error ?? null,
 });
 const transportOf = (r: Row): TransportAccount => ({ email: r.email, displayName: r.display_name, smtpHost: r.smtp_host, smtpPort: r.smtp_port, smtpSecurity: r.smtp_security, username: r.username || r.email });
 
@@ -56,9 +58,13 @@ export async function listAccounts(): Promise<EmailAccount[]> {
   if (error) fail(error, "Reading mailboxes");
   const rows = (data ?? []) as Row[];
   if (!rows.length) return [];
-  const { data: stats } = await db.from(EM.dailyStats).select("account_id, sent").eq("day", istToday()).in("account_id", rows.map((r) => r.id));
+  const [{ data: stats }, { data: cursors }] = await Promise.all([
+    db.from(EM.dailyStats).select("account_id, sent").eq("day", istToday()).in("account_id", rows.map((r) => r.id)),
+    db.from(EM.inboxCursors).select("account_id, last_ok_at, last_status, last_error").eq("mailbox", "INBOX").in("account_id", rows.map((r) => r.id)),
+  ]);
   const sent = new Map((stats ?? []).map((s: { account_id: string; sent: number }) => [s.account_id, s.sent]));
-  return rows.map((r) => toAccount(r, sent.get(r.id) ?? 0));
+  const cur = new Map(((cursors ?? []) as (Cursor & { account_id: string })[]).map((c) => [c.account_id, c]));
+  return rows.map((r) => toAccount(r, sent.get(r.id) ?? 0, cur.get(r.id)));
 }
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;

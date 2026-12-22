@@ -14,6 +14,8 @@ export type EmailAccount = {
   status: EmailAccountStatus; statusMessage: string;
   productIds: string[]; signatureHtml: string;
   sentToday: number; createdAt: string;
+  /** Last inbox check (replies / bounces / opt-outs), from email_inbox_cursors. */
+  inboxCheckedAt: string | null; inboxStatus: string | null; inboxError: string | null;
 };
 
 /** What the add/edit form sends. `secret` is the Gmail App Password: write-only, blank on edit = keep. */

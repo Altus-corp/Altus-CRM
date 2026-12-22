@@ -25,7 +25,7 @@ export function AccountsScreen({ state, reload }: EmailScreenProps) {
     finally { setBusy(""); }
   };
   const activate = (a: EmailAccount) => {
-    if (!confirm(`Activate ${a.email}?\n\nIt still sends nothing on its own — campaigns need the master send switch, which is off.`)) return;
+    if (!confirm(`Activate ${a.email}?\n\nIt sends nothing on its own — only running campaigns send, and only while the master send switch is Test or Live.`)) return;
     void run(a.id + "st", () => emApi(`accounts/${a.id}/status`, { body: { status: "active" } }));
   };
   const remove = (a: EmailAccount) => {
@@ -44,9 +44,13 @@ export function AccountsScreen({ state, reload }: EmailScreenProps) {
     ...(can ? [
       { k: "login", label: "Login", group: false, render: (a: EmailAccount) => <span style={{ fontSize: 11 }}>{a.smtpHost}:{a.smtpPort} · <code>••••{a.secretLast4 || "••••"}</code></span> },
       { k: "verifiedSmtpAt", label: "Last test", group: false, render: (a: EmailAccount) => a.verifiedSmtpAt ? <span style={{ color: "#216B45" }}>✓ {fdt(a.verifiedSmtpAt)}</span> : a.statusMessage ? <span style={{ color: "#B42318", fontSize: 11 }} title={a.statusMessage}>✗ failed</span> : <span style={{ color: "var(--faint)" }}>never</span> },
+      { k: "inbox", label: "Inbox check", group: false, render: (a: EmailAccount) => a.inboxStatus === "failed"
+        ? <span style={{ color: "#B42318", fontSize: 11 }} title={a.inboxError ?? ""}>✗ failed</span>
+        : a.inboxCheckedAt ? <span style={{ fontSize: 11 }} title={a.inboxStatus ?? ""}>✓ {fdt(a.inboxCheckedAt)}</span> : <span style={{ color: "var(--faint)" }}>never</span> },
       { k: "act", label: "Actions", group: false, render: (a: EmailAccount) => <span style={{ display: "inline-flex", gap: 6 }}>
         <button type="button" className="btn sm" disabled={!!busy} onClick={() => void run(a.id + "t", () => emApi<{ passed: boolean }>(`accounts/${a.id}/test`, { body: {} }))}><Icon n="refresh" s="s" /> {busy === a.id + "t" ? "Testing…" : "Test connection"}</button>
         <button type="button" className="btn sm" disabled={!!busy} title={`Sends one email to ${state.userEmail}`} onClick={() => void run(a.id + "ts", () => emApi(`accounts/${a.id}/test-send`, { body: {} }), false)}><Icon n="send" s="s" /> {busy === a.id + "ts" ? "Sending…" : "Send test to me"}</button>
+        <button type="button" className="btn sm" disabled={!!busy || !a.verifiedSmtpAt} title={a.verifiedSmtpAt ? "Read this inbox now for replies, bounces and opt-outs (read-only)" : "Run Test connection first"} onClick={() => void run(a.id + "ib", () => emApi(`accounts/${a.id}/inbox`, { body: {} }))}><Icon n="mail" s="s" /> {busy === a.id + "ib" ? "Checking…" : "Check inbox"}</button>
         <button type="button" className="btn sm" onClick={() => setEdit(a)}><Icon n="edit" s="s" /> Edit</button>
         {a.status === "active"
           ? <button type="button" className="btn sm" disabled={!!busy} onClick={() => void run(a.id + "st", () => emApi(`accounts/${a.id}/status`, { body: { status: "paused" } }))}>Pause</button>
@@ -59,7 +63,7 @@ export function AccountsScreen({ state, reload }: EmailScreenProps) {
   return <>
     <div className="bar" style={{ flex: "none" }}>
       <span className="lbl">{state.accounts.length} mailbox{state.accounts.length === 1 ? "" : "es"}</span>
-      <span className="sample" style={{ marginLeft: "auto" }}>New mailboxes start paused. Nothing is sent until campaigns run with the master switch on.</span>
+      <span className="sample" style={{ marginLeft: "auto" }}>New mailboxes start paused. Nothing is sent until campaigns run with the master switch on. Inboxes are read every 10 minutes for replies, bounces and opt-outs.</span>
       {can && <button type="button" className="btn red sm" onClick={() => setEdit("new")}><Icon n="plus" s="s" /> Add mailbox</button>}
     </div>
     {state.accounts.length === 0

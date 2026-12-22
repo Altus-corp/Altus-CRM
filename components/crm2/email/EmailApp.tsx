@@ -1,26 +1,27 @@
 "use client";
 // Email Marketing — module shell under Marketing (own email_* tables, own /api/email endpoints, own
 // stylesheet). Lazy-loaded from components/crm2/pages.tsx exactly like WhatsAppApp, so users who never
-// open it download none of it. Ready: Accounts, Templates (Product / Marketing), Campaigns (build, dry run,
-// schedule / start, progress) and the master send switch. Dashboard and Suppression arrive in Phase 5.
+// open it download none of it. Sections: Dashboard, Campaigns (build, dry run, schedule / start, progress),
+// Templates (Product / Marketing), Email Accounts (with inbox check) and Suppression, plus the master send switch.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { EmailSection } from "@/app/lib/email/config";
 import { EMPTY_STATE, type EmailState, type SendingMode } from "@/app/lib/email/types";
 import { Icon, useToast } from "../ui";
 import { AccountsScreen } from "./accounts";
 import { CampaignsScreen } from "./campaigns";
+import { DashboardScreen } from "./dashboard";
+import { SuppressionScreen } from "./suppression";
 import { emApi } from "./api";
 import { TemplatesScreen } from "./templates";
 import "./email.css";
 
 const SECTION_TITLES: Record<EmailSection, { label: string; icon: string; sub: string }> = {
-  dashboard: { label: "Dashboard", icon: "dash", sub: "Sent, delivered, opens, clicks, replies, bounces" },
+  dashboard: { label: "Dashboard", icon: "dash", sub: "Emails sent, replies, bounces and opt-outs — per campaign, mailbox and day" },
   campaigns: { label: "Campaigns", icon: "megaphone", sub: "Audience from CRM leads and batches, workflow and auto rules" },
-  templates: { label: "Templates", icon: "note", sub: "Email templates per product and role" },
+  templates: { label: "Templates", icon: "note", sub: "Product templates and each campaign's Marketing templates" },
   accounts: { label: "Email Accounts", icon: "key", sub: "Gmail sending mailboxes, daily caps and send windows" },
   suppression: { label: "Suppression", icon: "ban", sub: "Bounced, unsubscribed and do-not-email addresses" },
 };
-const LATER: Partial<Record<EmailSection, string>> = { dashboard: "Phase 5", suppression: "Phase 5" };
 
 export type EmailScreenProps = {
   state: EmailState;
@@ -55,11 +56,8 @@ export function EmailApp({ section, onGo }: { section: EmailSection; onGo: (s: E
     if (section === "accounts") return <AccountsScreen {...props} />;
     if (section === "templates") return <TemplatesScreen {...props} />;
     if (section === "campaigns") return <CampaignsScreen {...props} />;
-    return <div className="empty em-soon">
-      <Icon n={t.icon} />
-      <b>{t.label} arrives in {LATER[section] ?? "a later phase"}</b>
-      <span>Ready now: <button type="button" className="btn sm" onClick={() => onGo("campaigns")}>Campaigns</button> <button type="button" className="btn sm" onClick={() => onGo("templates")}>Templates</button> <button type="button" className="btn sm" onClick={() => onGo("accounts")}>Email Accounts</button></span>
-    </div>;
+    if (section === "suppression") return <SuppressionScreen {...props} />;
+    return <DashboardScreen {...props} />;
   })();
 
   return <>
