@@ -24,6 +24,7 @@ import { DeleteUserDialog } from "@/app/dashboard/users/delete-user-dialog";
 import { UserRolesEditor } from "@/app/dashboard/users/user-roles-editor";
 import type { V2ManagedUser } from "@/app/crm/actions";
 import { useCrm, type Ctx } from "./context";
+import { MarketingManagerFrame } from "./marketing-manager-frame";
 import { DataTable, ShareWhatsApp, type Col } from "./DataTable";
 import { UserWindow } from "./UserWindow";
 import { FilterBar, KpiBar } from "./bars";
@@ -272,6 +273,7 @@ export function PageBody({ mod, page }: { mod: string; page: string }) {
   }
   if (mod === "marketing" && page === "give-and-ask") return <GiveAskApp embedded />;
   if (mod === "marketing" && page.startsWith("wa-")) return <WhatsAppApp section={page.slice(3) as WaSection} onGo={(s) => ctx.go({ module: "marketing", page: "wa-" + s })} />;
+  if (mod === "marketing-kpi") return <MarketingManagerFrame />;
   if (mod === "admin" && page === "targets") return <TargetsSetup />;
   if (mod === "admin" && page === "users") return <AdminUsersPage />;
   if (mod === "admin" && page === "marketplace") return <AdminMarketplacePage />;

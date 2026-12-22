@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Separate Expo/React Native project with its own lint setup ("npx expo lint" inside it).
     "altus-crm-mobile/**",
+    // Marketing Manager: its own Next.js app with its own build, deployed separately (see marketing-manager/README.md).
+    "marketing-manager/**",
   ]),
 ]);
 

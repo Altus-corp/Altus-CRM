@@ -1,0 +1,179 @@
+"use client";
+import { openPopup, PopupHost } from "./popup.tsx";
+import type React from "react";
+import { useConfig } from "../lib/client.ts";
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { createContext, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Icon, type IconName } from "./ui.tsx";
+import { authPost } from "../lib/auth-client.ts";
+import { DrillProvider } from "./drill.tsx";
+import { FloatingAgentBot } from "./floating-agent-bot.tsx";
+
+export type Me = { id: string; username: string; full_name: string | null; role: string; totp_enabled: boolean };
+const MeContext = createContext<Me | null>(null);
+export const useMe = () => useContext(MeContext);
+
+type Activity = { id: number; kind: string; title: string; created_at: string; source: string };
+type Alert = { id: number; kind: string; severity: string; account: string | null; message: string; opened_at: string };
+type Mod = { key: string; label: string; icon: IconName; href: string; match: string[]; sub?: { href: string; label: string }[] };
+const modules: Mod[] = [
+  { key: "home", label: "Home", icon: "dashboard", href: "/", match: ["/", "/activity", "/dashboards"], sub: [{ href: "/", label: "Overview" }, { href: "/activity", label: "Live activity" }, { href: "/dashboards", label: "Dashboards" }] },
+  { key: "email", label: "Email", icon: "mail", href: "/campaigns", match: ["/campaigns", "/templates", "/contacts", "/accounts", "/sending"], sub: [
+    { href: "/campaigns", label: "Campaigns" }, { href: "/sending", label: "Sending" }, { href: "/templates", label: "Templates" }, { href: "/contacts", label: "Contacts" }, { href: "/accounts", label: "Sending accounts" }] },
+  { key: "social", label: "Social", icon: "share", href: "/social", match: ["/social"], sub: [
+    { href: "/social?tab=compose", label: "Compose" }, { href: "/social?tab=queue", label: "Buffer posts" }, { href: "/social?tab=sent", label: "Sent" }, { href: "/social?tab=reports", label: "Reporting" }, { href: "/social?tab=calendar", label: "Content calendar" }, { href: "/social?tab=whatsapp", label: "WhatsApp groups" }, { href: "/social?tab=accounts", label: "Accounts" }] },
+  { key: "tracker", label: "Tracker", icon: "layers", href: "/batches", match: ["/batches", "/email-log", "/reports", "/do-not-send", "/alerts"], sub: [
+    { href: "/batches", label: "Kartik batches" }, { href: "/email-log", label: "Email log" }, { href: "/reports", label: "Daily reports" }, { href: "/do-not-send", label: "Do-not-send" }, { href: "/alerts", label: "Alerts" }] },
+  { key: "settings", label: "Settings & API", icon: "settings", href: "/settings", match: ["/settings", "/docs"], sub: [{ href: "/settings", label: "Settings" }, { href: "/docs", label: "API & MCP docs" }] },
+];
+
+const rail: { href: string; label: string; icon: IconName; match: (p: string) => boolean }[] = [
+  { href: "/", label: "Home", icon: "dashboard", match: (p) => p === "/" || p.startsWith("/activity") || p.startsWith("/dashboards") },
+  { href: "/campaigns", label: "Campaigns", icon: "flow", match: (p) => p.startsWith("/campaigns") },
+  { href: "/contacts", label: "Contacts", icon: "users", match: (p) => p.startsWith("/contacts") },
+  { href: "/templates", label: "Templates", icon: "template", match: (p) => p.startsWith("/templates") },
+  { href: "/social", label: "Social", icon: "share", match: (p) => p.startsWith("/social") },
+  { href: "/batches", label: "Tracker", icon: "layers", match: (p) => ["/batches", "/email-log", "/reports", "/do-not-send", "/alerts"].some((x) => p.startsWith(x)) },
+  { href: "/settings", label: "Settings", icon: "settings", match: (p) => p.startsWith("/settings") },
+  { href: "/docs", label: "API & MCP docs", icon: "book", match: (p) => p.startsWith("/docs") },
+];
+const THEME_KEY = "mm.theme";
+
+const LiveContext = createContext<{ items: Activity[] }>({ items: [] });
+export const useLive = () => useContext(LiveContext);
+const LAST_READ = "mm.notifications.lastRead";
+const LAST_ALERT = "mm.notifications.lastAlert";
+
+function SubNav({ mod, path }: { mod: Mod; path: string }) {
+  const sp = useSearchParams();
+  if (!mod.sub) return null;
+  const on = (href: string) => { const [p, q] = href.split("?"); if (q) return path === p && (sp.get("tab") ?? "compose") === new URLSearchParams(q).get("tab"); return p === "/" ? path === "/" : path.startsWith(p); };
+  return <nav className="subnav" aria-label={mod.label}>{mod.sub.map((s) => <Link key={s.href} href={s.href} className={on(s.href) ? "on" : ""}>{s.label}</Link>)}</nav>;
+}
+
+export function Shell({ children }: { children: ReactNode }) {
+  const path = usePathname();
+  if (path === "/login") return <>{children}</>;
+  return <AppShell>{children}</AppShell>;
+}
+
+function AppShell({ children }: { children: ReactNode }) {
+  const path = usePathname();
+  const [me, setMe] = useState<Me | null>(null);
+  useEffect(() => { authPost<Me>("me", undefined, "GET").then(setMe).catch(() => {}); }, []);
+  const logout = async () => { try { await authPost("logout"); } finally { window.location.assign("/login"); } };
+  const [items, setItems] = useState<Activity[]>([]);
+  const [alerts, setAlerts] = useState<Alert[]>([]);
+  const [toasts, setToasts] = useState<Activity[]>([]);
+  const [bell, setBell] = useState(false);
+  const [lastRead, setLastRead] = useState<number>(0);
+  const [lastAlert, setLastAlert] = useState<number>(0);
+  const last = useRef<number | null>(null);
+  const initialized = useRef(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLDivElement>(null);
+  const [dark, setDark] = useState(false);
+  useEffect(() => { setDark(document.documentElement.dataset.theme === "dark"); }, []);
+  const toggleTheme = () => { const next = !dark; setDark(next); if (next) document.documentElement.dataset.theme = "dark"; else delete document.documentElement.dataset.theme; try { localStorage.setItem(THEME_KEY, next ? "dark" : "light"); } catch { /* private mode */ } };
+  const [search, setSearch] = useState(false); const [term, setTerm] = useState("");
+  useEffect(() => { setLastRead(Number(localStorage.getItem(LAST_READ) ?? 0)); setLastAlert(Number(localStorage.getItem(LAST_ALERT) ?? 0)); }, []);
+  useEffect(() => {
+    let stop = false;
+    async function poll() {
+      try {
+        const r = await fetch(`/api/v1/activity?since=${last.current ?? 0}&limit=50`, { cache: "no-store" });
+        if (!r.ok) return;
+        const rows = await r.json() as Activity[];
+        const first = !initialized.current;
+        initialized.current = true;
+        if (stop || !rows.length) { if (last.current === null) last.current = 0; return; }
+        last.current = Math.max(...rows.map((x) => x.id));
+        setItems((prev) => [...rows, ...prev].slice(0, 200));
+        if (!first) { setToasts((t) => [...rows.slice(0, 3), ...t].slice(0, 4)); }
+      } catch { /* offline */ }
+    }
+    async function pollAlerts() { try { const r = await fetch("/api/v1/alerts", { cache: "no-store" }); if (r.ok && !stop) setAlerts(await r.json()); } catch { /* offline */ } }
+    void poll(); void pollAlerts();
+    const t = setInterval(poll, 5000); const t2 = setInterval(pollAlerts, 60000);
+    return () => { stop = true; clearInterval(t); clearInterval(t2); };
+  }, []);
+  useEffect(() => { if (!toasts.length) return; const t = setTimeout(() => setToasts((x) => x.slice(0, -1)), 6000); return () => clearTimeout(t); }, [toasts]);
+  useEffect(() => { if (!bell) return; const h = (e: MouseEvent) => { if (panel.current && !panel.current.contains(e.target as Node)) setBell(false); }; document.addEventListener("mousedown", h); return () => document.removeEventListener("mousedown", h); }, [bell]);
+  useEffect(() => { if (!search) return; const h = (e: MouseEvent) => { if (searchRef.current && !searchRef.current.contains(e.target as Node)) setSearch(false); }; document.addEventListener("mousedown", h); return () => document.removeEventListener("mousedown", h); }, [search]);
+  const mod = modules.find((m) => m.match.some((p) => (p === "/" ? path === "/" || path === "/activity" : path.startsWith(p)))) ?? modules[0];
+  const cfg = useConfig();
+  const unread = items.filter((i) => i.id > lastRead).length;
+  const newAlerts = alerts.filter((a) => a.id > lastAlert).length;
+  const badge = unread + newAlerts;
+  // "Mark all read" clears the badge for both live events and alerts already seen; open alerts stay listed until resolved.
+  const markRead = () => { const top = Math.max(lastRead, items[0]?.id ?? 0); const topA = Math.max(lastAlert, ...alerts.map((a) => a.id)); localStorage.setItem(LAST_READ, String(top)); localStorage.setItem(LAST_ALERT, String(topA)); setLastRead(top); setLastAlert(topA); };
+  return <MeContext.Provider value={me}><LiveContext.Provider value={{ items }}>
+    <div className="top-layout" style={{ ["--mm-green" as string]: cfg.brand_accent, ["--mm-gold" as string]: cfg.brand_gold } as React.CSSProperties}>
+      <DrillProvider>
+      <nav className="rd-rail" aria-label="Quick access">
+        {rail.map((r) => <Link key={r.href} href={r.href} data-tip={r.label} aria-label={r.label} className={r.match(path) ? "on" : ""} aria-current={r.match(path) ? "page" : undefined}><Icon name={r.icon} size={19} /></Link>)}
+        <button type="button" className="rd-theme" data-tip={dark ? "Switch to light mode" : "Switch to dark mode"} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} aria-pressed={dark} onClick={toggleTheme}><Icon name={dark ? "sun" : "moon"} size={19} /></button>
+        <button type="button" className="rd-theme rd-logout" data-tip={me ? "Sign out " + (me.full_name || me.username) : "Sign out"} aria-label="Sign out" onClick={logout}><Icon name="logout" size={19} /></button>
+      </nav>
+      <header className="topnav rd-top">
+        <Link className="brand" href="/">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className="brand-logo" src="/altus-logo.png" alt={cfg.company_name} />
+          <span><strong>Marketing Manager</strong></span>
+        </Link>
+        <nav className="modules" aria-label="Main">
+          {modules.map((m) => <Link key={m.key} href={m.href} className={m.key === mod.key ? "on" : ""} aria-current={m.key === mod.key ? "page" : undefined}><Icon name={m.icon} size={15} /><span>{m.label}</span></Link>)}
+        </nav>
+        <div className="topnav-tools">
+          <Link href="/social?tab=compose" className="btn btn-sm quick-post" title="Post to any Buffer channel"><Icon name="plus" size={13} /> Quick post</Link>
+          <Link href="/activity" className="live-chip" title={items[0]?.title}><span className="live-dot" /> Live</Link>
+          <div className="bell-wrap" ref={searchRef}>
+            <button type="button" className="bell" aria-label="Search contacts" title="Search contacts" onClick={() => setSearch((v) => !v)}><Icon name="search" size={17} /></button>
+            {search && <form className="search-pop" onSubmit={(e) => { e.preventDefault(); const q = term.trim(); setSearch(false); window.location.assign(q ? "/contacts?q=" + encodeURIComponent(q) : "/contacts"); }}>
+              <Icon name="search" size={15} /><input autoFocus value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Search contacts by name, email or company…" aria-label="Search contacts" />
+              <button className="btn btn-sm btn-dark" type="submit">Search</button>
+            </form>}
+          </div>
+          <div className="bell-wrap" ref={panel}>
+            <button type="button" className="bell" aria-label={`Notifications, ${badge} unread`} onClick={() => setBell((b) => !b)}>
+              <Icon name="bell" size={17} />{badge > 0 && <span className="bell-count">{badge > 99 ? "99+" : badge}</span>}
+            </button>
+            {bell && <div className="bell-panel" role="dialog" aria-label="Notifications">
+              <div className="bell-head"><b>Notifications</b><button className="btn btn-sm" onClick={markRead} disabled={!badge}>Mark all read</button></div>
+              {alerts.length > 0 && <><div className="bell-section">Open alerts · {alerts.length}</div>
+                {alerts.slice(0, 5).map((a) => <Link key={"a" + a.id} href={`/alerts/${a.id}`} className="bell-item" onClick={(e) => { e.preventDefault(); setBell(false); openPopup("alert", String(a.id)); }}>
+                  <span className={"dot " + (a.severity === "critical" ? "error" : "bounce")} /><div><div>{a.message}{a.account ? ` · ${a.account}` : ""}</div><small>{fmtIst(a.opened_at)}</small></div></Link>)}</>}
+              <div className="bell-section">Live events{unread ? ` · ${unread} new` : ""}</div>
+              {items.length === 0 && <div className="bell-empty">No events yet. They appear here after each Kartik sync or API event.</div>}
+              {items.slice(0, 12).map((i) => <Link key={i.id} href="/activity" className={"bell-item" + (i.id > lastRead ? " unread" : "")} onClick={() => setBell(false)}>
+                <span className={"dot " + i.kind} /><div><div>{i.title}</div><small>{fmtIst(i.created_at)} · {i.source}</small></div></Link>)}
+              <div className="bell-foot"><Link href="/activity" onClick={() => setBell(false)}>All activity</Link><Link href="/alerts" onClick={() => setBell(false)}>All alerts</Link></div>
+            </div>}
+          </div>
+          <Link href="/settings?sec=account" className="avatar" title={me ? (me.full_name || me.username) + " · My account" : "My account"}>{(me?.full_name || me?.username || "R").slice(0, 1).toUpperCase()}</Link>
+        </div>
+      </header>
+      <div className="rd-frame">
+        {mod.sub && <Suspense fallback={<nav className="subnav" />}><SubNav mod={mod} path={path} /></Suspense>}
+        <main id="main-content" className="main-content">{children}</main>
+      </div>
+      <div className="toasts" aria-live="polite">
+        {toasts.map((t) => <div key={t.id} className="toast"><span className={"dot " + t.kind} /><div><b>{t.kind === "send" ? "Sent" : t.kind === "reply" ? "Reply" : t.kind === "bounce" ? "Bounce" : "Update"}</b> · {t.title}</div></div>)}
+      </div>
+      </DrillProvider>
+    </div>
+    <PopupHost />
+    <Suspense fallback={null}><FloatingAgentBot /></Suspense>
+  </LiveContext.Provider></MeContext.Provider>;
+}
+function fmtIst(s: string) { return new Date(s).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + " IST"; }
+
+export function PageHeader({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {
+  return <div className="page-heading"><div><h1>{title}</h1>{description && <p>{description}</p>}</div>{children && <div className="row">{children}</div>}</div>;
+}
+export function Avatar({ name, color }: { name: string; color?: string }) {
+  const ini = name.replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((x) => x[0]?.toUpperCase()).join("") || "?";
+  const hues = ["#1F6B45", "#C9A227", "#3B6EA8", "#8A5CC2", "#C2563F", "#2E8A5C"]; const h = color ?? hues[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % hues.length];
+  return <span className="avatar-sm" style={{ background: h }}>{ini}</span>;
+}
