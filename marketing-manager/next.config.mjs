@@ -11,7 +11,7 @@ const config = {
         { key: "Referrer-Policy", value: "no-referrer" },
         { key: "X-Content-Type-Options", value: "nosniff" },
         // Only Altus CRM (Marketing KPI) may show this app inside a frame. Set MM_FRAME_ANCESTORS to change the list.
-        { key: "Content-Security-Policy", value: `frame-ancestors ${process.env.MM_FRAME_ANCESTORS || "'self' https://crm.altuscorp.in https://altuscrm.vercel.app"}` },
+        { key: "Content-Security-Policy", value: `frame-ancestors ${process.env.MM_FRAME_ANCESTORS || "'self' https://crm.altuscorp.in https://altuscrm.vercel.app https://*-altus-corp1.vercel.app"}` },
       ],
     }];
   },

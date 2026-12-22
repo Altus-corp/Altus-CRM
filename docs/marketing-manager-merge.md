@@ -11,7 +11,7 @@ Status: branch `marketing-manager`, not merged, not live.
 - The CRM's **Marketing KPI** module (top bar) now shows Marketing Manager in a frame instead of "Coming soon".
   Neither app's own screens changed. `NEXT_PUBLIC_MARKETING_MANAGER_URL` sets the address (default
   https://marketing.altuscorp.in).
-- Marketing Manager now allows being framed only by the CRM (`frame-ancestors`, set with `MM_FRAME_ANCESTORS`),
+- Marketing Manager now allows being framed only by the CRM (`frame-ancestors`: crm.altuscorp.in, altuscrm.vercel.app and the CRM's Vercel previews; change with `MM_FRAME_ANCESTORS`),
   instead of refusing all frames. This takes effect only once Marketing Manager is deployed from this folder.
 
 ## Not done yet
