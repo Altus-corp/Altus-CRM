@@ -83,14 +83,16 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
       <main className="main">
         <TitleBar title={title} module={mod.label} focus={focus} setFocus={setFocus} onAdd={canAddLead && mod.id !== "admin" && mod.id !== "control" ? () => setAddMode("choose") : undefined} />
         {ws.warnings.length > 0 && <div className="sample" style={{ flex: "none" }}>{ws.warnings.join(" · ")}</div>}
-        {isDash ? <DashArea key={dashId} dashId={dashId} lockDash={mod.id !== "dashboards"} onList={(t, r) => setListWin({ title: t, rows: r })} /> : <PageBody mod={mod.id} page={route.page} />}
+        {/* An open lead shows here, in place of the page (which stays loaded underneath, so its filters and scroll
+            are kept), or full screen; see LeadWindow. */}
+        <div className="crm-pagebody">{isDash ? <DashArea key={dashId} dashId={dashId} lockDash={mod.id !== "dashboards"} onList={(t, r) => setListWin({ title: t, rows: r })} /> : <PageBody mod={mod.id} page={route.page} />}</div>
+        {lead && <LeadWindow row={lead.row} list={lead.list} onClose={closeLead} onNav={(row) => setLead({ row, list: lead.list })} />}
       </main></div>
     <nav className="mnav">{mobileTabs(role).map(([m, p, ic, l]) => <button key={l} className={route.module === m && (!p || route.page === p) ? "on" : ""} onClick={() => (m === "more" ? setSheet("modules") : go({ module: m, page: p || undefined }))}><Icon n={ic} s="l" />{l}</button>)}</nav>
     {canAddLead && <button className="fab" onClick={() => setAddMode("choose")}><Icon n="plus" /></button>}
     {sheet === "modules" && <Win small title="Modules" onClose={() => setSheet(null)}><div className="win-b" style={{ padding: 12 }}><div className="modgrid">{mods.map((m) => <button key={m.id} className={m.id === mod.id ? "on" : ""} onClick={() => (m.ext ? window.open(m.ext, "_blank", "noopener") : go({ module: m.id }))}><Icon n={m.icon} s="l" />{m.label}{m.soon && <span className="soon">SOON</span>}</button>)}</div>
       <div className="install" style={{ marginTop: 14 }}><Icon n="download" /><div><b>Install on your phone</b><div style={{ opacity: 0.75 }}>Open this link in Chrome / Safari → Share → &ldquo;Add to Home Screen&rdquo;.</div></div></div></div></Win>}
     {sheet === "sections" && <Win small title={`${mod.label} · sections`} onClose={() => setSheet(null)}><div className="win-b seclist">{items.map((i) => <button key={i.id} onClick={() => go({ module: mod.id, page: i.id })} style={i.id === route.page ? { color: "var(--red)" } : undefined}><Icon n={i.icon ?? "chevr"} />{i.group ? <span style={{ color: "var(--muted)", fontWeight: 400 }}>{i.group} ›</span> : null}{i.label}{i.cnt != null && <span style={{ marginLeft: "auto", color: "var(--muted)" }}>{fmt(i.cnt)}</span>}</button>)}</div></Win>}
-    {lead && <LeadWindow row={lead.row} list={lead.list} onClose={closeLead} onNav={(row) => setLead({ row, list: lead.list })} />}
     {listWin && <ListWin title={listWin.title} rows={listWin.rows} onClose={() => setListWin(null)} />}
     {addMode === "choose" && <AddLeadChoose onClose={closeAdd} onManual={() => setAddMode("manual")} onUpload={() => setAddMode("scan")} />}
     {addMode === "scan" && <AddLeadScan onClose={closeAdd} onBack={() => setAddMode("choose")} onApply={(f) => { setAddPrefill(f); setAddMode("manual"); }} />}

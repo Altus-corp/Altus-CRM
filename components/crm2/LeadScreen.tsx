@@ -509,7 +509,7 @@ export function LeadScreen({ row, list, position, onClose, onNav, emails, backHr
       <button type="button" className="ib" onClick={() => nav(1)} title="Next lead"><Icon n="chevd" /></button>
       {crm && <>
         <a className="btn" href={`/dashboard/leads?lead=${l.leadId}`} title="Open in classic CRM (meetings, transcripts, attachments)"><Icon n="ext" s="s" /> Classic</a>
-        <button type="button" className="btn" onClick={crm.toggleFull} title="Your choice is remembered for next time"><Icon n="max" s="s" /> {crm.full ? "Smaller window" : "Full screen"}</button>
+        <button type="button" className="btn" onClick={crm.toggleFull} title="Your choice is remembered for next time"><Icon n="max" s="s" /> {crm.full ? "Show in page" : "Full screen"}</button>
         <button type="button" className="ib" onClick={crm.close} title="Close"><Icon n="x" /></button>
       </>}
     </div>

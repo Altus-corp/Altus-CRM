@@ -77,20 +77,21 @@ function ClampedText({ text, words = 50 }: { text: string; words?: number }) {
 export type LeadDraft = { productIds: string[]; saving: boolean; onBack: () => void; onSave: (lead: LeadRow) => void };
 type LeadWindowProps = { row: LeadRow; list: LeadRow[]; onClose: () => void; onNav: (r: LeadRow) => void; draft?: LeadDraft };
 const SIZE_KEY = "crm2-lead-size:";
-/** The lead window, in the lead screen design shared with Marketing Manager (LeadScreen.tsx). It opens as a
- * window or full screen; each person's choice is remembered (in this browser, per CRM user) and used every time.
- * A new lead that isn't saved yet uses the add-lead form below. */
+/** The lead screen, in the design shared with Marketing Manager (LeadScreen.tsx). It opens in the page itself, in
+ * place of the table (the side menu and top bar stay), or full screen; each person's choice is remembered (in this
+ * browser, per CRM user) and used every time. A new lead that isn't saved yet uses the add-lead form below. */
 export function LeadWindow(props: LeadWindowProps) {
   const { ws } = useCrm();
   const key = SIZE_KEY + ws.me;
-  const [full] = useState(() => { try { return typeof window !== "undefined" && localStorage.getItem(key) === "full"; } catch { return false; } });
+  const [full, setFull] = useState(() => { try { return typeof window !== "undefined" && localStorage.getItem(key) === "full"; } catch { return false; } });
+  const pickFull = (next: boolean) => { try { localStorage.setItem(key, next ? "full" : "page"); } catch { /* ignore */ } setFull(next); };
   const { row, list, onClose, onNav, draft } = props;
   if (draft) return <LeadWindowLayouts {...props} v2={false} toggleV2={() => {}} />;
   const index = list.findIndex((x) => x.id === row.id);
-  return <Win onClose={onClose} headerless defaultFull={full} title={<></>}>{(chrome) => <div className="mml-crm">
-    <LeadScreen row={row} list={list} position={index >= 0 ? { index, total: list.length } : undefined} onClose={chrome.close} onNav={onNav} emails={[]}
-      crm={{ full: chrome.full, toggleFull: () => { try { localStorage.setItem(key, chrome.full ? "small" : "full"); } catch { /* ignore */ } chrome.toggleFull(); }, close: chrome.close }} />
-  </div>}</Win>;
+  const screen = (close: () => void) => <LeadScreen row={row} list={list} position={index >= 0 ? { index, total: list.length } : undefined} onClose={close} onNav={onNav} emails={[]}
+    crm={{ full, toggleFull: () => pickFull(!full), close }} />;
+  if (!full) return <div className="mml-crm mml-inline">{screen(onClose)}</div>;
+  return <Win onClose={onClose} headerless defaultFull title={<></>}>{(chrome) => <div className="mml-crm">{screen(chrome.close)}</div>}</Win>;
 }
 
 function LeadWindowLayouts({ row, list, onClose, onNav, draft, v2, toggleV2 }: LeadWindowProps & { v2: boolean; toggleV2: () => void }) {

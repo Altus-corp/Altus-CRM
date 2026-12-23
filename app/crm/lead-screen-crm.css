@@ -8,3 +8,8 @@
 }
 .crm2 .mml-crm .mml-crumb-btn { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
 .crm2 .mml-crm .mml-crumb-btn:hover { color: var(--ink); }
+
+/* Lead shown in the page, in place of the table (LeadWindow): the page stays loaded underneath, hidden. */
+.crm2 .crm-pagebody { display: contents; }
+.crm2 .main:has(> .mml-inline) > .crm-pagebody { display: none; }
+.crm2 .mml-crm.mml-inline { flex: none; overflow: visible; padding: 4px 4px 24px; background: transparent; }
