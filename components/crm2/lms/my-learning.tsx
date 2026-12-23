@@ -5,7 +5,7 @@
 // of what he has watched; A4 is the FAQ after a video. The server (app/lib/lms/learning.ts) enforces every
 // rule again — this screen only makes them visible.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { lmsFaqStart, lmsFaqSubmit, lmsHeartbeat, lmsMyLearning, lmsPlayer, lmsSaveNote, type LmsMyPathView } from "@/app/crm/lms-actions";
+import { lmsDismissReminder, lmsFaqStart, lmsFaqSubmit, lmsHeartbeat, lmsMyLearning, lmsPlayer, lmsSaveNote, type LmsMyPathView } from "@/app/crm/lms-actions";
 import { fmtLen } from "@/app/lib/lms/content-types";
 import type { FaqForm, FaqResult, MyVideo, PlayerData } from "@/app/lib/lms/learning-types";
 import { DataTable, type Col } from "../DataTable";
@@ -37,6 +37,7 @@ function PathView({ onOpen }: { onOpen: (id: string) => void }) {
   const [subject, setSubject] = useState("");
   const [tag, setTag] = useState("");
   const [detail, setDetail] = useState<MyVideo | null>(null);
+  const [hidden, setHidden] = useState<string | null>(null);
   useEffect(() => { let live = true; lmsMyLearning().then((v) => { if (live) setView(v); }); return () => { live = false; }; }, []);
   const data = view?.data ?? null;
   const videos = useMemo(() => data?.videos ?? [], [data]);
@@ -90,6 +91,11 @@ function PathView({ onOpen }: { onOpen: (id: string) => void }) {
       <button className="btn" onClick={exportCsv} disabled={!videos.length}><Icon n="download" s="s" />Export</button>
       <button className="btn" onClick={() => void share()} disabled={!videos.length}><Icon n="send" s="s" />Share</button>
     </PageHead>
+    {data.reminder && hidden !== data.reminder.id && <div className="lms-remind">
+      <Icon n="bell" s="s" />
+      <div className="grow"><b>Reminder from {data.reminder.from}</b> <span className="mut">· {fdate(data.reminder.at)}</span><pre>{data.reminder.message.replace(/\n*Open My learning: \S+\s*$/, "")}</pre></div>
+      <button className="ib" title="Close" onClick={() => { const id = data.reminder!.id; setHidden(id); void lmsDismissReminder(id); }}><Icon n="x" s="s" /></button>
+    </div>}
 
     <Tiles items={[
       { label: "Path progress", value: `${done.length} / ${videos.length}`, sub: `${pctPath}% of Ambassador path`, tone: "white", icon: "trend" },

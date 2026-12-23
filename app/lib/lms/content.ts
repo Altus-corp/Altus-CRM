@@ -34,8 +34,8 @@ export async function profileNames(ids: (string | null | undefined)[]) {
 }
 
 /* ---------- change log ---------- */
-type LogEntity = "learning_video" | "demo_video" | "subject";
-async function writeLog(entity: LogEntity, entityId: string, action: string, summary: string, by: string, changes: Record<string, [unknown, unknown]> = {}, version: number | null = null) {
+export type LogEntity = "learning_video" | "demo_video" | "subject" | "feedback_form";
+export async function writeLog(entity: LogEntity, entityId: string, action: string, summary: string, by: string, changes: Record<string, [unknown, unknown]> = {}, version: number | null = null) {
   // The change itself is already saved; a failed log line must not undo it or show the admin an error.
   await lmsDb().from("lms_content_log").insert({ entity_type: entity, entity_id: entityId, action, summary, changes, version, changed_by: by });
 }
@@ -331,8 +331,10 @@ function toDemo(r: Raw, sent: number): DemoVideo {
 }
 
 /** Options for a "Links to" picker from a table a later phase creates; empty until that table exists. */
-async function linkOptions(table: string, withChannel = false): Promise<{ ready: boolean; items: LinkOption[] }> {
-  const { data, error } = await lmsDb().from(table).select(withChannel ? "id, name, channel" : "id, name").order("name");
+async function linkOptions(table: string, withChannel = false, activeOnly = false): Promise<{ ready: boolean; items: LinkOption[] }> {
+  let q = lmsDb().from(table).select(withChannel ? "id, name, channel" : "id, name").order("name");
+  if (activeOnly) q = q.eq("status", "active");
+  const { data, error } = await q;
   if (error) return { ready: false, items: [] };
   return { ready: true, items: ((data ?? []) as unknown as Raw[]).map((r) => ({ id: s(r.id), name: s(r.name), channel: r.channel ? s(r.channel) : undefined })) };
 }
@@ -356,7 +358,7 @@ export async function loadDemoOverview(): Promise<DemoOverview> {
 
   const [{ data: prods }, forms, series, templates, people] = await Promise.all([
     db.from("lead_products").select("id, code, name").eq("is_active", true).order("name"),
-    linkOptions("lms_feedback_forms"), linkOptions("lms_nurture_series"), linkOptions("lms_message_templates", true),
+    linkOptions("lms_feedback_forms", false, true), linkOptions("lms_nurture_series"), linkOptions("lms_message_templates", true),
     sendPeople(),
   ]);
   const products = (prods ?? []).filter((p: Raw) => !["AMBASSADOR", "UNCATEGORIZED"].includes(s(p.code).toUpperCase())).map((p: Raw) => ({ id: s(p.id), code: s(p.code), name: s(p.name) }));

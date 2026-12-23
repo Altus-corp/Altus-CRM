@@ -144,17 +144,25 @@ export type LmsPage = { id: string; label: string; icon: string; group?: string 
 /** Every LMS screen, in sidebar order, with who may open it. A page is listed only once it is built —
  * BUILT grows phase by phase, so nobody is ever shown an empty "coming soon" screen. */
 const content = (r: LmsRole, a: LmsAccess) => accessOf(a, r, "content_rules") !== "none";
+const sharing = (r: LmsRole, a: LmsAccess) => accessOf(a, r, "demo_send") === "yes" || accessOf(a, r, "sent_counters") !== "none";
 const ALL_PAGES: (LmsPage & { show: (role: LmsRole, a: LmsAccess) => boolean })[] = [
+  { id: "follow-ups", label: "Demo follow-ups", icon: "flag", show: (r, a) => ["owned", "team", "full"].includes(accessOf(a, r, "demo_leads")) },
+  { id: "learning-tracker", label: "Ambassador learning", icon: "users", show: (r, a) => accessOf(a, r, "staff_columns") !== "none" },
   { id: "my-learning", label: "My learning", icon: "cap", show: (r, a) => accessOf(a, r, "my_learning") === "own" },
+  { id: "demo-videos", label: "Demo videos", icon: "megaphone", show: sharing },
+  { id: "my-shares", label: "My shares", icon: "send", show: sharing },
   { id: "learning", label: "Learning content", icon: "video", show: content },
   { id: "demo-manager", label: "Demo video manager", icon: "play", show: content },
+  { id: "feedback-forms", label: "Feedback forms", icon: "list", show: content },
   { id: "rules", label: "LMS rules", icon: "shield", show: content },
 ];
-const BUILT = new Set(["my-learning", "learning", "demo-manager", "rules"]);
+const BUILT = new Set(["follow-ups", "learning-tracker", "my-learning", "demo-videos", "my-shares", "learning", "demo-manager", "feedback-forms", "rules"]);
 
 export function lmsPages(role: LmsRole | null, access: LmsAccess): LmsPage[] {
   if (!role) return [];
-  const pages = ALL_PAGES.filter((p) => BUILT.has(p.id) && p.show(role, access)).map(({ id, label, icon, group }) => ({ id, label, icon, group }));
+  // Staff see everyone's sends in their scope, not only their own, so "My shares" reads "Demo shares".
+  const pages = ALL_PAGES.filter((p) => BUILT.has(p.id) && p.show(role, access))
+    .map(({ id, label, icon, group }) => ({ id, label: id === "my-shares" && role !== "ambassador" ? "Demo shares" : label, icon, group }));
   // The admin's own path is a preview of what an Ambassador sees, so it sits after his admin screens.
   if (role !== "admin") return pages;
   const mine = pages.find((p) => p.id === "my-learning");

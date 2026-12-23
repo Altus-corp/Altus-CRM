@@ -19,7 +19,11 @@ export type MyVideo = {
 
 export type MyRules = { watchPct: number; upNext: number; sequential: boolean; maxSpeed: number; showOwnScore: boolean };
 
-export type MyPath = { firstName: string; joinedAt: string; dayNo: number; videos: MyVideo[]; rules: MyRules };
+export type MyPath = {
+  firstName: string; joinedAt: string; dayNo: number; videos: MyVideo[]; rules: MyRules;
+  /** An in-app reminder from his Sales Executive he has not closed yet (phase 6). */
+  reminder: { id: string; from: string; message: string; at: string } | null;
+};
 
 export type PlayerData = {
   video: MyVideo & { videoUrl: string; version: number }; total: number; resumeAt: number; note: string;

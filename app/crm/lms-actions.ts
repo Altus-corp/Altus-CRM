@@ -14,6 +14,14 @@ import {
 import type { ContentLogRow, DemoInput, FaqQuestion, LearningInput, LearningVideo } from "@/app/lib/lms/content-types";
 import { LearningNotReady, loadMyPath, loadPlayer, saveHeartbeat, saveNote, startFaq, submitFaq } from "@/app/lib/lms/learning";
 import type { FaqForm, FaqResult, Heartbeat, MyPath, PlayerData } from "@/app/lib/lms/learning-types";
+import { SharingNotReady, checkProspect, createShare, loadLibrary, loadRecipients, loadShares, logShareEvent, nudgeShare, renewShare, stopShare } from "@/app/lib/lms/sharing";
+import { FeedbackNotReady, loadFormLog, loadForms, saveForm, setFormStatus, type FormsOverview } from "@/app/lib/lms/feedback";
+import type { FbFormInput } from "@/app/lib/lms/feedback-types";
+import type { LibraryView, ProspectCheck, Recipient, ShareInput, ShareResult, SharesView } from "@/app/lib/lms/sharing-types";
+import { SalesNotReady, closeFollowUp, loadFollowUps, markStarted, openCoaching, saveDraft } from "@/app/lib/lms/followups";
+import { allowAttempt, coachingNames, loadAttempts, loadTargetLog, loadTracker, sendReminders, setTarget } from "@/app/lib/lms/tracker";
+import { summarize, type AttemptsView, type CloseResult, type FollowUpInput, type FollowUpsView, type ReminderChannel, type ReminderResult, type TrackerView } from "@/app/lib/lms/sales-types";
+import { dismissReminder } from "@/app/lib/lms/learning";
 
 export type LmsResult = { ok: boolean; message: string };
 const fail = (e: unknown, fallback: string): LmsResult => ({ ok: false, message: e instanceof LmsError || e instanceof Error ? e.message : fallback });
@@ -208,4 +216,173 @@ export async function lmsFaqSubmit(videoId: string, answers: Record<string, stri
     const user = await learner(presetUser);
     return { ok: true, data: await submitFaq(user.userId, user.settings.rules, String(videoId), answers) };
   } catch (e) { return { ...fail(e, "Your answers could not be saved."), data: null }; }
+}
+
+/* ---------- demo sharing (phase 4 · A5 demo videos, A6 send form, A7 sent, A8 recipients, A9 my shares) ---------- */
+// sharing.ts checks "Demo videos · send", "Sent counters, recipients" and "Stop nurture" for every call.
+type View<T> = { ok: boolean; message?: string; ready: boolean; data: T | null };
+const notReadyView = <T,>(e: unknown, fallback: string): View<T> =>
+  e instanceof SharingNotReady ? { ok: true, ready: false, data: null, message: e.message } : { ...fail(e, fallback), ready: false, data: null };
+
+export async function lmsDemoLibrary(presetUser?: MobileUser): Promise<View<LibraryView>> {
+  try { return { ok: true, ready: true, data: await loadLibrary(await requireLmsUser(presetUser)) }; }
+  catch (e) { return notReadyView(e, "Demo videos could not be loaded."); }
+}
+
+export async function lmsCheckProspect(phone: string, email: string, presetUser?: MobileUser): Promise<{ ok: boolean; message?: string; data: ProspectCheck | null }> {
+  try { return { ok: true, data: await checkProspect(await requireLmsUser(presetUser), String(phone ?? ""), String(email ?? "")) }; }
+  catch (e) { return { ...fail(e, "The number could not be checked."), data: null }; }
+}
+
+export async function lmsSendDemo(input: ShareInput, presetUser?: MobileUser): Promise<{ ok: boolean; message?: string; data: ShareResult | null }> {
+  try { return { ok: true, data: await createShare(await requireLmsUser(presetUser), input) }; }
+  catch (e) { return { ...fail(e, "The videos could not be sent."), data: null }; }
+}
+
+export async function lmsShareEvent(shareId: string, kind: "whatsapp" | "email" | "copy", presetUser?: MobileUser): Promise<LmsResult> {
+  try { await logShareEvent(await requireLmsUser(presetUser), String(shareId), kind); return { ok: true, message: "" }; }
+  catch (e) { return fail(e, "Could not be logged."); }
+}
+
+export async function lmsRecipients(videoId: string, presetUser?: MobileUser): Promise<{ ok: boolean; message?: string; data: Recipient[] }> {
+  try { return { ok: true, data: await loadRecipients(await requireLmsUser(presetUser), String(videoId)) }; }
+  catch (e) { return { ...fail(e, "Recipients could not be loaded."), data: [] }; }
+}
+
+export async function lmsMyShares(presetUser?: MobileUser): Promise<View<SharesView>> {
+  try { return { ok: true, ready: true, data: await loadShares(await requireLmsUser(presetUser)) }; }
+  catch (e) { return notReadyView(e, "Your shares could not be loaded."); }
+}
+
+export async function lmsNudge(shareIds: string[], presetUser?: MobileUser): Promise<{ ok: boolean; message?: string; data: { message: string; phone: string; email: string; subject: string } | null }> {
+  try { return { ok: true, data: await nudgeShare(await requireLmsUser(presetUser), Array.isArray(shareIds) ? shareIds.map(String) : []) }; }
+  catch (e) { return { ...fail(e, "The nudge could not be prepared."), data: null }; }
+}
+
+export async function lmsStopShare(shareIds: string[], presetUser?: MobileUser): Promise<LmsResult> {
+  try { return { ok: true, message: await stopShare(await requireLmsUser(presetUser), Array.isArray(shareIds) ? shareIds.map(String) : []) }; }
+  catch (e) { return fail(e, "The stop could not be saved."); }
+}
+
+export async function lmsRenewShare(shareIds: string[], presetUser?: MobileUser): Promise<{ ok: boolean; message?: string; data: { message: string; phone: string; email: string; subject: string } | null }> {
+  try { return { ok: true, data: await renewShare(await requireLmsUser(presetUser), Array.isArray(shareIds) ? shareIds.map(String) : []) }; }
+  catch (e) { return { ...fail(e, "The new link could not be prepared."), data: null }; }
+}
+
+/* ---------- feedback forms (phase 5 · Z4) ---------- */
+// Opening needs "LMS content and rules" at View or Edit; saving and archiving need Edit.
+export async function lmsGetForms(presetUser?: MobileUser): Promise<View<FormsOverview> & { canEdit: boolean }> {
+  try {
+    const user = await viewContent(presetUser);
+    return { ok: true, ready: true, data: await loadForms(), canEdit: levelOf(user, "content_rules") === "edit" };
+  } catch (e) {
+    if (e instanceof FeedbackNotReady) return { ok: true, ready: false, data: null, message: e.message, canEdit: false };
+    return { ...fail(e, "Feedback forms could not be loaded."), ready: false, data: null, canEdit: false };
+  }
+}
+
+export async function lmsGetFormLog(id: string, presetUser?: MobileUser): Promise<{ ok: boolean; message?: string; log: ContentLogRow[] }> {
+  try { await viewContent(presetUser); return { ok: true, log: await loadFormLog(String(id)) }; }
+  catch (e) { return { ...fail(e, "The history could not be loaded."), log: [] }; }
+}
+
+export async function lmsSaveForm(id: string | null, input: FbFormInput, presetUser?: MobileUser): Promise<LmsResult & { id?: string }> {
+  try {
+    const user = await editContent(presetUser);
+    const r = await saveForm(user.userId, id ? String(id) : null, input);
+    return { ok: true, message: "Form saved.", id: r.id };
+  } catch (e) { return fail(e, "The form could not be saved."); }
+}
+
+export async function lmsSetFormStatus(id: string, status: "active" | "archived", presetUser?: MobileUser): Promise<LmsResult> {
+  try {
+    const user = await editContent(presetUser);
+    await setFormStatus(user.userId, String(id), status === "archived" ? "archived" : "active");
+    return { ok: true, message: status === "archived" ? "Form archived." : "Form restored." };
+  } catch (e) { return fail(e, "The form could not be changed."); }
+}
+
+/* ---------- Sales Executive (phase 6 · R1 / R4 demo follow-ups, R6 learning tracker, R7 FAQ answers) ---------- */
+// followups.ts checks "Demo leads" (Owned / Team / Full); tracker.ts checks "Staff learning columns" and
+// "Change target date". Closing a follow-up writes to the lead through the CRM's own lead actions.
+const salesView = <T,>(e: unknown, fallback: string): View<T> =>
+  e instanceof SalesNotReady ? { ok: true, ready: false, data: null, message: e.message } : { ...fail(e, fallback), ready: false, data: null };
+
+export async function lmsFollowUps(presetUser?: MobileUser): Promise<View<FollowUpsView>> {
+  try {
+    const user = await requireLmsUser(presetUser);
+    const view = await loadFollowUps(user);
+    // "My Ambassadors · learning" on the same screen, for anyone who may see the learning tracker.
+    if (levelOf(user, "staff_columns") !== "none") {
+      try { const t = await loadTracker(user); view.learning = t.ambassadors.map((a) => summarize(a, t.rows)); } catch { view.learning = null; }
+    }
+    return { ok: true, ready: true, data: view };
+  } catch (e) { return salesView(e, "Demo follow-ups could not be loaded."); }
+}
+
+export async function lmsFollowUpStarted(id: string, presetUser?: MobileUser): Promise<LmsResult> {
+  try { await markStarted(await requireLmsUser(presetUser), String(id)); return { ok: true, message: "" }; }
+  catch (e) { return fail(e, "Could not be saved."); }
+}
+
+export async function lmsSaveFollowUp(id: string, input: FollowUpInput, presetUser?: MobileUser): Promise<LmsResult> {
+  try { await saveDraft(await requireLmsUser(presetUser), String(id), input); return { ok: true, message: "Draft saved." }; }
+  catch (e) { return fail(e, "The draft could not be saved."); }
+}
+
+export async function lmsCloseFollowUp(id: string, input: FollowUpInput, presetUser?: MobileUser): Promise<{ ok: boolean; message: string; data: CloseResult | null }> {
+  try {
+    const r = await closeFollowUp(await requireLmsUser(presetUser), String(id), input, presetUser);
+    return { ok: true, message: r.message, data: r };
+  } catch (e) { return { ...fail(e, "The follow-up could not be closed."), data: null }; }
+}
+
+export async function lmsTracker(presetUser?: MobileUser): Promise<View<TrackerView>> {
+  try { return { ok: true, ready: true, data: await loadTracker(await requireLmsUser(presetUser)) }; }
+  catch (e) {
+    if (e instanceof ContentNotReady || e instanceof LearningNotReady) return { ok: true, ready: false, data: null, message: e.message };
+    return salesView(e, "The learning tracker could not be loaded.");
+  }
+}
+
+export async function lmsSetTarget(ambassadorId: string, videoId: string, date: string | null, presetUser?: MobileUser): Promise<LmsResult> {
+  try { return { ok: true, message: await setTarget(await requireLmsUser(presetUser), String(ambassadorId), String(videoId), date ? String(date) : null) }; }
+  catch (e) { return fail(e, "The target date could not be saved."); }
+}
+
+export async function lmsTargetLog(ambassadorId: string, videoId: string, presetUser?: MobileUser): Promise<{ ok: boolean; message?: string; data: { from: string | null; to: string; by: string; at: string }[] }> {
+  try { return { ok: true, data: await loadTargetLog(await requireLmsUser(presetUser), String(ambassadorId), String(videoId)) }; }
+  catch (e) { return { ...fail(e, "The history could not be loaded."), data: [] }; }
+}
+
+export async function lmsSendReminders(items: { ambassadorId: string; videoIds: string[] }[], channel: ReminderChannel, presetUser?: MobileUser): Promise<{ ok: boolean; message?: string; data: ReminderResult[] }> {
+  try {
+    const list = (Array.isArray(items) ? items : []).map((x) => ({ ambassadorId: String(x?.ambassadorId ?? ""), videoIds: Array.isArray(x?.videoIds) ? x.videoIds.map(String) : [] }));
+    return { ok: true, data: await sendReminders(await requireLmsUser(presetUser), list, channel) };
+  } catch (e) { return { ...fail(e, "The reminder could not be sent."), data: [] }; }
+}
+
+export async function lmsAttempts(ambassadorId: string, videoId: string, presetUser?: MobileUser): Promise<{ ok: boolean; message?: string; data: AttemptsView | null }> {
+  try { return { ok: true, data: await loadAttempts(await requireLmsUser(presetUser), String(ambassadorId), String(videoId)) }; }
+  catch (e) { return { ...fail(e, "The answers could not be loaded."), data: null }; }
+}
+
+export async function lmsAllowAttempt(ambassadorId: string, videoId: string, presetUser?: MobileUser): Promise<LmsResult> {
+  try { return { ok: true, message: await allowAttempt(await requireLmsUser(presetUser), String(ambassadorId), String(videoId)) }; }
+  catch (e) { return fail(e, "The extra attempt could not be saved."); }
+}
+
+export async function lmsCreateCoaching(ambassadorId: string, videoId: string, attemptId: string | null, presetUser?: MobileUser): Promise<LmsResult> {
+  try {
+    const user = await requireLmsUser(presetUser);
+    const names = await coachingNames(user, String(ambassadorId), String(videoId));
+    await openCoaching(user, String(ambassadorId), String(videoId), attemptId ? String(attemptId) : null, names.ambassador, names.video);
+    return { ok: true, message: "Coaching follow-up created. It is in Demo follow-ups." };
+  } catch (e) { return fail(e, "The coaching follow-up could not be created."); }
+}
+
+/** The Ambassador closed a reminder banner on My learning. */
+export async function lmsDismissReminder(id: string, presetUser?: MobileUser): Promise<LmsResult> {
+  try { const user = await requireLmsUser(presetUser); await dismissReminder(user.userId, String(id)); return { ok: true, message: "" }; }
+  catch (e) { return fail(e, "Could not be saved."); }
 }

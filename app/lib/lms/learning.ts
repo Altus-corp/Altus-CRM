@@ -55,11 +55,14 @@ async function buildPath(userId: string, rules: LmsRules): Promise<{ videos: Pat
   if (error) throw new Error("The learning path could not be read.");
   const list = (vids ?? []) as Raw[];
   const ids = list.map((v) => s(v.id));
-  const [{ data: faqs }, { data: prog, error: pErr }, { data: atts, error: aErr }] = await Promise.all([
+  const [{ data: faqs }, { data: prog, error: pErr }, { data: atts, error: aErr }, { data: extra }] = await Promise.all([
     ids.length ? db.from("lms_faq_questions").select("video_id").in("video_id", ids) : Promise.resolve({ data: [] as Raw[] }),
     db.from("lms_learning_progress").select("video_id, video_version, furthest_sec, watch_pct, watched_at").eq("user_id", userId),
     db.from("lms_faq_attempts").select("video_id, video_version, passed").eq("user_id", userId),
+    // "Allow one more attempt" from his Sales Executive (phase 6); nothing until that migration is run.
+    db.from("lms_faq_extra_attempts").select("video_id, video_version").eq("ambassador_id", userId),
   ]);
+  const extraRows = (extra ?? []) as Raw[];
   if (isMissingTable(pErr) || isMissingTable(aErr)) throw new LearningNotReady();
   const faqCount = new Map<string, number>();
   ((faqs ?? []) as Raw[]).forEach((q) => faqCount.set(s(q.video_id), (faqCount.get(s(q.video_id)) ?? 0) + 1));
@@ -77,14 +80,15 @@ async function buildPath(userId: string, rules: LmsRules): Promise<{ videos: Pat
     const watchedAt = p && !rewatch && p.watched_at ? s(p.watched_at) : null;
     const fc = faqCount.get(s(v.id)) ?? 0;
     const mine = attemptRows.filter((a) => s(a.video_id) === s(v.id) && num(a.video_version) === version);
-    const faqOpen = !!watchedAt && fc > 0 && !mine.some((a) => !!a.passed) && mine.length < (num(v.faq_retakes) || 1);
+    const retakes = (num(v.faq_retakes) || 1) + extraRows.filter((x) => s(x.video_id) === s(v.id) && num(x.video_version) === version).length;
+    const faqOpen = !!watchedAt && fc > 0 && !mine.some((a) => !!a.passed) && mine.length < retakes;
     return {
       id: s(v.id), sr: i + 1, subject: v.subject_id ? subject.get(s(v.subject_id)) ?? null : null, title: s(v.title), description: s(v.description),
       tags: Array.isArray(v.tags) ? (v.tags as string[]) : [], thumbnailUrl: v.thumbnail_url ? s(v.thumbnail_url) : null, durationSec: v.duration_sec == null ? null : num(v.duration_sec),
       idealDay: num(v.ideal_day), idealDate: idealDate(joined, num(v.ideal_day), rules.dayCounting).toISOString(),
       faqCount: fc, faqDone: attempted.has(s(v.id)), faqOpen, pct: Math.round(pct), furthestSec: p && !rewatch ? num(p.furthest_sec) : 0, watchedAt,
       state: "pending", inUpNext: false, playable: false, lockedBy: null, rewatch,
-      videoUrl: v.video_url ? s(v.video_url) : null, version, faqPassPct: num(v.faq_pass_pct), faqRetakes: num(v.faq_retakes) || 1, faqShuffle: !!v.faq_shuffle,
+      videoUrl: v.video_url ? s(v.video_url) : null, version, faqPassPct: num(v.faq_pass_pct), faqRetakes: retakes, faqShuffle: !!v.faq_shuffle,
       seqLock: !!v.sequential_lock,
     };
   });
@@ -117,7 +121,23 @@ export async function loadMyPath(userId: string, displayName: string, rules: Lms
   const { videos, joined } = await buildPath(userId, rules);
   const start = new Date(joined); start.setHours(0, 0, 0, 0);
   const today = new Date(); today.setHours(0, 0, 0, 0);
-  return { firstName: displayName.split(" ")[0] || "there", joinedAt: joined, dayNo: Math.max(1, Math.round((today.getTime() - start.getTime()) / 86_400_000) + 1), videos: videos.map(publicVideo), rules: myRules(rules) };
+  return { firstName: displayName.split(" ")[0] || "there", joinedAt: joined, dayNo: Math.max(1, Math.round((today.getTime() - start.getTime()) / 86_400_000) + 1), videos: videos.map(publicVideo), rules: myRules(rules), reminder: await latestReminder(userId) };
+}
+
+/** The newest in-app learning reminder from his Sales Executive (phase 6 · R6) that he has not closed. */
+async function latestReminder(userId: string): Promise<MyPath["reminder"]> {
+  const since = new Date(Date.now() - 14 * 86_400_000).toISOString();
+  const { data, error } = await lmsDb().from("lms_learning_reminders").select("id, sent_by, message, created_at").eq("ambassador_id", userId).eq("channel", "in_app").is("seen_at", null).gte("created_at", since).order("created_at", { ascending: false }).limit(1);
+  const r = ((data ?? []) as Raw[])[0];
+  if (error || !r) return null;
+  const { data: p } = r.sent_by ? await lmsDb().from("profiles").select("first_name, last_name, full_name").eq("id", s(r.sent_by)).maybeSingle() : { data: null };
+  const from = p ? [p.first_name, p.last_name].filter(Boolean).join(" ") || s(p.full_name) : "";
+  return { id: s(r.id), from: from || "Your Sales Executive", message: s(r.message), at: s(r.created_at) };
+}
+
+/** He closed the reminder banner. */
+export async function dismissReminder(userId: string, id: string) {
+  await lmsDb().from("lms_learning_reminders").update({ seen_at: new Date().toISOString() }).eq("id", String(id)).eq("ambassador_id", userId).is("seen_at", null);
 }
 
 async function pathVideo(userId: string, rules: LmsRules, videoId: string) {

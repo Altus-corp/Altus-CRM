@@ -7,9 +7,14 @@ import { DEFAULT_ACCESS, lmsPages } from "@/app/lib/lms/config";
 import { useCrm } from "../context";
 import { Icon } from "../ui";
 import { DemoManagerPage } from "./demo";
+import { DemoVideosPage } from "./demo-library";
+import { FollowUpsPage } from "./followups";
+import { FormsPage } from "./forms";
 import { LearningPage } from "./learning";
 import { MyLearningPage } from "./my-learning";
+import { MySharesPage } from "./my-shares";
 import { RulesPage } from "./rules";
+import { TrackerPage } from "./tracker";
 import "./lms.css";
 
 export function LmsApp({ page }: { page: string }) {
@@ -20,9 +25,14 @@ export function LmsApp({ page }: { page: string }) {
     : null;
   if (!allowed.includes(page)) return <div className="lms">{notice}<div className="card grow"><div className="empty"><Icon n="cap" s="l" /><div style={{ marginTop: 8 }}>{allowed.length ? "This LMS page is not available for your role." : "Nothing in the LMS is open for your role yet."}</div></div></div></div>;
   return <div className="lms">{notice}
+    {page === "follow-ups" && <FollowUpsPage />}
+    {page === "learning-tracker" && <TrackerPage />}
     {page === "my-learning" && <MyLearningPage />}
+    {page === "demo-videos" && <DemoVideosPage />}
+    {page === "my-shares" && <MySharesPage />}
     {page === "learning" && <LearningPage />}
     {page === "demo-manager" && <DemoManagerPage />}
+    {page === "feedback-forms" && <FormsPage />}
     {page === "rules" && <RulesPage />}
   </div>;
 }
