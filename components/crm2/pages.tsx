@@ -127,9 +127,11 @@ const CL_SOURCES: { v: CustomSource["kind"]; l: string; hint: string }[] = [
   { v: "uncategorized", l: "Uncategorized", hint: "Leads with no product yet" },
   { v: "dnd", l: "Do Not Call", hint: "Lost / DND leads" },
 ];
-/** Unassigned Leads, loaded page by page (1,000 at a time, newest first) when a page needs them, instead of
- * with the workspace: there can be many thousands. Pages keep loading in the background up to 20,000; `rows`
- * grows as they arrive. Starts again after a workspace refresh (e.g. once a lead is assigned). */
+/** Unassigned Leads, loaded page by page (newest first) when a page needs them, instead of with the
+ * workspace: there can be many thousands. The first 200 come first so the page fills quickly; the rest load in
+ * the background, 1,000 at a time (each request repeats the setup queries, so bigger pages finish sooner),
+ * up to 20,000. `rows` grows as they arrive. Starts again after a workspace refresh (e.g. once a lead is assigned).
+ * Filters, search and counts still run over the loaded rows until they move to the server (plan step 3). */
 const UNASSIGNED_MAX = 20000;
 function useUnassignedRows(enabled: boolean) {
   const { ws } = useCrm();
@@ -141,7 +143,7 @@ function useUnassignedRows(enabled: boolean) {
     (async () => {
       let from: number | null = 0; let acc: LeadRow[] = [];
       while (live && from != null && acc.length < UNASSIGNED_MAX) {
-        const page: { rows: LeadRow[]; next: number | null } = await v2UnassignedLeadsPage(from);
+        const page: { rows: LeadRow[]; next: number | null } = await v2UnassignedLeadsPage(from, from === 0 ? 200 : 1000);
         if (!live) return;
         acc = [...acc, ...page.rows]; from = page.next;
         setState({ key, rows: acc, done: from == null || acc.length >= UNASSIGNED_MAX, failed: false });
