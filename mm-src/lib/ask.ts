@@ -11,7 +11,7 @@ import { drill, parseSpec, METRICS, type DrillResult, type DrillSpec } from "@mm
  */
 const IST = "Asia/Kolkata";
 const PAGES: Record<string, string> = {
-  "/": "Home / Overview", "/campaigns": "Campaigns", "/contacts": "Contacts", "/email-log": "Email log", "/activity": "Live activity", "/reports": "Daily reports",
+  "/": "Home / Overview", "/campaigns": "Campaigns", "/contacts": "Leads", "/leads": "Leads", "/email-log": "Email log", "/activity": "Live activity", "/reports": "Daily reports",
   "/batches": "Kartik batches", "/alerts": "Alerts", "/do-not-send": "DND", "/accounts": "Sending accounts", "/sending": "Sending", "/templates": "Templates",
   "/social": "Social", "/dashboards": "Dashboards", "/settings": "Settings",
 };

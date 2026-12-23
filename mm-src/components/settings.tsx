@@ -1,18 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api, ist, useApi } from "@mm/lib/client";
-import { mmHref } from "@mm/lib/base";
-import NextLink from "next/link";
-import { mmFeatures } from "@/app/lib/mm-api-features";
 import { PageHeader, useLive } from "@mm/components/shell";
 import { EngineCard } from "@mm/components/sending";
 import { InboxCheckPanel } from "@mm/components/inbox-check";
 
-type Key = { id: string; name: string; prefix: string; key_last4: string; subscriptions: Record<string, { read?: boolean; write?: boolean }> | null; is_active: boolean; created_at: string; last_used_at: string | null };
 type Appr = { allow_send: boolean; allow_publish: boolean; allow_delete: boolean };
 
 export function SettingsPage() {
-  const keys = useApi<Key[]>("settings/api-keys");
   const appr = useApi<Appr>("settings/approvals");
   const integ = useApi<{ name: string; stored: boolean; source: string | null; updated_at: string | null }[]>("settings/integrations");
   const ts = useApi<{ configured: boolean; url_set: boolean; token_stored: boolean; last: { ok: boolean; at: string; added: number; error?: string; skipped?: string } | null; latest_open_ist: string | null; latest_click_ist: string | null; tracker_events: number }>("admin/tracker-sync", [], 30000);
@@ -25,10 +20,9 @@ export function SettingsPage() {
     appr.setData(await api<Appr>("settings/approvals", { method: "PUT", body: next }));
   };
   const runImport = async () => { setBusy(true); try { const r = await api<{ ok: boolean; error?: string }>("admin/reimport", { body: {} }); setMsg(r.ok ? "Re-import finished." : "Re-import failed: " + r.error); re.reload(); } finally { setBusy(false); } };
-  const [origin, setOrigin] = useState("http://127.0.0.1:3210");
   const [sec, setSec] = useState("brand");
-  useEffect(() => { setOrigin(window.location.origin); const s = new URLSearchParams(window.location.search).get("sec"); if (s) setSec(s); }, []);
-  const SECTIONS: [string, string][] = [["brand", "General & brand"], ["sending", "Sending & copy"], ["ai", "AI"], ["integrations", "Integrations & keys"], ["api", "API keys"], ["engine", "Direct sending"], ["approvals", "Approvals"], ["sync", "Data sync"], ["inbox", "Inbox checking"], ["keywords", "Reply keywords"]];
+  useEffect(() => { const s = new URLSearchParams(window.location.search).get("sec"); if (s) setSec(s); }, []);
+  const SECTIONS: [string, string][] = [["brand", "General & brand"], ["sending", "Sending & copy"], ["ai", "AI"], ["integrations", "Integrations & keys"], ["engine", "Direct sending"], ["approvals", "Approvals"], ["sync", "Data sync"], ["inbox", "Inbox checking"], ["keywords", "Reply keywords"]];
   return <>
     <PageHeader title="Settings & API" description="Everything the app uses, stored in the database and editable here." />
     <div className="rd-settings">
@@ -43,18 +37,7 @@ export function SettingsPage() {
             <table className="list-table"><tbody>{(integ.data ?? []).map((i) => <tr key={i.name}><td><b>{i.name}</b></td><td>{i.stored ? <span className="pill pill-green">stored</span> : <span className="pill pill-amber">missing</span>}</td><td className="small muted">{i.source ?? ""}{i.updated_at ? " · " + ist(i.updated_at) : ""}</td></tr>)}</tbody></table>
             {msg && <div className="notice">{msg}</div>}
             <div><button className="btn" onClick={async () => { try { const r = await api<{ integrations: { found: string[]; missing: string[] } }>("admin/import-credentials", { body: {} }); setMsg(`Keys found: ${r.integrations.found.join(", ") || "none"}. Missing: ${r.integrations.missing.join(", ") || "none"}.`); integ.reload(); } catch (e) { setMsg((e as Error).message); } }}>Import keys & Kartik credentials</button></div></div></>}
-        {sec === "api" && <>
-      {/* API keys live in the CRM now: one set of keys for the CRM and Marketing Manager, each subscribing to the
-          features it may use (Admin → CRM Marketplace · API). This lists them read-only. */}
-      <div className="card stack"><h3>API keys</h3><p className="small">API keys are made and managed in the CRM, under <b>Admin → CRM Marketplace · API</b>. Each key subscribes to the Marketing Manager features it can use, with read or write for each, next to the CRM&apos;s lead services. Send it as <span className="mono">Authorization: Bearer …</span>. Email sending stays off inside the CRM whatever a key allows.</p>
-        <div className="row"><NextLink className="btn btn-primary" href="/crm/admin/marketplace">Manage API keys in the CRM</NextLink><NextLink className="btn" href="/marketplace-api-docs#marketing-manager">API docs</NextLink></div>
-        <table className="list-table"><tbody>{(keys.data ?? []).map((k) => { const feats = mmFeatures.filter((f) => k.subscriptions?.[f.id]?.read || k.subscriptions?.[f.id]?.write); return <tr key={k.id}><td><b>{k.name}</b>{!k.is_active && <> <span className="pill pill-red">paused</span></>}<br /><span className="mono small">{k.prefix}…{k.key_last4}</span></td>
-          <td className="small">{feats.length ? feats.map((f) => `${f.label}: ${[k.subscriptions?.[f.id]?.read && "read", k.subscriptions?.[f.id]?.write && "write"].filter(Boolean).join(" and ")}`).join(" · ") : <span className="muted">No Marketing Manager features</span>}</td>
-          <td className="small">Created {ist(k.created_at)}<br />Last used {ist(k.last_used_at)}</td></tr>; })}</tbody></table>
-        {keys.data?.length === 0 && <div className="empty">No API keys yet.</div>}
-        <div className="small muted">API base: <span className="mono">{origin}{mmHref("/api/v1")}</span> · <span className="mono">GET /api/v1</span> lists every endpoint.</div>
-      </div>
-        </>}
+        {/* API keys and docs are in the CRM (Admin → CRM Marketplace · API), one set for the CRM and Marketing Manager. */}
         {sec === "engine" && <><EngineCard /><ConfigCard groups={["Direct sending engine"]} title="Engine settings" /></>}
         {sec === "approvals" && <>
         <div className="card stack"><h3>Approvals</h3><p className="small">Actions that send email, publish posts or delete data are blocked unless the matching switch is on <b>and</b> the request says approve: true. All off by default.</p>

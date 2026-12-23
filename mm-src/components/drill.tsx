@@ -212,7 +212,7 @@ export function ContactView({ id, onClose }: { id: string; onClose?: () => void 
     <header className="dd-head">
       <div><span className="dd-kicker">Contact timeline</span><h2>{c ? c.name || c.email : "Loading…"}</h2>
         <p>{c ? [c.email, c.job_title, c.company, c.city].filter(Boolean).join(" · ") : ""}</p></div>
-      <div className="dd-head-actions">{c && <Link className="rd-pill" href={"/contacts/" + id}><Icon name="user" size={14} /> Contact page</Link>}
+      <div className="dd-head-actions">{c && <Link className="rd-pill" href={"/leads/" + id}><Icon name="user" size={14} /> Lead page</Link>}
         {onClose && <button type="button" className="rd-round" onClick={onClose} aria-label="Close"><Icon name="x" size={16} /></button>}</div>
     </header>
     {err && <div className="inline-error">{err}</div>}

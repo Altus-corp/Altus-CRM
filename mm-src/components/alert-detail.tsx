@@ -11,7 +11,7 @@ type D = {
   suppression: { email: string; category: string; remarks: string; reason_raw: string | null; added_at: string; added_by: string | null; contact_id: string | null }[];
   watchdog: { at: string; action: string; reason: string | null; restarts_today: number | null }[];
 };
-const who = (email: string | null, id: string | null) => email ? (id ? <Link href={"/contacts/" + id}>{email}</Link> : email) : "—";
+const who = (email: string | null, id: string | null) => email ? (id ? <Link href={"/leads/" + id}>{email}</Link> : email) : "—";
 
 function Msgs({ rows, empty }: { rows: Msg[]; empty: string }) {
   if (!rows.length) return <div className="empty">{empty}</div>;

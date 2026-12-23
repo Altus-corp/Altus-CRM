@@ -50,7 +50,6 @@ const PAGE_NAMES: Array<[string, string, string, string[]]> = [
   ["settings", "sending", "Sending and copy settings", ["sending settings", "copy settings", "email copy settings", "sending defaults"]],
   ["settings", "ai", "AI settings", ["ai settings", "assistant settings", "model settings"]],
   ["settings", "integrations", "Integrations and keys", ["integrations", "integration settings", "third party keys"]],
-  ["settings", "api", "API keys", ["api keys", "api key settings", "api access", "api docs", "mcp docs", "api documentation"]],
   ["settings", "engine", "Direct sending settings", ["direct sending settings", "engine settings"]],
   ["settings", "approvals", "Approvals", ["approvals", "approval settings", "approval switches"]],
   ["settings", "sync", "Data sync", ["data sync", "sync settings", "kartik sync"]],

@@ -64,7 +64,7 @@ export function InboxCheckPanel() {
       <table className="list-table"><thead><tr><th>When</th><th>What</th><th>Person</th><th>Account</th><th>Message</th></tr></thead><tbody>
         {s.recent.map((r) => <tr key={r.id}><td className="small">{ist(r.received_at ?? r.detected_at)}</td>
           <td className="small"><b>{KIND[r.kind] ?? r.kind}</b>{r.intents?.length ? <><br /><span className="muted">{r.intents.join(", ")}</span></> : null}</td>
-          <td className="small">{r.contact_id ? <a href={`/contacts/${r.contact_id}`}>{r.name || r.email}</a> : (r.email || "—")}{r.name && <><br /><span className="muted">{r.email}</span></>}{r.from_email && r.email && r.from_email !== r.email && <><br /><span className="muted">wrote from {r.from_email}{r.matched_by === "thread" ? " (matched by thread)" : ""}</span></>}</td>
+          <td className="small">{r.contact_id ? <a href={`/leads/${r.contact_id}`}>{r.name || r.email}</a> : (r.email || "—")}{r.name && <><br /><span className="muted">{r.email}</span></>}{r.from_email && r.email && r.from_email !== r.email && <><br /><span className="muted">wrote from {r.from_email}{r.matched_by === "thread" ? " (matched by thread)" : ""}</span></>}</td>
           <td className="small">{ACC[r.account] ?? r.account}{r.campaign && <><br /><span className="muted">{r.campaign}</span></>}</td>
           <td className="small">{r.subject}{r.snippet && <><br /><span className="muted">{r.snippet}</span></>}</td></tr>)}
       </tbody></table>{s.recent.length === 0 && <div className="empty">Nothing found online yet.</div>}</div>}
