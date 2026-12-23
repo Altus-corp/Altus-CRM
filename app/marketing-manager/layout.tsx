@@ -20,6 +20,8 @@ import "@mm/styles/dark.css";
 import "@mm/styles/drill.css";
 import "@mm/styles/mobile.css";
 import "@mm/styles/crm-bar.css";
+import "@/app/crm/crm-unified.css";
+import "@mm/styles/crm-leads-embed.css";
 
 // Not a root layout: the CRM's app/layout.tsx owns <html>/<body>. Marketing Manager's own stylesheets
 // (mm-src/styles, moved over unchanged) load only for pages under /marketing-manager, so they never reach

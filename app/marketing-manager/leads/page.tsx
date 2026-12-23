@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { requireUser } from "@/app/lib/auth";
 import { loadWorkspace } from "@/app/lib/crm2/workspace";
 import { LeadsPage } from "@mm/components/leads";
-import { forLeadList } from "@mm/lib/lead-data";
+import { forLeadTable } from "@mm/lib/lead-data";
 
 export const instant = false;
 
@@ -10,5 +10,5 @@ export const instant = false;
 export default async function Page() {
   await connection();
   const user = await requireUser();
-  return <LeadsPage ws={forLeadList(await loadWorkspace(user))} />;
+  return <LeadsPage ws={forLeadTable(await loadWorkspace(user))} />;
 }

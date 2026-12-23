@@ -9,6 +9,11 @@ const EMPTY: Pick<Workspace, "ambassadorManagedRows" | "unassignedRows" | "calls
   ambassadorManagedRows: [], unassignedRows: [], calls: [], meetings: [], references: [], ambAppointed: [], ambLeads: [], ambassadorTargetLeads: [], targets: {},
 };
 
+/** The Leads table (the CRM's own): every row with all its details; only the parts the table never uses are left out. */
+export function forLeadTable(ws: Workspace): Workspace {
+  return { ...ws, ...EMPTY };
+}
+
 /** The Leads list: every row, but only the custom fields the CRM's filters read (data hygiene). */
 export function forLeadList(ws: Workspace): Workspace {
   const keep = new Set<string>();

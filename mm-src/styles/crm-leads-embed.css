@@ -1,0 +1,8 @@
+/* The CRM's leads table on Marketing Manager's Leads page (mm-src/components/crm-leads-host.tsx).
+   Marketing Manager's own page styles are global and unlayered (table, th, td, select, .card, .btn, .pill…), so
+   they would beat the CRM's styles, which sit in the low-priority "crm2" layer. Inside the table, every property
+   those page styles set is rolled back to the CRM's own value (revert-layer), and the CRM's Marketing Manager look
+   (app/crm/crm-unified.css) is applied on top, so the table looks and works exactly as it does in the CRM. */
+.crm2.mm-leads-embed { height: calc(100vh - 250px); min-height: 560px; overflow: visible; background: transparent; max-width: none;
+  display: flex; flex-direction: column; gap: 12px; }
+.crm2.mm-leads-embed :where(*) { all: revert-layer; }

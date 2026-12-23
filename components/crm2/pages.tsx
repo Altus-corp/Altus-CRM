@@ -91,23 +91,25 @@ const CLASSIC: Record<string, [string, string]> = {
 };
 
 /* ---------- generic table page ---------- */
-function TablePage<T extends { id: string }>({ pid, rows, filters, kpis, table, trail, persistFilters }: { pid: string; rows: T[]; filters: FilterDef<T>[]; kpis?: (rows: T[]) => Kpi<T>[]; table: (rows: T[], q: string) => ReactNode; trail?: ReactNode; persistFilters?: boolean }) {
+function TablePage<T extends { id: string }>({ pid, rows, filters, kpis, table, trail, persistFilters, initialQ }: { pid: string; rows: T[]; filters: FilterDef<T>[]; kpis?: (rows: T[]) => Kpi<T>[]; table: (rows: T[], q: string) => ReactNode; trail?: ReactNode; persistFilters?: boolean; initialQ?: string }) {
   // Opt-in only (My Customized Leads) — every other table page keeps today's behaviour of starting unfiltered
   // on every visit, so this can't change anything for pages that don't ask for it.
   const [f, setF] = useState<FilterState>(() => { if (!persistFilters) return {}; try { return JSON.parse(localStorage.getItem("crm2:f:" + pid) || "null") ?? {}; } catch { return {}; } });
   useEffect(() => { if (!persistFilters) return; try { localStorage.setItem("crm2:f:" + pid, JSON.stringify(f)); } catch { /* ignore */ } }, [persistFilters, pid, f]);
-  const [q, setQ] = useState(""); const [k, setK] = useState<string | null>(null);
+  const [q, setQ] = useState(initialQ ?? ""); const [k, setK] = useState<string | null>(null);
   const after = useMemo(() => applyFilters(rows, filters, f), [rows, filters, f]); const kp = kpis ? kpis(after) : []; const kk = kp.find((x) => x.k === k);
   const shown = kk?.test ? after.filter(kk.test) : after;
   return <><FilterBar defs={filters} rows={rows} state={f} setState={setF} q={q} setQ={setQ} trail={trail} />{kp.length > 0 && <KpiBar kpis={kp} active={k} onPick={setK} />}<div key={pid} style={{ display: "contents" }}>{table(shown, q)}</div></>;
 }
-function LeadPage({ pid, rows, group, sort, kanbanStages, trail, persistFilters }: { pid: string; rows: LeadRow[]; group?: string; sort?: { k: string; dir: 1 | -1 }; kanbanStages?: string[]; trail?: ReactNode; persistFilters?: boolean }) {
+/** A leads table page: filters, counts, and the table with its views, columns, bulk actions and export. Also used
+ * by Marketing Manager's Leads page (mm-src/components/crm-leads-host.tsx), so both show the same table. */
+export function LeadPage({ pid, rows, group, sort, kanbanStages, trail, persistFilters, initialQ }: { pid: string; rows: LeadRow[]; group?: string; sort?: { k: string; dir: 1 | -1 }; kanbanStages?: string[]; trail?: ReactNode; persistFilters?: boolean; initialQ?: string }) {
   const ctx = useCrm(); const toast = useToast(); const [wa, setWa] = useState<LeadRow[] | null>(null);
   const cols = useMemo(() => leadCols(ctx.ws, ctx.canEdit, toast), [ctx.ws, ctx.canEdit, toast]); const filters = useMemo(() => leadFilters(ctx.ws), [ctx.ws]);
   const kpis = kanbanStages ? (rs: LeadRow[]): Kpi<LeadRow>[] => [{ k: "all", n: rs.length, label: "Total", tone: "slate" }, ...kanbanStages.map((s, i) => ({ k: "st" + i, n: rs.filter((r) => r.stage === s).length, label: s, tone: (["lav", "sky", "peach", "butter", "mint"] as Tone[])[i % 5], test: (r: LeadRow) => r.stage === s })), { k: "overdue", n: rs.filter((r) => r.nextFollowUp && (M.daysSince(r.nextFollowUp) ?? 0) > 0).length, label: "Overdue follow-ups", tone: "rose", test: (r) => !!r.nextFollowUp && (M.daysSince(r.nextFollowUp) ?? 0) > 0 }] : (rs: LeadRow[]) => leadKpis(ctx.ws, rs);
   const stageCols = kanbanStages?.map((s, i) => ({ k: s, label: s, tone: (["lav", "sky", "peach", "butter", "mint"] as Tone[])[i % 5] }));
   const { onEdit, modal } = useLeadEditor(ctx, toast);
-  return <><TablePage pid={pid} rows={rows} filters={filters} kpis={kpis} trail={trail} persistFilters={persistFilters} table={(shown, q) => <DataTable<LeadRow> id={pid} rows={groupLeadsByProduct(shown)} q={q} cols={cols} hidden={hiddenWithCustom(ctx.ws)} group={group ?? null} sort={sort ?? null} frozen={2} views={["table", "kanban", "cards", "calendar"]}
+  return <><TablePage pid={pid} rows={rows} filters={filters} kpis={kpis} trail={trail} persistFilters={persistFilters} initialQ={initialQ} table={(shown, q) => <DataTable<LeadRow> id={pid} rows={groupLeadsByProduct(shown)} q={q} cols={cols} hidden={hiddenWithCustom(ctx.ws)} group={group ?? null} sort={sort ?? null} frozen={2} views={["table", "kanban", "cards", "calendar"]}
     kanban={stageCols ? { key: (r) => r.stage, cols: stageCols, onMove: (r, s) => { const st = ctx.ws.products.find((p) => p.code === r.product)?.stages.find((x) => x.name === s); if (st) leadEditor(ctx, toast)([r], { k: "stageId", label: "Stage" }, st.id).then(() => ctx.patchRows([r.id], { stage: s, stageId: st.id })); } } : { key: (r) => r.bucket, cols: BUCKETS.map((b) => ({ k: b.key, label: b.label, tone: b.tone })) }}
     calendarKey={(r) => r.nextFollowUp} rowTone={leadTone} onOpen={(r, list) => ctx.openLead(r, list)} onEdit={onEdit} bulk={leadBulk(ctx, toast, setWa)} bulkExtra={leadBulkAddValue(ctx, toast)} dupeKey={(r) => r.phone} exportName={pid} card={leadCard(ctx.ws)}
     detail={{ count: (r) => r.extraContacts, rows: (r) => r.extraRows }} detail2={{ count: (r) => r.extraProducts.length, rows: (r) => r.extraProducts, col: "product" }} />} />
