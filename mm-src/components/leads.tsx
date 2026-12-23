@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { applyFilters, groupLeadsByProduct, leadFilters, type FilterState } from "@/components/crm2/leads";
 import { BUCKET, PERIODS } from "@/app/lib/crm2/config";
-import { missingFields, personName } from "@/app/lib/crm2/metrics";
+import { personName } from "@/app/lib/crm2/metrics";
 import { displayProductCode } from "@/app/lib/product-display";
 import type { LeadRow, Workspace } from "@/app/lib/crm2/types";
 import { useRouter, useSearchParams } from "@mm/lib/nav";
@@ -122,54 +122,6 @@ export function LeadsPage({ ws }: { ws: Workspace }) {
       </tbody></table>
       {page.length === 0 && <div className="empty">No leads match.</div>}
       <div style={{ padding: "0 12px" }}><Pager total={rows.length} page={pg} pageSize={PAGE} onChange={setPg} /></div>
-    </div>
-  </>;
-}
-
-function Field({ label, value }: { label: string; value: React.ReactNode }) {
-  return <div><div className="small muted">{label}</div><div>{value === "" || value == null ? "—" : value}</div></div>;
-}
-
-export function LeadDetail({ ws, rows }: { ws: Workspace; rows: LeadRow[] }) {
-  const router = useRouter();
-  if (!rows.length) return <><PageHeader title="Lead not found" description="This lead isn't in the CRM, or you don't have access to it." /><button className="btn" onClick={() => router.push("/leads")}>Back to leads</button></>;
-  const lead = rows[0];
-  const contacts = lead.extraRows ?? [];
-  const missing = missingFields(ws, lead);
-  const customKeys = ws.columns.filter((c) => c.source === "custom");
-  return <>
-    <PageHeader title={lead.name || lead.email || "Lead"} description={[lead.company, lead.email, lead.phone].filter(Boolean).join(" · ")}>
-      <button className="btn" onClick={() => router.push("/leads")}>Back to leads</button>
-    </PageHeader>
-    <div className="stack">
-      <div className="card">
-        <h3 style={{ marginTop: 0 }}>Lead</h3>
-        <div className="grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 14 }}>
-          <Field label="Name" value={lead.name} /><Field label="Company" value={lead.company} />
-          <Field label="Email" value={lead.email} /><Field label="Phone" value={lead.phone} />
-          <Field label="Lead no." value={lead.no} /><Field label="Source" value={lead.source} />
-          <Field label="Ambassador" value={lead.ambassador ? personName(ws, lead.ambassador) : ""} />
-          <Field label="Created" value={ist(lead.createdAt)} />
-          <Field label="Data hygiene" value={missing.length ? <span className="pill pill-amber">Missing: {missing.join(", ")}</span> : <span className="pill pill-green">Complete</span>} />
-        </div>
-      </div>
-      {rows.map((r) => <div key={r.id} className="card">
-        <h3 style={{ marginTop: 0 }}>{displayProductCode(r.product)} <span style={{ marginLeft: 8 }}>{bucketPill(r)}</span></h3>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 14 }}>
-          <Field label="Stage" value={r.stage} /><Field label="Resolution" value={r.resolution ?? "Not called"} />
-          <Field label="Sales person" value={personName(ws, r.owner)} /><Field label="Assigned" value={ist(r.assignedAt)} />
-          <Field label="Next follow-up" value={followUp(r)} /><Field label="Last called" value={ist(r.lastCalledAt)} />
-          <Field label="Last activity" value={ist(r.lastActivityAt)} /><Field label="Calls" value={`${fmt(r.calls)} (${fmt(r.connected)} connected)`} />
-          {r.conversionAmount != null && <Field label="Conversion amount" value={fmt(r.conversionAmount)} />}
-          {customKeys.map((c) => r.custom?.[c.key] ? <Field key={c.key} label={c.label} value={r.custom[c.key]} /> : null)}
-        </div>
-      </div>)}
-      {contacts.length > 0 && <div className="card">
-        <h3 style={{ marginTop: 0 }}>Other contacts at this lead</h3>
-        <table className="list-table"><thead><tr><th>Name</th><th>Email</th><th>Phone</th></tr></thead><tbody>
-          {contacts.map((c) => <tr key={c.id}><td>{c.name || "—"}</td><td>{c.email || "—"}</td><td>{c.phone || "—"}</td></tr>)}
-        </tbody></table>
-      </div>}
     </div>
   </>;
 }

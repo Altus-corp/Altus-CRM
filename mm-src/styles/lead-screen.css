@@ -1,0 +1,134 @@
+/* Marketing Manager lead page (mm-src/components/lead-screen.tsx).
+   The CRM's own lead components inside it are styled by app/crm/crm.css, scoped to .crm2 and in the "crm2"
+   cascade layer; these rules are unlayered, so they win. The CRM's colour variables are mapped onto Marketing
+   Manager's, so the page follows Marketing Manager's light and dark themes. */
+
+.crm2.mml-host {
+  --ink: var(--mm-ink); --ink-2: var(--mm-ink-2); --muted: var(--mm-muted); --faint: var(--faint, #8A8578);
+  --line: var(--mm-line); --line-2: var(--mm-line-2); --bg: var(--mm-cream); --card: var(--mm-paper); --hover: var(--mm-cream);
+  --red: var(--mm-green); --red-d: color-mix(in srgb, var(--mm-green) 80%, #000); --red-50: var(--mm-green-tint); --red-100: var(--mm-green-tint-2);
+  --font: inherit;
+  height: auto; overflow: visible; background: transparent; max-width: none; font-size: 13px; color: var(--mm-ink);
+}
+.crm2.mml-host .ib { background: var(--mm-paper); color: var(--mm-ink-2); border-color: var(--mm-line); width: 32px; height: 32px; border-radius: 999px; }
+.crm2.mml-host .ib:hover:not(:disabled) { background: var(--mm-cream); }
+.crm2.mml-host .win, .crm2.mml-host .pop { background: var(--mm-paper); color: var(--mm-ink); }
+.crm2.mml-host .btn.red { background: var(--mm-green); border-color: var(--mm-green); color: #fff; }
+.crm2.mml-host .btn.red:hover:not(:disabled) { background: color-mix(in srgb, var(--mm-green) 80%, #000); }
+.crm2.mml-host .btn.ghost { background: transparent; }
+.crm2.mml-host .btn.sm { height: 28px; padding: 0 11px; font-size: 12px; }
+.crm2.mml-host .lead-product-pill { background: var(--mm-cream); color: var(--mm-ink-2); border-color: var(--mm-line); }
+.crm2.mml-host .lead-product-pill.selected { background: var(--mm-green-tint); color: var(--mm-green); border-color: var(--mm-green-tint-2); }
+.crm2.mml-host .empty { padding: 28px 12px; }
+.crm2.mml-host input, .crm2.mml-host select, .crm2.mml-host textarea { background: transparent; color: var(--mm-ink); }
+.crm2.mml-host .fld { border-color: var(--mm-line); }
+
+.mml { display: flex; flex-direction: column; gap: 14px; max-width: 1280px; margin: 0 auto; }
+
+/* Breadcrumb bar */
+.mml-crumbs { display: flex; align-items: center; gap: 8px; color: var(--mm-muted); font-size: 13px; padding-bottom: 12px; border-bottom: 1px solid var(--mm-line); }
+.mml-crumbs a { display: inline-flex; align-items: center; gap: 6px; color: var(--mm-muted); text-decoration: none; }
+.mml-crumbs a:hover { color: var(--mm-ink); }
+.mml-crumbs b { color: var(--mm-ink); font-weight: 650; }
+.mml-crumbs .lead-product-pills { margin-top: 0; }
+.mml-sep { color: var(--mm-line); }
+.mml-count { font-size: 12px; color: var(--mm-muted); margin-right: 4px; }
+
+/* Header: avatar, name, pills, subtitle, contact chips, actions */
+.mml-head { display: flex; align-items: flex-start; gap: 14px; flex-wrap: wrap; }
+.mml-avatar .av { width: 44px; height: 44px; font-size: 15px; }
+.mml-id { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 4px; }
+.mml-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mml-name h1 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -.01em; }
+.mml-new { font-size: 12px; font-weight: 600; color: var(--mm-ink-2); }
+.mml-sub { color: var(--mm-muted); font-size: 13px; }
+.mml-chips { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 4px; font-size: 13px; }
+.mml-chips a, .mml-chips span { display: inline-flex; align-items: center; gap: 6px; color: var(--mm-ink); text-decoration: none; }
+.mml-chips a:hover { text-decoration: underline; }
+.mml-chips .ic { color: var(--mm-muted); }
+.mml-chips .mml-faint, .mml-faint { color: var(--mm-muted); }
+.mml-actions { display: flex; align-items: center; gap: 8px; }
+.mml-sq { width: 34px; padding: 0; font-size: 16px; letter-spacing: 1px; }
+.mml-menu { position: absolute; right: 0; top: 40px; z-index: 30; min-width: 240px; display: flex; flex-direction: column; padding: 6px; background: var(--mm-paper); border: 1px solid var(--mm-line); border-radius: 12px; box-shadow: var(--mm-shadow-lg); }
+.mml-menu button, .mml-menu a { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 8px; color: var(--mm-ink); text-decoration: none; text-align: left; font-size: 13px; }
+.mml-menu button:hover:not(:disabled), .mml-menu a:hover { background: var(--mm-cream); }
+.mml-menu button:disabled, .mml-menu a[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+
+/* Tabs */
+.mml-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--mm-line); overflow-x: auto; scrollbar-width: none; }
+.mml-tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 9px 10px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--mm-muted); font-weight: 550; font-size: 13px; white-space: nowrap; }
+.mml-tabs button:hover { color: var(--mm-ink); }
+.mml-tabs button.on { color: var(--mm-ink); border-bottom-color: var(--mm-ink); }
+.mml-n { display: inline-grid; place-items: center; min-width: 20px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--mm-cream); color: var(--mm-ink-2); font-size: 11px; font-weight: 600; }
+
+/* Body: main column + right rail */
+.mml-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
+.mml-main { min-width: 0; }
+.mml-rail { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 12px; }
+.mml-card { background: var(--mm-paper); border: 1px solid var(--mm-line); border-radius: 14px; box-shadow: var(--mm-shadow); padding: 14px; min-width: 0; }
+.mml-main > .mml-card { overflow-x: auto; }
+.mml-card-h { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; }
+.mml-card-h b { font-size: 14px; font-weight: 650; }
+.mml-card-h span { font-size: 12px; color: var(--mm-muted); }
+.mml-note { font-size: 12px; color: var(--mm-muted); margin-top: 10px; line-height: 1.45; }
+.mml-bad, .mml-warn { color: var(--mm-red) !important; }
+.mml-ok { color: var(--mm-green) !important; }
+
+/* Engagement tiles */
+.mml-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mml-tiles > div { background: var(--mm-cream); border-radius: 10px; padding: 9px 11px; display: flex; flex-direction: column; gap: 2px; }
+.mml-tiles span { font-size: 11.5px; color: var(--mm-muted); }
+.mml-tiles b { font-size: 18px; font-weight: 650; }
+
+/* Next step */
+.mml-step { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--mm-line); border-radius: 10px; padding: 10px; }
+.mml-step > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mml-step b { font-size: 13px; font-weight: 600; }
+.mml-step span { font-size: 12px; color: var(--mm-muted); }
+.mml-step-ic { width: 30px; height: 30px; border-radius: 999px; border: 1px solid var(--mm-line); display: grid !important; place-items: center; flex: none; color: var(--mm-ink-2) !important; }
+.mml-step-actions { display: flex; gap: 8px; margin-top: 10px; }
+.mml-reschedule { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.mml-reschedule input { flex: 1; min-width: 160px; height: 30px; border: 1px solid var(--mm-line); border-radius: 8px; padding: 0 8px; }
+.mml-tools .fld { margin-top: 10px; }
+
+/* Activity bar: filter chips + actions */
+.mml-actbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.mml-seg { display: inline-flex; background: var(--mm-cream); border-radius: 10px; padding: 3px; gap: 2px; }
+.mml-seg button { padding: 5px 11px; border-radius: 8px; font-size: 12.5px; color: var(--mm-muted); font-weight: 550; }
+.mml-seg button.on { background: var(--mm-paper); color: var(--mm-ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.mml-compose { display: flex; gap: 8px; margin-bottom: 12px; align-items: flex-start; }
+.mml-compose textarea { width: 100%; height: 70px; border: 1px solid var(--mm-line); border-radius: 10px; padding: 10px 34px 10px 10px; }
+
+/* Timeline grouped by day */
+.mml-feed { display: flex; flex-direction: column; }
+.mml-day { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mm-muted); padding: 12px 0 6px; }
+.mml-day:first-child { padding-top: 0; }
+.mml-tli { display: flex; gap: 12px; align-items: flex-start; padding: 7px 0; position: relative; }
+.mml-tli + div .mml-tli::before, .mml-feed > div + div > .mml-tli::before { content: ""; position: absolute; left: 13px; top: -8px; height: 14px; border-left: 1px solid var(--mm-line); }
+.mml-tdot { width: 27px; height: 27px; border-radius: 999px; display: grid; place-items: center; flex: none; color: #fff; }
+.mml-tdot .ic { width: 13px; height: 13px; }
+.mml-tli-main { font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.mml-tli-main b { font-weight: 600; }
+.mml-tli-meta { font-size: 11.5px; color: var(--mm-muted); margin-top: 2px; }
+
+/* Overview: flat label / value rows (the CRM's new lead screen styling, reused here) */
+.mml-overview { padding: 4px 0; }
+.mml-overview .ov-flat-h { font-size: 10.5px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; color: var(--mm-muted); padding: 14px 18px 4px; }
+.mml-overview .overview-fields.ov-flat { display: flex; flex-direction: column; gap: 0; padding: 4px 18px; }
+.mml-overview .ov-flat .fld { display: flex; align-items: flex-start; gap: 16px; border: 0; border-radius: 0; padding: 10px 0; background: none; }
+.mml-overview .ov-flat .fld + .fld { border-top: 1px solid var(--mm-line-2); }
+.mml-overview .ov-flat .fld label { flex: 0 0 160px; margin: 0; padding-top: 1px; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--mm-muted); }
+.mml-overview .ov-flat .fld > div:not(.lead-product-pills) { flex: 1; min-width: 0; }
+.mml-overview .ov-flat .fld input, .mml-overview .ov-flat .fld select, .mml-overview .ov-flat .fld textarea { flex: 1; min-width: 0; font-weight: 600; color: var(--mm-ink); }
+.mml-overview .ov-more { display: flex; align-items: center; gap: 4px; margin: 6px 18px 12px; padding: 0; font-size: 12px; font-weight: 700; color: var(--mm-muted); }
+
+@media (max-width: 980px) {
+  .mml-body { grid-template-columns: 1fr; }
+  .mml-rail { position: static; }
+}
+@media (max-width: 600px) {
+  .mml-actions { width: 100%; }
+  .mml-actions .btn-primary { flex: 1; }
+  .mml-overview .ov-flat .fld { flex-direction: column; gap: 4px; }
+  .mml-overview .ov-flat .fld label { flex: none; }
+}
