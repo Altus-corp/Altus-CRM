@@ -132,3 +132,5 @@
   .mml-overview .ov-flat .fld { flex-direction: column; gap: 4px; }
   .mml-overview .ov-flat .fld label { flex: none; }
 }
+.mml-crumb-btn { display: inline-flex; align-items: center; gap: 6px; color: var(--mm-muted); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+.mml-crumb-btn:hover { color: var(--mm-ink); }

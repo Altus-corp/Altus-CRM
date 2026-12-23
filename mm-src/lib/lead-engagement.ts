@@ -3,11 +3,8 @@ import { database } from "./db";
 
 // Marketing Manager's own email history for one CRM lead, matched by email address (the lead's own
 // address and those of its other contacts). Read-only: this never sends anything.
-export type LeadEmail = {
-  id: string; subject: string | null; status: string | null; sentAt: string | null; createdAt: string;
-  email: string; campaign: string | null; step: number | null;
-  events: { type: "open" | "click" | "reply" | "bounce"; at: string; bot: boolean }[];
-};
+import type { LeadEmail } from "@/components/crm2/LeadScreen";
+export type { LeadEmail };
 
 export async function leadEngagement(emails: string[]): Promise<LeadEmail[]> {
   const list = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];

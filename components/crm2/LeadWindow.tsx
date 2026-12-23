@@ -6,6 +6,7 @@ import { displayProductCode } from "@/app/lib/product-display";
 import { isChannelPartnerColumn } from "@/app/lib/channel-partner";
 import { ChannelPartnerSelect } from "@/components/leads/channel-partner-select";
 import { AgreementDocUpload } from "@/components/ambassadors/agreement-doc-upload";
+import { LeadScreen } from "@/components/crm2/LeadScreen";
 import { PhysicalInviteButton } from "@/components/leads/physical-invite-modal";
 import { ZoomMeetingModal } from "@/components/leads/zoom-meeting-modal";
 import { GoogleMeetModal } from "@/components/leads/google-meet-modal";
@@ -74,14 +75,33 @@ function ClampedText({ text, words = 50 }: { text: string; words?: number }) {
  * shows a Save button (the only place this screen ever does) that hands the fully-filled-in row back to
  * `onSave`, which actually creates the lead. */
 export type LeadDraft = { productIds: string[]; saving: boolean; onBack: () => void; onSave: (lead: LeadRow) => void };
-export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow; list: LeadRow[]; onClose: () => void; onNav: (r: LeadRow) => void; draft?: LeadDraft }) {
+type LeadWindowProps = { row: LeadRow; list: LeadRow[]; onClose: () => void; onNav: (r: LeadRow) => void; draft?: LeadDraft };
+type LeadLayout = "design" | "classic" | "v2";
+const LAYOUT_KEY = "crm2-lead-layout";
+/** The lead window. It opens in the new design (the same lead screen as Marketing Manager's, LeadScreen.tsx);
+ * the layout button switches to the classic lead screen, then the new lead screen, then back — same data and
+ * saves in all three. Remembered per browser. A new lead that isn't saved yet always uses the screens below. */
+export function LeadWindow(props: LeadWindowProps) {
+  const [layout, setLayout] = useState<LeadLayout>(() => { try { const v = typeof window !== "undefined" ? localStorage.getItem(LAYOUT_KEY) : null; return v === "classic" || v === "v2" ? v : "design"; } catch { return "design"; } });
+  const nextLayout = () => setLayout((cur) => { const next: LeadLayout = cur === "design" ? "classic" : cur === "classic" ? "v2" : "design"; try { localStorage.setItem(LAYOUT_KEY, next); } catch { /* ignore */ } return next; });
+  const { row, list, onClose, onNav, draft } = props;
+  if (!draft && layout === "design") {
+    const index = list.findIndex((x) => x.id === row.id);
+    return <Win onClose={onClose} drawer headerless title={<></>}>{(chrome) => <div className="mml-crm">
+      <LeadScreen row={row} list={list} position={index >= 0 ? { index, total: list.length } : undefined} onClose={chrome.close} onNav={onNav} emails={[]}
+        crm={{ layoutLabel: "New design", onLayout: nextLayout, toggleFull: chrome.toggleFull, close: chrome.close }} />
+    </div>}</Win>;
+  }
+  return <LeadWindowLayouts {...props} v2={layout === "v2"} toggleV2={nextLayout} />;
+}
+
+function LeadWindowLayouts({ row, list, onClose, onNav, draft, v2, toggleV2 }: LeadWindowProps & { v2: boolean; toggleV2: () => void }) {
   const ctx = useCrm(); const { ws } = ctx; const toast = useToast();
   const [draftPatch, setDraftPatch] = useState<Partial<LeadRow>>({});
   const l = draft ? { ...row, ...draftPatch } : (ws.rows.find((x) => x.id === row.id) ?? row); const b = BUCKET[l.bucket]; const miss = missingFields(ws, l);
   // New lead screen toggle — a pure visual skin (adds the "v2" class below), never changes what loads or
   // saves: same tabs, same server actions, same data for both looks. Remembered per browser via localStorage.
-  const [v2, setV2] = useState(() => { try { return typeof window !== "undefined" && localStorage.getItem("crm2-lead-v2") === "1"; } catch { return false; } });
-  const toggleV2 = () => setV2((cur) => { const next = !cur; try { localStorage.setItem("crm2-lead-v2", next ? "1" : "0"); } catch { /* ignore */ } return next; });
+  // v2 / toggleV2 come from LeadWindow above, which also offers the new design.
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("overview"); const [actsFor, setActsFor] = useState<{ key: string; data: Activity[]; restriction: HistoryRestriction } | null>(null); const actKey = `${l.id}:${tab}`; const acts = actsFor?.key === actKey ? actsFor.data : null; const historyRestriction = actsFor?.key === actKey ? actsFor.restriction : null; const [activitiesNonce, setActivitiesNonce] = useState(0); const [historyBusy, setHistoryBusy] = useState(false); const [grantRange, setGrantRange] = useState({ from: "", to: "" }); const [note, setNote] = useState(""); const [editingNoteId, setEditingNoteId] = useState<string | null>(null); const [editingNoteText, setEditingNoteText] = useState(""); const [calendarFor, setCalendarFor] = useState<{ title: string; note: string; when: string } | null>(null); const [dialling, setDialling] = useState(false); const [gmeetOpen, setGmeetOpen] = useState(false); const [zoomOpen, setZoomOpen] = useState(false); const [photoBusy, setPhotoBusy] = useState(false); const [mergeOpen, setMergeOpen] = useState(false); const [resyncing, setResyncing] = useState(false);
   const [syncingCalls, setSyncingCalls] = useState(false);
   const [showAllActs, setShowAllActs] = useState(false);

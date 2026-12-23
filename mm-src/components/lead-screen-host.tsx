@@ -7,11 +7,11 @@ import { CrmCtx, type Ctx } from "@/components/crm2/context";
 import { PortalCtx, ToastHost } from "@/components/crm2/ui";
 import { primaryRole } from "@/app/lib/crm2/config";
 import type { LeadRow, Workspace } from "@/app/lib/crm2/types";
-import type { LeadEmail } from "@mm/lib/lead-engagement";
 import type { LeadNav } from "@mm/lib/lead-data";
 import { useRouter } from "@mm/lib/nav";
 import { PageHeader } from "@mm/components/shell";
-import { LeadScreen } from "@mm/components/lead-screen";
+import { LeadScreen, type LeadEmail } from "@mm/components/lead-screen";
+import { mmHref } from "@mm/lib/base";
 
 export function LeadScreenHost({ initial, leadId, nav, emails }: { initial: Workspace; leadId: string; nav: LeadNav; emails: LeadEmail[] }) {
   const router = useRouter();
@@ -41,7 +41,7 @@ export function LeadScreenHost({ initial, leadId, nav, emails }: { initial: Work
   const onNav = (r: LeadRow) => { if (r.leadId === leadId) setAssignmentId(r.id); else router.push(`/leads/${r.leadId}`); };
   return <div className="crm2 mml-host">
     <PortalCtx.Provider value={portal}><ToastHost><CrmCtx.Provider value={ctx}>
-      <LeadScreen row={row} list={list} position={nav.index >= 0 ? { index: nav.index, total: nav.total } : undefined} onNav={onNav} onClose={() => router.push("/leads")} emails={emails} />
+      <LeadScreen row={row} list={list} position={nav.index >= 0 ? { index: nav.index, total: nav.total } : undefined} onNav={onNav} onClose={() => router.push("/leads")} emails={emails} backHref={mmHref("/leads")} />
     </CrmCtx.Provider></ToastHost></PortalCtx.Provider>
     <div ref={setPortal} />
   </div>;
