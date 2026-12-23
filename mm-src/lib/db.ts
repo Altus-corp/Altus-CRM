@@ -1,8 +1,11 @@
 import pg from "pg";
 
 // Marketing Manager's tables live in their own "marketing" schema in the CRM's Supabase database
-// (supabase/migrations/20261222000001_marketing_manager.sql). The connection string is MM_DATABASE_URL,
-// kept apart from DATABASE_URL, which the LMS uses.
+// (supabase/migrations/20261222_marketing_manager_schema.sql). It connects as its own login, mm_app, which owns
+// that schema and can't reach the CRM's tables (20261223_marketing_manager_app_role.sql). The connection string
+// is MM_DATABASE_URL (Supabase transaction pooler), kept apart from DATABASE_URL, which the LMS uses.
+// search_path (marketing) and the UTC time zone are set on the mm_app login itself, because the pooler
+// doesn't pass connection options through.
 
 export interface Sql {
   query<T = Record<string, unknown>>(sql: string, values?: unknown[]): Promise<T[]>;
@@ -29,8 +32,9 @@ export function openDatabase(options: Options = {}): Database {
     connectionString: url,
     max: 3,
     idleTimeoutMillis: 10000,
+    connectionTimeoutMillis: 10_000,
+    application_name: "altus-marketing-manager",
     ssl: { rejectUnauthorized: false },
-    options: "-c TimeZone=UTC -c search_path=marketing,extensions,public",
   });
   return {
     async query<T>(sql: string, values?: unknown[]) {
