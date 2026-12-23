@@ -41,7 +41,7 @@ export function DocsPage() {
     return ORDER.filter((k) => g.has(k)).map((k) => [k, g.get(k)!] as const);
   }, [spec, q]);
   const total = Object.values(spec?.paths ?? {}).reduce((n, o) => n + Object.keys(o).length, 0);
-  const mcpConfig = JSON.stringify({ mcpServers: { "marketing-manager": { command: "node", args: ["C:\\\\Users\\\\RAKESH DUBEY\\\\Documents\\\\Projects\\\\Marketing Manager\\\\mcp\\\\server.mjs"], env: { MM_API_URL: `${origin}/api/v1`, MM_API_KEY: "mm_…your key…" } } } }, null, 2);
+  const mcpConfig = JSON.stringify({ mcpServers: { "marketing-manager": { command: "node", args: ["C:\\\\Users\\\\RAKESH DUBEY\\\\Documents\\\\Projects\\\\Marketing Manager\\\\mcp\\\\server.mjs"], env: { MM_API_URL: `${origin}/api/v1`, MM_API_KEY: "…your CRM API key…" } } } }, null, 2);
   return <>
     <PageHeader title="API & MCP docs" description={`Manage everything in Marketing Manager from scripts and agents: ${total} REST endpoints, ${tools?.count ?? "…"} MCP tools.`}>
       <a className="btn btn-sm" href={mmHref("/api/v1/openapi.json")} target="_blank" rel="noreferrer">openapi.json</a>
@@ -56,8 +56,8 @@ export function DocsPage() {
           <p>{spec?.info.description}</p>
           <table className="list-table"><tbody>
             <tr><td><b>Base URL</b></td><td className="mono">{origin}/api/v1</td></tr>
-            <tr><td><b>Auth</b></td><td className="mono">Authorization: Bearer mm_…</td></tr>
-            <tr><td><b>Keys</b></td><td>Settings → API keys. Scope <b>full</b> can also change approvals, business settings, integrations and keys. Keys are stored hashed and shown once.</td></tr>
+            <tr><td><b>Auth</b></td><td className="mono">Authorization: Bearer &lt;CRM API key&gt;</td></tr>
+            <tr><td><b>Keys</b></td><td>Made in the CRM: <b>Admin → CRM Marketplace · API</b>. Each key subscribes to Marketing Manager features, with read (GET) or write (anything else) for each. Write access to Marketing settings can also change approvals, business settings and integrations. Keys are stored hashed and shown once. The same reference is on the CRM&apos;s API docs page.</td></tr>
             <tr><td><b>Approvals</b></td><td>Sending (<span className="mono">allow_send</span>), publishing (<span className="mono">allow_publish</span>) and deleting (<span className="mono">allow_delete</span>) need the switch on in Settings → Approvals <b>and</b> <span className="mono">&quot;approve&quot;: true</span> in the body.</td></tr>
             <tr><td><b>Public</b></td><td className="mono">GET /api/health · GET /api/v1/health · GET /api/v1/openapi.json</td></tr>
             <tr><td><b>Errors</b></td><td>JSON <span className="mono">{"{ \"error\": \"…\" }"}</span> with 400 / 401 / 403 / 404 / 409.</td></tr>

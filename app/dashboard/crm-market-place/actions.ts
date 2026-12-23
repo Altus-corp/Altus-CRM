@@ -1,6 +1,7 @@
 "use server";
 
 import { createHash, randomBytes } from "crypto";
+import { isMmFeature, type MmFeature } from "@/app/lib/mm-api-features";
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/app/lib/auth";
 import { createAdminClient } from "@/app/lib/supabase/admin";
@@ -17,7 +18,8 @@ async function adminOf(presetUser?: Admin): Promise<Admin> {
 
 const leadServices = ["database_leads", "reference_leads", "qualified_leads", "leads", "uncategorized_leads"] as const;
 type LeadService = (typeof leadServices)[number];
-type SubscriptionInput = Partial<Record<LeadService, { read?: boolean; write?: boolean }>>;
+// Lead services, plus the Marketing Manager features a key can subscribe to (app/lib/mm-api-features.ts).
+type SubscriptionInput = Partial<Record<LeadService | MmFeature, { read?: boolean; write?: boolean }>>;
 const boundRoles = ["sales_executive", "sales_manager", "consultant", "admin"] as const;
 type BoundRole = (typeof boundRoles)[number];
 
@@ -27,7 +29,7 @@ const isBoundRole = (value: string): value is BoundRole => boundRoles.includes(v
 function normalizeSubscriptions(input: SubscriptionInput) {
   return Object.fromEntries(
     Object.entries(input ?? {}).flatMap(([service, access]) => {
-      if (!isLeadService(service)) return [];
+      if (!isLeadService(service) && !isMmFeature(service)) return [];
       const read = Boolean(access?.read);
       const write = Boolean(access?.write);
       return read || write ? [[service, { read, write }]] : [];
@@ -55,7 +57,7 @@ export async function createMarketplaceLeadsApiKey(input: { name: string; subscr
   } else if (!boundRole) {
     subscriptions = normalizeSubscriptions(input.subscriptions);
     if (!Object.keys(subscriptions).length)
-      return { ok: false as const, message: "Choose read or write access for at least one lead service, or bind this key to a CRM user or role instead." };
+      return { ok: false as const, message: "Choose read or write access for at least one lead service or Marketing Manager feature, or bind this key to a CRM user or role instead." };
   }
 
   const apiKey = `altus_live_${randomBytes(32).toString("base64url")}`;
@@ -86,7 +88,7 @@ export async function updateMarketplaceLeadsApiKeyPermissions(input: { keyId: st
 
   const subscriptions = normalizeSubscriptions(input.subscriptions);
   if (!Object.keys(subscriptions).length)
-    return { ok: false as const, message: "Keep read or write access enabled for at least one lead service." };
+    return { ok: false as const, message: "Keep read or write access enabled for at least one lead service or Marketing Manager feature." };
 
   const { data, error } = await createAdminClient()
     .from("crm_marketplace_api_keys")

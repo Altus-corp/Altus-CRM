@@ -5,7 +5,7 @@ import { MM_BASE } from "./base";
 
 // Request rules for Marketing Manager's API inside the CRM. On its own, Marketing Manager ran these in its
 // proxy.ts; the CRM has a single proxy.ts, so each Marketing Manager route handler runs them itself.
-// - Browser calls need a CRM sign-in with a marketing role (see crm-user.ts). API keys (Authorization: Bearer mm_...) still work for /api/v1.
+// - Browser calls need a CRM sign-in with a marketing role (see crm-user.ts). CRM API keys (Authorization: Bearer ..., Admin → CRM Marketplace · API) work for /api/v1, per subscribed feature.
 // - Writes must come from this site (CSRF).
 // - Same online rules as marketing.altuscorp.in: reads everywhere, a short list of writes, and no email
 //   sending at all (sending isn't available inside the CRM yet).

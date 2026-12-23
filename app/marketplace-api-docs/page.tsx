@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { Check, Copy, Link2 } from "lucide-react";
+import { mmFeatures } from "@/app/lib/mm-api-features";
+import { MarketingManagerApiDocs } from "@/components/marketplace/mm-api-docs";
 
 const BASE = "https://crm.altuscorp.in/api/marketplace";
 
@@ -279,7 +281,7 @@ export default function MarketplaceApiDocsPage() {
         <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-4 px-6 py-4">
           <div>
             <p className="text-[10px] font-extrabold tracking-[0.16em] text-red-600">ALTUS CRM</p>
-            <h1 className="mt-0.5 text-lg font-extrabold tracking-[-0.02em] text-slate-900">Marketplace Leads API — Reference</h1>
+            <h1 className="mt-0.5 text-lg font-extrabold tracking-[-0.02em] text-slate-900">Marketplace Leads and Marketing Manager API — Reference</h1>
           </div>
           <button type="button" onClick={copyPageLink} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-extrabold text-slate-700 hover:border-red-200 hover:text-red-600">
             {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Link2 className="h-3.5 w-3.5" />}
@@ -304,6 +306,13 @@ export default function MarketplaceApiDocsPage() {
               </div>
             ))}
             <a href="#errors" className="block rounded-md px-2 py-1 text-xs font-bold text-slate-600 hover:bg-white hover:text-red-600">Error responses</a>
+            <div>
+              <p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Marketing Manager</p>
+              <ul className="mt-2 space-y-1">
+                <li><a href="#marketing-manager" className="block rounded-md px-2 py-1 text-xs font-bold text-slate-600 hover:bg-white hover:text-red-600">Overview and keys</a></li>
+                {mmFeatures.map((f) => <li key={f.id}><a href={`#${f.id}`} className="block rounded-md px-2 py-1 text-xs font-bold text-slate-600 hover:bg-white hover:text-red-600">{f.label}</a></li>)}
+              </ul>
+            </div>
           </div>
         </nav>
 
@@ -338,6 +347,8 @@ export default function MarketplaceApiDocsPage() {
               </table>
             </div>
           </section>
+
+          <MarketingManagerApiDocs CodeBlock={CodeBlock} />
         </main>
       </div>
     </div>

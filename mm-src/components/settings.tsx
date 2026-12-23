@@ -1,11 +1,14 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api, ist, useApi } from "@mm/lib/client";
+import { mmHref } from "@mm/lib/base";
+import NextLink from "next/link";
+import { mmFeatures } from "@/app/lib/mm-api-features";
 import { PageHeader, useLive } from "@mm/components/shell";
 import { EngineCard } from "@mm/components/sending";
 import { InboxCheckPanel } from "@mm/components/inbox-check";
 
-type Key = { id: string; name: string; prefix: string; scope?: string; created_at: string; last_used_at: string | null; revoked_at: string | null };
+type Key = { id: string; name: string; prefix: string; key_last4: string; subscriptions: Record<string, { read?: boolean; write?: boolean }> | null; is_active: boolean; created_at: string; last_used_at: string | null };
 type Appr = { allow_send: boolean; allow_publish: boolean; allow_delete: boolean };
 
 export function SettingsPage() {
@@ -14,12 +17,7 @@ export function SettingsPage() {
   const integ = useApi<{ name: string; stored: boolean; source: string | null; updated_at: string | null }[]>("settings/integrations");
   const ts = useApi<{ configured: boolean; url_set: boolean; token_stored: boolean; last: { ok: boolean; at: string; added: number; error?: string; skipped?: string } | null; latest_open_ist: string | null; latest_click_ist: string | null; tracker_events: number }>("admin/tracker-sync", [], 30000);
   const re = useApi<{ ok?: boolean; at?: string; error?: string; captured?: string; reason?: string }>("admin/reimport", [], 20000);
-  const [name, setName] = useState(""); const [created, setCreated] = useState<string>(); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string>();
-  const [scope, setScope] = useState("standard"); const [areas, setAreas] = useState<string[]>([]);
-  const areaList = useApi<string[]>("settings/api-key-areas");
-  const [edit, setEdit] = useState<{ id: string; name: string; level: string; areas: string[] } | null>(null);
-  const create = async () => { try { const r = await api<{ key: string }>("settings/api-keys", { body: { name, scope, areas: scope === "full" ? [] : areas } }); setCreated(r.key); setName(""); setAreas([]); keys.reload(); } catch (e) { alert((e as Error).message); } };
-  const saveEdit = async () => { if (!edit) return; try { await api(`settings/api-keys/${edit.id}`, { method: "PATCH", body: { scope: edit.level, areas: edit.level === "full" ? [] : edit.areas } }); setEdit(null); keys.reload(); } catch (e) { alert((e as Error).message); } };
+  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string>();
   const toggle = async (k: keyof Appr) => {
     if (!appr.data) return;
     const next = { ...appr.data, [k]: !appr.data[k] };
@@ -46,20 +44,15 @@ export function SettingsPage() {
             {msg && <div className="notice">{msg}</div>}
             <div><button className="btn" onClick={async () => { try { const r = await api<{ integrations: { found: string[]; missing: string[] } }>("admin/import-credentials", { body: {} }); setMsg(`Keys found: ${r.integrations.found.join(", ") || "none"}. Missing: ${r.integrations.missing.join(", ") || "none"}.`); integ.reload(); } catch (e) { setMsg((e as Error).message); } }}>Import keys & Kartik credentials</button></div></div></>}
         {sec === "api" && <>
-      <div className="card stack"><h3>API keys</h3><p className="small">Use these for the MCP server, scripts, or other agents. Send as <span className="mono">Authorization: Bearer mm_…</span>. Keys are stored hashed.</p>
-        <div className="row"><input className="input" placeholder="Key name, e.g. Grok Bot MCP" value={name} onChange={(e) => setName(e.target.value)} /><select className="input" style={{ width: 160 }} value={scope} onChange={(e) => setScope(e.target.value)}><option value="read">Read only</option><option value="standard">Standard</option><option value="full">Full access</option></select><button className="btn btn-primary" disabled={!name} onClick={create}>Create key</button></div>
-        <p className="small muted">Read only: can look but not change anything. Standard: can read and make everyday changes; sending, publishing and deleting still need the Approvals switches. Full access: same as the admin login, including managing keys.</p>
-        {scope !== "full" && <AreaPicker all={areaList.data ?? []} value={areas} onChange={setAreas} />}
-        {created && <div className="notice green">Copy this key now — it won’t be shown again:<br /><span className="mono" style={{ wordBreak: "break-all" }}>{created}</span></div>}
-        <table className="list-table"><tbody>{(keys.data ?? []).map((k) => <tr key={k.id}><td><b>{k.name}</b><br /><span className="mono small">{k.prefix}…</span><ScopePills scope={k.scope} /></td><td className="small">Created {ist(k.created_at)}<br />Last used {ist(k.last_used_at)}</td>
-          <td>{k.revoked_at ? <span className="pill pill-red">revoked</span> : <><button className="btn btn-sm" onClick={() => { const p = parseKeyScope(k.scope); setEdit({ id: k.id, name: k.name, level: p.level, areas: p.areas }); }}>Edit permissions</button> <button className="btn btn-sm btn-danger" onClick={async () => { if (confirm("Revoke this key?")) { await api(`settings/api-keys/${k.id}/revoke`, { body: {} }); keys.reload(); } }}>Revoke</button></>}</td></tr>)}</tbody></table>
-        {edit && <div className="card stack"><h3>Permissions for {edit.name}</h3>
-          <div className="row"><select className="input" style={{ width: 180 }} value={edit.level} onChange={(e) => setEdit({ ...edit, level: e.target.value })}><option value="read">Read only</option><option value="standard">Standard</option><option value="full">Full access</option></select></div>
-          {edit.level !== "full" && <AreaPicker all={areaList.data ?? []} value={edit.areas} onChange={(a) => setEdit({ ...edit, areas: a })} />}
-          <div className="row"><button className="btn btn-primary" onClick={saveEdit}>Save permissions</button><button className="btn" onClick={() => setEdit(null)}>Cancel</button></div>
-          <p className="small muted">The key itself doesn&apos;t change and is never shown again. Apps using it keep working with the new permissions.</p></div>}
+      {/* API keys live in the CRM now: one set of keys for the CRM and Marketing Manager, each subscribing to the
+          features it may use (Admin → CRM Marketplace · API). This lists them read-only. */}
+      <div className="card stack"><h3>API keys</h3><p className="small">API keys are made and managed in the CRM, under <b>Admin → CRM Marketplace · API</b>. Each key subscribes to the Marketing Manager features it can use, with read or write for each, next to the CRM&apos;s lead services. Send it as <span className="mono">Authorization: Bearer …</span>. Email sending stays off inside the CRM whatever a key allows.</p>
+        <div className="row"><NextLink className="btn btn-primary" href="/crm/admin/marketplace">Manage API keys in the CRM</NextLink><NextLink className="btn" href="/marketplace-api-docs#marketing-manager">API docs</NextLink></div>
+        <table className="list-table"><tbody>{(keys.data ?? []).map((k) => { const feats = mmFeatures.filter((f) => k.subscriptions?.[f.id]?.read || k.subscriptions?.[f.id]?.write); return <tr key={k.id}><td><b>{k.name}</b>{!k.is_active && <> <span className="pill pill-red">paused</span></>}<br /><span className="mono small">{k.prefix}…{k.key_last4}</span></td>
+          <td className="small">{feats.length ? feats.map((f) => `${f.label}: ${[k.subscriptions?.[f.id]?.read && "read", k.subscriptions?.[f.id]?.write && "write"].filter(Boolean).join(" and ")}`).join(" · ") : <span className="muted">No Marketing Manager features</span>}</td>
+          <td className="small">Created {ist(k.created_at)}<br />Last used {ist(k.last_used_at)}</td></tr>; })}</tbody></table>
         {keys.data?.length === 0 && <div className="empty">No API keys yet.</div>}
-        <div className="small muted">API base: <span className="mono">{origin}/api/v1</span> · <span className="mono">GET /api/v1</span> lists every endpoint · <a href="/docs">API & MCP docs</a>.</div>
+        <div className="small muted">API base: <span className="mono">{origin}{mmHref("/api/v1")}</span> · <span className="mono">GET /api/v1</span> lists every endpoint.</div>
       </div>
         </>}
         {sec === "engine" && <><EngineCard /><ConfigCard groups={["Direct sending engine"]} title="Engine settings" /></>}
@@ -144,16 +137,3 @@ function KeywordsCard() {
   </div>;
 }
 
-function parseKeyScope(s?: string) {
-  const [level, ...rest] = (s || "standard").split(";");
-  const part = rest.find((x) => x.startsWith("areas="));
-  return { level: level === "full" || level === "read" ? level : "standard", areas: part && level !== "full" ? part.slice(6).split(",").filter(Boolean) : [] };
-}
-function ScopePills({ scope }: { scope?: string }) {
-  const p = parseKeyScope(scope);
-  return <>{p.level === "full" && <span className="pill pill-gold" style={{ marginLeft: 6 }}>full access</span>}{p.level === "read" && <span className="pill" style={{ marginLeft: 6 }}>read only</span>}{p.areas.length > 0 && <span className="pill" style={{ marginLeft: 6 }}>only: {p.areas.join(", ")}</span>}</>;
-}
-function AreaPicker({ all, value, onChange }: { all: string[]; value: string[]; onChange: (v: string[]) => void }) {
-  return <div className="stack" style={{ gap: 4 }}><span className="small muted">Limit this key to some areas (leave all unticked to allow every area):</span>
-    <div className="row" style={{ flexWrap: "wrap", gap: 10 }}>{all.map((a) => <label key={a} className="small" style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><input type="checkbox" checked={value.includes(a)} onChange={(e) => onChange(e.target.checked ? [...value, a] : value.filter((x) => x !== a))} />{a}</label>)}</div></div>;
-}

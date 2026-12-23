@@ -2,9 +2,12 @@ import { getMarketingSession } from "@mm/lib/crm-user";
 import { sha256 } from "@mm/lib/app";
 import type { Sql } from "@mm/lib/db";
 
-export type Caller = { via: "admin" } | { via: "key"; keyId: string; name: string; scope: string };
-/** A CRM admin or a full-access API key (Settings → API keys → scope "full"). */
-export const privileged = (c: Caller) => c.via === "admin" || c.scope === "full";
+export type Access = { read?: boolean; write?: boolean };
+/** `features` is set for a CRM API key (Admin → CRM Marketplace · API): what it subscribes to, per feature
+ *  (app/lib/mm-api-features.ts). Signed-in people have no `features` and keep their role's access. */
+export type Caller = { via: "admin" } | { via: "key"; keyId: string; name: string; scope: string; features?: Record<string, Access> };
+/** A CRM admin, or a CRM API key with write access to Marketing settings. */
+export const privileged = (c: Caller) => c.via === "admin" || c.scope === "full" || Boolean(c.features?.mm_settings?.write);
 
 /** A key's scope is "read", "standard" or "full", optionally followed by ";areas=a,b" (not for full). */
 export function parseScope(s: string | null | undefined) {
@@ -22,12 +25,15 @@ export function buildScope(level: unknown, areas: unknown) {
 export async function authorize(db: Sql, request: Request): Promise<Caller | null> {
   const header = request.headers.get("authorization");
   if (header?.startsWith("Bearer ")) {
+    // Keys live in the CRM (public.crm_marketplace_api_keys), one set for the CRM and Marketing Manager. The old
+    // Marketing Manager key was copied there with the same secret, so it keeps working.
     const token = header.slice(7).trim();
-    if (!token.startsWith("mm_") || token.length > 200) return null;
-    const [row] = await db.query<{ id: string; name: string; scope: string }>("select id,name,scope from api_keys where key_hash=$1 and revoked_at is null", [sha256(token)]);
+    if (!token || token.length > 200) return null;
+    const [row] = await db.query<{ id: string; name: string; subscriptions: Record<string, Access> | null }>(
+      "select id, name, subscriptions from public.crm_marketplace_api_keys where key_hash=$1 and is_active", [sha256(token)]);
     if (!row) return null;
-    await db.query("update api_keys set last_used_at=now() where id=$1", [row.id]);
-    return { via: "key", keyId: row.id, name: row.name, scope: row.scope ?? "standard" };
+    await db.query("update public.crm_marketplace_api_keys set last_used_at=now() where id=$1", [row.id]);
+    return { via: "key", keyId: row.id, name: row.name, scope: "crm", features: row.subscriptions ?? {} };
   }
   // Signed in to the CRM: CRM admins are Marketing Manager admins, marketing managers and executives get standard access.
   const { user } = await getMarketingSession();

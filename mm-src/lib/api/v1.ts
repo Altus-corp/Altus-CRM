@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Database } from "@mm/lib/db";
-import { activity, approvals, audit, decrypt, encrypt, getSetting, last4, publicAccount, setSetting, sha256, defaultApprovals } from "@mm/lib/app";
+import { activity, approvals, audit, decrypt, encrypt, getSetting, last4, publicAccount, setSetting, defaultApprovals } from "@mm/lib/app";
 import { dnsCheck, testBrevo, testImap, testResend, testSmtp } from "@mm/lib/connect";
 import { metricCatalog, runMetric } from "@mm/lib/metrics";
 import { simulate, type Workflow } from "@mm/lib/simulate";
@@ -16,7 +16,7 @@ import { reimport } from "@mm/lib/reimport";
 import { getIntegration } from "@mm/lib/integrations";
 import { getConfig } from "@mm/lib/config";
 import { runtime } from "@mm/lib/runtime";
-import { buildScope, parseScope, privileged, type Caller } from "@mm/lib/api/auth";
+import { parseScope, privileged, type Caller } from "@mm/lib/api/auth";
 import { parseFilter, filterWhere } from "@mm/lib/contact-filter";
 import { registerRound2, applyAttrsTags } from "@mm/lib/api/v1-round2";
 import { getLinkedContacts } from "@mm/lib/contact-links";
@@ -25,6 +25,7 @@ import { registerInbox } from "@mm/lib/api/v1-inbox";
 import { registerSocialCalendars } from "@mm/lib/api/v1-social-calendars";
 import { enrollCampaign } from "@mm/lib/engine";
 import { overrideTimeline } from "@mm/lib/send-guard";
+import { mmFeatureFor, mmFeatures } from "@/app/lib/mm-api-features";
 
 export class HttpError extends Error { constructor(public status: number, message: string, public data?: Record<string, unknown>) { super(message); } }
 export type Ctx = { db: Database; params: Record<string, string>; query: URLSearchParams; body: Record<string, unknown>; caller: Caller; request: Request };
@@ -481,28 +482,15 @@ route("PUT", "settings/approvals", "Set approval flags {allow_send, allow_publis
   const next = { allow_send: body.allow_send === true, allow_publish: body.allow_publish === true, allow_delete: body.allow_delete === true };
   await setSetting(db, "approvals", next); await audit(db, "settings.approvals", "settings", null, next); return next;
 });
-route("GET", "settings/api-keys", "API keys (hashes never returned)", async ({ db }) => db.query("select id,name,prefix,scope,created_at,last_used_at,revoked_at from api_keys order by created_at desc"));
-route("POST", "settings/api-keys", "Create an API key {name, scope: read|standard|full, areas?: string[]} (admin or full-access key). The key is shown once.", async ({ db, body, caller }) => {
-  if (!privileged(caller)) throw new HttpError(403, "API keys can only be created by the admin login or a full-access API key.");
-  const token = "mm_" + randomBytes(24).toString("base64url"); const scope = buildScope(body.scope, body.areas);
-  const [row] = await db.query<{ id: string }>("insert into api_keys(name,prefix,key_hash,scope) values ($1,$2,$3,$4) returning id", [str(need(body.name, "name"), 80), token.slice(0, 9), sha256(token), scope]);
-  await audit(db, "api_key.create", "api_key", row.id, { name: body.name, scope });
-  return { id: row.id, key: token, note: "Copy this now. It won't be shown again." };
-});
-route("PATCH", "settings/api-keys/:id", "Change an API key's permissions {scope: read|standard|full, areas?: string[]} (admin or full-access key). The key itself is never shown.", async ({ db, params, body, caller }) => {
-  if (!privileged(caller)) throw new HttpError(403, "API key permissions can only be changed by the admin login or a full-access API key.");
-  const id = uuid(params.id); const scope = buildScope(body.scope, body.areas);
-  const rows = await db.query<{ id: string }>("update api_keys set scope=$2 where id=$1 and revoked_at is null returning id", [id, scope]);
-  if (!rows.length) throw new HttpError(404, "Key not found or already revoked");
-  await audit(db, "api_key.scope", "api_key", id, { scope });
-  return { id, scope };
-});
-route("GET", "settings/api-key-areas", "Areas an API key can be limited to", async () =>
-  [...new Set(routes.map((r) => r.parts[0]).filter((p) => p && !p.startsWith(":")))].sort());
-route("POST", "settings/api-keys/:id/revoke", "Revoke an API key (admin or full-access key)", async ({ db, params, caller }) => {
-  if (!privileged(caller)) throw new HttpError(403, "API keys can only be revoked by the admin login or a full-access API key.");
-  await db.query("update api_keys set revoked_at=now() where id=$1", [uuid(params.id)]); return { ok: true };
-});
+// API keys now live in the CRM (Admin → CRM Marketplace · API), where each key subscribes to Marketing Manager
+// features next to the CRM's lead services. These routes list them and point changes there.
+const KEYS_MOVED = "API keys are managed in the CRM now: Admin → CRM Marketplace · API.";
+route("GET", "settings/api-keys", "API keys that can use Marketing Manager, with the features each subscribes to (managed in the CRM: Admin → CRM Marketplace · API)", async ({ db }) =>
+  db.query("select id, name, key_prefix as prefix, key_last4, subscriptions, is_active, created_at, last_used_at from public.crm_marketplace_api_keys order by created_at desc"));
+route("POST", "settings/api-keys", "Moved: create keys in the CRM (Admin → CRM Marketplace · API)", async () => { throw new HttpError(410, KEYS_MOVED); });
+route("PATCH", "settings/api-keys/:id", "Moved: change a key's features in the CRM (Admin → CRM Marketplace · API)", async () => { throw new HttpError(410, KEYS_MOVED); });
+route("GET", "settings/api-key-areas", "Marketing Manager features an API key can subscribe to", async () => mmFeatures.map((f) => ({ id: f.id, label: f.label, description: f.description })));
+route("POST", "settings/api-keys/:id/revoke", "Moved: pause or regenerate keys in the CRM (Admin → CRM Marketplace · API)", async () => { throw new HttpError(410, KEYS_MOVED); });
 
 // ---------------- buffer / social ----------------
 route("GET", "buffer/accounts", "Connected Buffer accounts and channels", async ({ db }) =>
@@ -595,7 +583,15 @@ export async function dispatch(db: Database, request: Request, path: string[], c
       else if (r.parts[i] !== path[i]) { ok = false; break; }
     }
     if (!ok) continue;
-    if (caller.via === "key") {
+    if (caller.via === "key" && caller.features) {
+      // A CRM API key: it needs the feature this endpoint belongs to, read for GET, write for anything else.
+      const feature = mmFeatureFor(r.parts);
+      const mode = method === "GET" || method === "HEAD" ? "read" : "write";
+      if (feature && !caller.features[feature]?.[mode]) {
+        const label = mmFeatures.find((f) => f.id === feature)?.label ?? feature;
+        throw new HttpError(403, `This API key doesn't have ${mode} access to ${label}. Add it in the CRM: Admin → CRM Marketplace · API.`);
+      }
+    } else if (caller.via === "key") {
       const sc = parseScope(caller.scope);
       if (sc.level === "read" && method !== "GET" && method !== "HEAD") throw new HttpError(403, "This API key is read-only.");
       const area = r.parts[0] ?? "";
