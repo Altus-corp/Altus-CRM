@@ -104,6 +104,10 @@ function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => { if (!search) return; const h = (e: MouseEvent) => { if (searchRef.current && !searchRef.current.contains(e.target as Node)) setSearch(false); }; document.addEventListener("mousedown", h); return () => document.removeEventListener("mousedown", h); }, [search]);
   const mod = modules.find((m) => m.match.some((p) => (p === "/" ? path === "/" || path === "/activity" : path.startsWith(p)))) ?? modules[0];
   const cfg = useConfig();
+  // Back: to the previous page (inside Marketing Manager or the CRM screen it was opened from); with no
+  // history to go back to, to the CRM.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+  const goBack = () => { if (window.history.length > 1) window.history.back(); else window.location.href = "/crm"; };
   const unread = items.filter((i) => i.id > lastRead).length;
   const newAlerts = alerts.filter((a) => a.id > lastAlert).length;
   const badge = unread + newAlerts;
@@ -118,6 +122,7 @@ function AppShell({ children }: { children: ReactNode }) {
         <button type="button" className="rd-theme rd-logout" data-tip={me ? "Sign out " + (me.full_name || me.username) : "Sign out"} aria-label="Sign out" onClick={logout}><Icon name="logout" size={19} /></button>
       </nav>
       <header className="topnav rd-top">
+        <button type="button" className="mm-back" title="Back" aria-label="Back" onClick={goBack}><Icon name="chevronLeft" size={16} /> Back</button>
         <Link className="brand" href="/">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="brand-logo" src="/marketing-manager/altus-logo.png" alt={cfg.company_name} />

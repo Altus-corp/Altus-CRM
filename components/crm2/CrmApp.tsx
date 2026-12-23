@@ -45,6 +45,9 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
   const mods = modulesFor(ws.roles, ws.lms);
 
   const go = useCallback((r: Partial<Route> & { module: string }) => {
+    // Marketing Manager is its own full page (/marketing-manager), so its tab goes straight there.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    if (r.module === "marketing-kpi") { window.location.href = "/marketing-manager"; return; }
     const mod = r.module; const first = mod === "dashboards" ? DEFAULT_DASH[role] ?? dashesFor(ws.roles)[0]?.id ?? "ai" : r.page ?? "";
     const page = r.page ?? first; const next = { module: mod, page };
     setRoute(next); setSheet(null); window.history.pushState(null, "", `/crm/${mod}/${page}`);
