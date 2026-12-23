@@ -44,6 +44,8 @@ import { createOwnAmbassador } from "@/app/dashboard/my-ambassador/actions";
 import { attendanceAvailability, attendanceForEmail, getWmsAttendance } from "@/app/lib/wms-attendance";
 import { withoutDuplicateSystemColumns } from "@/app/lib/lead-shared-config";
 import { loadWorkspace } from "@/app/lib/crm2/workspace";
+import { customRange, periodRange } from "@/app/lib/crm2/metrics";
+import type { LeadRow } from "@/app/lib/crm2/types";
 import { getSalesManagerTeamMemberIds } from "@/app/lib/sales-manager-team";
 import { loadMarketplaceAdminData } from "@/app/lib/marketplace-admin";
 
@@ -64,6 +66,95 @@ export async function v2UnassignedLeadsPage(from: number, size = 1000) {
   const start = Math.max(Math.floor(Number(from)) || 0, 0);
   const ws = await loadWorkspace(user, { unassignedPage: { from: start, size: n } });
   return { rows: ws.rows, next: ws.rows.length === n ? start + n : null };
+}
+
+/* ---------- lead lists from the server (plan step 3) ----------
+ * A list page sends its filter chips, priority-stage chip, search and position; the database picks that page of
+ * leads (public.crm2_lead_page) and counts them (public.crm2_lead_counts), and the rows come back built exactly
+ * as the workspace builds them. Only lists switched over use this; today that's Unassigned Leads. */
+export type ListFilterValue = string[] | { period: string; from?: string; to?: string };
+export type LeadListQuery = { list: "unassigned"; f: Record<string, ListFilterValue>; kpi: string | null; q: string; offset: number; limit: number };
+export type LeadListCounts = { rows: number; leads: number; buckets: Record<string, number>; overdue: number; uncalled: number; sources: string[] };
+export async function v2LeadList(query: LeadListQuery): Promise<{ rows: LeadRow[]; next: number | null; counts: LeadListCounts | null }> {
+  const user = await requireUser();
+  const empty = { rows: [] as LeadRow[], next: null, counts: { rows: 0, leads: 0, buckets: {}, overdue: 0, uncalled: 0, sources: [] } };
+  const isAdmin = user.roles.includes("admin");
+  const isAmbassadorOnly = user.roles.includes("ambassador") && !isAdmin && !user.roles.some((r) => ["sales_executive", "sales_manager", "consultant"].includes(r));
+  if (query.list !== "unassigned" || isAmbassadorOnly) return empty;
+  // The definitions the chips refer to (products, stages, resolutions and their priority stage, people).
+  const defs = await loadWorkspace(user, { assignmentIds: [] });
+  const base: Record<string, unknown> = { scope_all: true, unassigned: true };
+  const params = { ...base, ...listFilterParams(defs, query.f, query.q) };
+  const lost = defs.resolutions.filter((r) => r.bucket === "lost").map((r) => r.id);
+  const db = createAdminClient();
+  const offset = Math.max(Math.floor(Number(query.offset)) || 0, 0); const limit = Math.min(Math.max(Math.floor(Number(query.limit)) || 200, 1), 1000);
+  const [pageRes, countRes] = await Promise.all([
+    db.rpc("crm2_lead_page", { p: { ...params, ...kpiParams(defs, query.kpi), sort: "created", dir: "desc", offset, limit } }),
+    offset === 0 ? db.rpc("crm2_lead_counts", { p: { ...params, lost_resolutions: lost, due_before: new Date(Date.now() - 86_400_000).toISOString() } }) : Promise.resolve({ data: null, error: null }),
+  ]);
+  if (pageRes.error) throw new Error("Unable to load leads: " + pageRes.error.message);
+  const page = (pageRes.data ?? []) as { lead_id: string; assignment_ids: string[] }[];
+  const ids = page.flatMap((x) => x.assignment_ids);
+  const rows = ids.length ? (await loadWorkspace(user, { assignmentIds: ids })).rows : [];
+  let counts: LeadListCounts | null = null;
+  if (countRes.data) {
+    const c = countRes.data as { rows: number; leads: number; not_called: number; null_called: number; follow_up_due_live: number; owned_uncalled_live: number; by_resolution: Record<string, number>; by_source: Record<string, number> };
+    const buckets: Record<string, number> = { new: Math.max(c.not_called - c.null_called, 0), approach: c.null_called };
+    for (const r of defs.resolutions) { const n = c.by_resolution[r.id] ?? 0; if (n) buckets[r.bucket] = (buckets[r.bucket] ?? 0) + n; }
+    counts = { rows: c.rows, leads: c.leads, buckets, overdue: c.follow_up_due_live, uncalled: c.owned_uncalled_live, sources: Object.keys(c.by_source ?? {}).map((x) => x.replace(/_/g, " ")).sort() };
+  }
+  return { rows, next: page.length === limit ? offset + limit : null, counts };
+}
+/** The chips of a lead list as database filters (see public.crm2_lead_where). "Data hygiene" stays in the browser. */
+function listFilterParams(ws: Awaited<ReturnType<typeof loadWorkspace>>, f: Record<string, ListFilterValue>, q: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const set = (k: string) => (Array.isArray(f[k]) ? (f[k] as string[]) : []);
+  const owners = set("owner");
+  if (owners.length) { out.owners = owners.filter((x) => x !== "none"); if (owners.includes("none")) out.owner_none = true; }
+  const products = set("product");
+  if (products.length) { out.products = ws.products.filter((p) => products.includes(p.code)).map((p) => p.id); if (products.includes("UNCATEGORIZED")) out.product_none = true; }
+  const stages = set("stage");
+  if (stages.length) out.stages = ws.products.flatMap((p) => p.stages.filter((st) => stages.includes(st.name)).map((st) => st.id));
+  const buckets = set("bucket");
+  if (buckets.length) Object.assign(out, bucketParams(ws, buckets));
+  const res = set("resolution");
+  if (res.length) { out.resolutions = ws.resolutions.filter((r) => res.includes(r.name)).map((r) => r.id); if (res.includes("Not called")) out.not_called = true; }
+  const fu = set("fu");
+  if (fu.length) {
+    const t = Date.now(), D = 86_400_000, iso = (ms: number) => new Date(ms).toISOString();
+    const ranges: [string | null, string | null][] = [];
+    if (fu.includes("overdue")) ranges.push([null, iso(t - D)]);
+    if (fu.includes("today")) ranges.push([iso(t - D), iso(t)]);
+    if (fu.includes("week")) ranges.push([iso(t), iso(t + 7 * D)]);
+    if (fu.includes("later")) ranges.push([iso(t + 7 * D), null]);
+    out.follow_ranges = ranges; if (fu.includes("none")) out.follow_none = true;
+  }
+  const src = set("source");
+  if (src.length) out.sources = src.map((x) => x.replace(/ /g, "_"));
+  const amb = set("amb");
+  if (amb.length) {
+    out.ambassadors = ws.people.filter((p) => p.roles.includes("ambassador") && amb.includes(p.name)).map((p) => p.id);
+    if (amb.includes("None")) out.ambassador_none = true;
+  }
+  const created = f.created;
+  if (created && !Array.isArray(created)) {
+    const r = created.period === "custom" ? customRange(created.from ?? "", created.to ?? "") : periodRange(created.period);
+    if (r.from > -8.64e15) out.created_from = new Date(r.from).toISOString();
+    if (r.to < 8.64e15) out.created_to = new Date(r.to + 1).toISOString();
+  }
+  if (q.trim()) out.q = q.trim().slice(0, 200);
+  return out;
+}
+function bucketParams(ws: Awaited<ReturnType<typeof loadWorkspace>>, buckets: string[]): Record<string, unknown> {
+  return { bucket_resolutions: ws.resolutions.filter((r) => buckets.includes(r.bucket)).map((r) => r.id), bucket_null_new: buckets.includes("new"), bucket_null_called: buckets.includes("approach") };
+}
+/** A picked count chip (Total, a priority stage, Overdue follow-ups, Assigned never called) as database filters. */
+function kpiParams(ws: Awaited<ReturnType<typeof loadWorkspace>>, kpi: string | null): Record<string, unknown> {
+  const lost = ws.resolutions.filter((r) => r.bucket === "lost").map((r) => r.id);
+  if (!kpi || kpi === "all" || kpi === "hyg") return {};
+  if (kpi === "overdue") return { exclude_resolutions: lost, follow_ranges: [[null, new Date(Date.now() - 86_400_000).toISOString()]] };
+  if (kpi === "uncalled") return { exclude_resolutions: lost, owner_set: true, called: false };
+  return bucketParams(ws, [kpi]);
 }
 
 export async function v2ChangeLeadType(leadId: string, leadType: string, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<ActionResult> {

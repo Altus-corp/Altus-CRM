@@ -33,8 +33,9 @@ async function pageAll<T>(build: (from: number, to: number) => PromiseLike<{ dat
 /** `unassignedPage`: load just one page of Unassigned Leads (newest first, in a stable order) instead of the whole
  * workspace — used by v2UnassignedLeadsPage, so the Unassigned Leads page loads page by page. Every other
  * caller loads the workspace exactly as before. */
-export async function loadWorkspace(user: User, opts: { unassignedPage?: { from: number; size: number } } = {}): Promise<Workspace> {
-  const page = opts.unassignedPage;
+/** `assignmentIds`: load just these lead rows (one page of a server-side list, plan step 3), in this order. */
+export async function loadWorkspace(user: User, opts: { unassignedPage?: { from: number; size: number }; assignmentIds?: string[] } = {}): Promise<Workspace> {
+  const page = opts.unassignedPage ?? (opts.assignmentIds ? { from: 0, size: opts.assignmentIds.length } : undefined);
   const db = createAdminClient();
   const warnings: string[] = [];
   const isAdmin = user.roles.includes("admin");
@@ -136,6 +137,17 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
   const asg = page ? await (async () => {
     // One page of Unassigned Leads: id breaks ties, so leads that share a created_at (a bulk import) can't
     // swap places between pages and get skipped or shown twice.
+    if (opts.assignmentIds) {
+      // The caller (v2LeadList) already chose these ids with the person's own scope.
+      const out: Raw[] = [];
+      for (let i = 0; i < opts.assignmentIds.length; i += 300) {
+        const { data, error } = await db.from("lead_product_assignments").select(sel).in("id", opts.assignmentIds.slice(i, i + 300));
+        if (error) return { data: out, error: error.message as string | null };
+        out.push(...((data ?? []) as unknown as Raw[]));
+      }
+      const order = new Map(opts.assignmentIds.map((id, i) => [id, i]));
+      return { data: out.sort((x, y) => (order.get(s(x.id)) ?? 0) - (order.get(s(y.id)) ?? 0)), error: null as string | null };
+    }
     if (isAmbassadorOnly) return { data: [] as Raw[], error: null as string | null };
     const { data, error } = await db.from("lead_product_assignments").select(sel).eq("is_active", true).is("assigned_to", null)
       .order("created_at", { ascending: false }).order("id", { ascending: false }).range(page.from, page.from + page.size - 1);

@@ -6,7 +6,7 @@ import { ACTIVITY_TARGET_GROUPS, BUCKETS, BUCKET, TONES, dashesFor, primaryRole,
 import { indiaToday } from "@/app/lib/lead-event-schedule";
 import * as M from "@/app/lib/crm2/metrics";
 import type { LeadRow, Workspace } from "@/app/lib/crm2/types";
-import { v2ListMarketplace, v2ListUsers, v2LmsModuleSettings, v2SaveBucket, v2SaveHygieneRule, v2SaveLmsModuleSettings, v2SaveTarget, v2UnassignedLeadsPage } from "@/app/crm/actions";
+import { v2LeadList, v2ListMarketplace, v2ListUsers, v2LmsModuleSettings, v2SaveBucket, v2SaveHygieneRule, v2SaveLmsModuleSettings, v2SaveTarget, v2UnassignedLeadsPage, type LeadListCounts, type LeadListQuery, type ListFilterValue } from "@/app/crm/actions";
 import { LeadsManagementApi } from "@/components/marketplace/leads-management-api";
 import { AdminTeamsPage } from "./teams-board";
 import { ReportingSetupPage } from "./reporting-setup-board";
@@ -91,7 +91,7 @@ const CLASSIC: Record<string, [string, string]> = {
 };
 
 /* ---------- generic table page ---------- */
-function TablePage<T extends { id: string }>({ pid, rows, filters, kpis, table, trail, persistFilters, initialQ }: { pid: string; rows: T[]; filters: FilterDef<T>[]; kpis?: (rows: T[]) => Kpi<T>[]; table: (rows: T[], q: string) => ReactNode; trail?: ReactNode; persistFilters?: boolean; initialQ?: string }) {
+function TablePage<T extends { id: string }>({ pid, rows, filters, kpis, table, trail, persistFilters, initialQ }: { pid: string; rows: T[]; filters: FilterDef<T>[]; kpis?: (rows: T[]) => Kpi<T>[]; table: (rows: T[], q: string) => ReactNode; trail?: ReactNode; persistFilters?: boolean; initialQ?: string; list?: string }) {
   // Opt-in only (My Customized Leads) — every other table page keeps today's behaviour of starting unfiltered
   // on every visit, so this can't change anything for pages that don't ask for it.
   const [f, setF] = useState<FilterState>(() => { if (!persistFilters) return {}; try { return JSON.parse(localStorage.getItem("crm2:f:" + pid) || "null") ?? {}; } catch { return {}; } });
@@ -103,17 +103,76 @@ function TablePage<T extends { id: string }>({ pid, rows, filters, kpis, table, 
 }
 /** A leads table page: filters, counts, and the table with its views, columns, bulk actions and export. Also used
  * by Marketing Manager's Leads page (mm-src/components/crm-leads-host.tsx), so both show the same table. */
-export function LeadPage({ pid, rows, group, sort, kanbanStages, trail, persistFilters, initialQ }: { pid: string; rows: LeadRow[]; group?: string; sort?: { k: string; dir: 1 | -1 }; kanbanStages?: string[]; trail?: ReactNode; persistFilters?: boolean; initialQ?: string }) {
+export function LeadPage({ pid, rows, group, sort, kanbanStages, trail, persistFilters, initialQ, server }: { pid: string; rows: LeadRow[]; group?: string; sort?: { k: string; dir: 1 | -1 }; kanbanStages?: string[]; trail?: ReactNode; persistFilters?: boolean; initialQ?: string; server?: LeadListQuery["list"] }) {
   const ctx = useCrm(); const toast = useToast(); const [wa, setWa] = useState<LeadRow[] | null>(null);
   const cols = useMemo(() => leadCols(ctx.ws, ctx.canEdit, toast), [ctx.ws, ctx.canEdit, toast]); const filters = useMemo(() => leadFilters(ctx.ws), [ctx.ws]);
   const kpis = kanbanStages ? (rs: LeadRow[]): Kpi<LeadRow>[] => [{ k: "all", n: rs.length, label: "Total", tone: "slate" }, ...kanbanStages.map((s, i) => ({ k: "st" + i, n: rs.filter((r) => r.stage === s).length, label: s, tone: (["lav", "sky", "peach", "butter", "mint"] as Tone[])[i % 5], test: (r: LeadRow) => r.stage === s })), { k: "overdue", n: rs.filter((r) => r.nextFollowUp && (M.daysSince(r.nextFollowUp) ?? 0) > 0).length, label: "Overdue follow-ups", tone: "rose", test: (r) => !!r.nextFollowUp && (M.daysSince(r.nextFollowUp) ?? 0) > 0 }] : (rs: LeadRow[]) => leadKpis(ctx.ws, rs);
   const stageCols = kanbanStages?.map((s, i) => ({ k: s, label: s, tone: (["lav", "sky", "peach", "butter", "mint"] as Tone[])[i % 5] }));
   const { onEdit, modal } = useLeadEditor(ctx, toast);
-  return <><TablePage pid={pid} rows={rows} filters={filters} kpis={kpis} trail={trail} persistFilters={persistFilters} initialQ={initialQ} table={(shown, q) => <DataTable<LeadRow> id={pid} rows={groupLeadsByProduct(shown)} q={q} cols={cols} hidden={hiddenWithCustom(ctx.ws)} group={group ?? null} sort={sort ?? null} frozen={2} views={["table", "kanban", "cards", "calendar"]}
+  const List = server ? ServerLeadList : TablePage<LeadRow>;
+  return <><List list={server ?? "unassigned"} pid={pid} rows={rows} filters={filters} kpis={kpis} trail={trail} persistFilters={persistFilters} initialQ={initialQ} table={(shown, q) => <DataTable<LeadRow> id={pid} rows={groupLeadsByProduct(shown)} q={q} cols={cols} hidden={hiddenWithCustom(ctx.ws)} group={group ?? null} sort={sort ?? null} frozen={2} views={["table", "kanban", "cards", "calendar"]}
     kanban={stageCols ? { key: (r) => r.stage, cols: stageCols, onMove: (r, s) => { const st = ctx.ws.products.find((p) => p.code === r.product)?.stages.find((x) => x.name === s); if (st) leadEditor(ctx, toast)([r], { k: "stageId", label: "Stage" }, st.id).then(() => ctx.patchRows([r.id], { stage: s, stageId: st.id })); } } : { key: (r) => r.bucket, cols: BUCKETS.map((b) => ({ k: b.key, label: b.label, tone: b.tone })) }}
     calendarKey={(r) => r.nextFollowUp} rowTone={leadTone} onOpen={(r, list) => ctx.openLead(r, list)} onEdit={onEdit} bulk={leadBulk(ctx, toast, setWa)} bulkExtra={leadBulkAddValue(ctx, toast)} dupeKey={(r) => r.phone} exportName={pid} card={leadCard(ctx.ws)}
     detail={{ count: (r) => r.extraContacts, rows: (r) => r.extraRows }} detail2={{ count: (r) => r.extraProducts.length, rows: (r) => r.extraProducts, col: "product" }} />} />
     {wa && <ShareWhatsApp title="Message to selected leads" text="" onClose={() => setWa(null)} />}{modal}</>;
+}
+
+/* ---------- a lead list whose filters, search and counts run in the database (plan step 3) ----------
+ * Same chips, counts and table as TablePage, but each change asks the server (v2LeadList) for the matching
+ * leads: the first 200 come at once, then more in pages of 200, up to LIST_MAX. Counts are for every matching
+ * lead, not only the loaded ones. "Data hygiene" (filter and count) still runs over the loaded rows. */
+const LIST_MAX = 2000, LIST_PAGE = 200;
+function ServerLeadList({ list, pid, filters, kpis, table, trail }: { list: LeadListQuery["list"]; pid: string; rows: LeadRow[]; filters: FilterDef<LeadRow>[]; kpis?: (rows: LeadRow[]) => Kpi<LeadRow>[]; table: (rows: LeadRow[], q: string) => ReactNode; trail?: ReactNode; persistFilters?: boolean; initialQ?: string }) {
+  const { ws } = useCrm();
+  const [f, setF] = useState<FilterState>({}); const [q, setQ] = useState(""); const [k, setK] = useState<string | null>(null);
+  const [dq, setDq] = useState("");
+  useEffect(() => { const t = setTimeout(() => setDq(q), 350); return () => clearTimeout(t); }, [q]);
+  const wire = useMemo(() => { const o: Record<string, ListFilterValue> = {}; for (const [key, v] of Object.entries(f)) if (key !== "hyg") o[key] = v instanceof Set ? [...v] : v; return o; }, [f]);
+  const serverKpi = k && k !== "hyg" ? k : null;
+  const key = JSON.stringify([ws.generatedAt, list, wire, serverKpi, dq.trim()]);
+  const [state, setState] = useState<{ key: string; rows: LeadRow[]; counts: LeadListCounts | null; done: boolean; failed: boolean }>({ key: "", rows: [], counts: null, done: false, failed: false });
+  const [shownCounts, setShownCounts] = useState<LeadListCounts | null>(null);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      let offset: number | null = 0; let acc: LeadRow[] = []; let counts: LeadListCounts | null = null;
+      while (live && offset != null && acc.length < LIST_MAX) {
+        const page: Awaited<ReturnType<typeof v2LeadList>> = await v2LeadList({ list, f: wire, kpi: serverKpi, q: dq, offset, limit: LIST_PAGE });
+        if (!live) return;
+        if (page.counts) { counts = page.counts; if (!serverKpi) setShownCounts(page.counts); }
+        acc = [...acc, ...page.rows]; offset = page.next;
+        setState({ key, rows: acc, counts, done: offset == null || acc.length >= LIST_MAX, failed: false });
+      }
+    })().catch(() => { if (live) setState((cur) => ({ ...cur, key, done: true, failed: true })); });
+    return () => { live = false; };
+  }, [key, list, wire, serverKpi, dq]);
+  const cur = state.key === key ? state : { rows: [] as LeadRow[], counts: null, done: false, failed: false };
+  // Choices for each chip come from the CRM's own lists, since only part of the leads is loaded.
+  const defs = useMemo(() => filters.map((d): FilterDef<LeadRow> => {
+    if (d.k === "product") return { ...d, opts: () => [...ws.products.map((p) => ({ v: p.code, l: displayProductCode(p.code) })), { v: "UNCATEGORIZED", l: displayProductCode("UNCATEGORIZED") }] };
+    if (d.k === "stage") return { ...d, opts: () => [...new Set(ws.products.flatMap((p) => p.stages.map((x) => x.name)))].sort().map((v) => ({ v, l: v })) };
+    if (d.k === "resolution") return { ...d, opts: () => [...[...new Set(ws.resolutions.map((r) => r.name))].sort().map((v) => ({ v, l: v })), { v: "Not called", l: "Not called" }] };
+    if (d.k === "source") return { ...d, opts: () => (shownCounts?.sources ?? []).map((v) => ({ v, l: cap(v) })) };
+    if (d.k === "amb") return { ...d, opts: () => [...ws.people.filter((p) => p.roles.includes("ambassador")).map((p) => ({ v: p.name, l: p.name })).sort((a, b) => a.l.localeCompare(b.l)), { v: "None", l: "None" }] };
+    return d;
+  }), [filters, ws, shownCounts]);
+  const hyg = f.hyg instanceof Set && f.hyg.size ? applyFilters(cur.rows, filters.filter((d) => d.k === "hyg"), { hyg: f.hyg }) : cur.rows;
+  // The count chips: the same chips as before, with counts for every matching lead from the database.
+  const c = shownCounts;
+  const kp = (kpis ? kpis(hyg) : []).map((x) => {
+    if (!c || x.k === "hyg") return { ...x, test: undefined };
+    const n = x.k === "all" ? c.rows : x.k === "overdue" ? c.overdue : x.k === "uncalled" ? c.uncalled : c.buckets[x.k] ?? 0;
+    return { ...x, n, test: undefined };
+  });
+  const kk = kp.find((x) => x.k === k);
+  const shown = k === "hyg" ? hyg.filter((r) => ["followup", "negotiation", "closing"].includes(r.bucket) && M.missingFields(ws, r).length > 0) : hyg;
+  const total = cur.counts?.rows ?? 0;
+  const fmt = (v: number) => v.toLocaleString("en-IN");
+  const note = cur.failed ? "Some leads couldn't load. Refresh to try again."
+    : !cur.counts && !cur.done ? "Loading…"
+    : cur.rows.length < total ? (cur.done ? `Showing the newest ${fmt(cur.rows.length)} of ${fmt(total)}. Use filters or search to narrow it down.` : `Loading ${fmt(cur.rows.length)} of ${fmt(total)}…`) : "";
+  return <><FilterBar defs={defs} rows={cur.rows} state={f} setState={setF} q={q} setQ={setQ} trail={<>{trail}{note && <span style={{ color: "var(--muted)", fontSize: 12 }}>{note}</span>}</>} />
+    {kp.length > 0 && <KpiBar kpis={kp} active={kk ? k : null} onPick={setK} />}<div key={pid} style={{ display: "contents" }}>{table(shown, "")}</div></>;
 }
 
 /* ---------- My Customized Leads: pick the data source, which filters/KPIs show, and which columns show —
@@ -157,13 +216,8 @@ function useUnassignedRows(enabled: boolean) {
   return state.key === key ? state : { key, rows: [] as LeadRow[], done: false, failed: false };
 }
 function UnassignedLeadsPage() {
-  const { ws } = useCrm();
-  const u = useUnassignedRows(true);
-  const n = (v: number) => v.toLocaleString("en-IN");
-  const note = u.failed ? "Some unassigned leads couldn't load. Refresh to try again."
-    : u.done ? (u.rows.length < ws.unassignedCount ? `Showing the newest ${n(u.rows.length)} of ${n(ws.unassignedCount)}` : "")
-    : `Loading ${n(u.rows.length)} of ${n(ws.unassignedCount)}…`;
-  return <LeadPage pid="sales-unassigned" rows={u.rows} sort={{ k: "createdAt", dir: -1 }} trail={note ? <span style={{ color: "var(--muted)", fontSize: 12 }}>{note}</span> : undefined} />;
+  // Filters, search and counts run in the database (plan step 3), so every unassigned lead can be found.
+  return <LeadPage pid="sales-unassigned" rows={[]} sort={{ k: "createdAt", dir: -1 }} server="unassigned" />;
 }
 function rowsForCustomSource(ws: Workspace, live: LeadRow[], src: CustomSource, unassigned: LeadRow[]): LeadRow[] {
   // "none" is the default, un-customized state — blank until the user actually picks a source.
