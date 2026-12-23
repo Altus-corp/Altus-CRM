@@ -8,6 +8,8 @@ export async function authPost<T = unknown>(path: string, body: unknown = {}, me
   if (!r.ok) { const e = new Error((j as { error?: string }).error ?? "Request failed (" + r.status + ")") as Error & { status?: number; data?: unknown }; e.status = r.status; e.data = j; throw e; }
   return j as T;
 }
+// The top-level folders of Marketing Manager's API (app/marketing-manager/api). None of them is a CRM API folder.
+const MM_API = /^\/api\/(agent|auth|crm-import|health|ingest|internal|legacy-import|media|track|tracker|v1)(\/|$)/;
 export function installAuthFetch() {
   const w = window as Window & { __mmAuthFetch?: boolean };
   if (w.__mmAuthFetch) return; w.__mmAuthFetch = true;
@@ -17,7 +19,9 @@ export function installAuthFetch() {
     const u = new URL(url, location.href);
     const same = u.origin === location.origin;
     // Marketing Manager's code calls its API at /api/...; inside the CRM it lives under /marketing-manager/api/...
-    if (same && location.pathname.startsWith(MM_BASE) && u.pathname.startsWith("/api/")) {
+    // Only its own API is moved: the CRM's parts shown here (the lead screen, the leads table) call the CRM's API
+    // (/api/leads/..., /api/lead-attachments/... and so on), which must reach the CRM as it is.
+    if (same && location.pathname.startsWith(MM_BASE) && MM_API.test(u.pathname)) {
       u.pathname = mmHref(u.pathname);
       input = input instanceof Request ? new Request(u.href, input) : u.href;
     }
