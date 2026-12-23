@@ -493,7 +493,8 @@ export function LeadScreen({ row, list, position, onClose, onNav, emails, backHr
   };
   const noteCount = acts ? acts.filter((a) => a.activity_type === "note" || typedNote(a)).length : null;
   // Same tabs, in the same order, as the CRM's lead window; the three "Add …" tabs read as plain names here.
-  const tabLabel: Partial<Record<Tab, string>> = { contacts: "Contacts", attachments: "Attachments", proposals: "Proposals" };
+  // (In the CRM they keep the CRM's own names.)
+  const tabLabel: Partial<Record<Tab, string>> = crm ? {} : { contacts: "Contacts", attachments: "Attachments", proposals: "Proposals" };
   const tabCount: Partial<Record<Tab, number | null>> = { products: productList?.length ?? null, activity: acts ? acts.length + emailItems.length : null, calls: tab === "calls" && acts ? calls.length : null, meetings: meetingDetails?.length ?? null, notes: noteCount, proposals: proposals?.length ?? null };
   const tabs = TABS.map(([k, t]) => [k, tabLabel[k] ?? t, tabCount[k] ?? null] as const);
   const idxLabel = position && position.total > 1 ? `${(position.index + 1).toLocaleString("en-IN")} of ${position.total.toLocaleString("en-IN")}` : "";
