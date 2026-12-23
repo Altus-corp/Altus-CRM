@@ -1,0 +1,28 @@
+"use client";
+// LMS — the module shell. Lives in the top bar beside Sales and Ambassadors, lazy-loaded from pages.tsx.
+// The sidebar (pages.tsx → lmsNav) lists only the pages this viewer's LMS role may open under the LMS
+// rules; this component picks the screen for the current page and repeats that check, so a typed URL
+// never opens a screen the sidebar would not have offered.
+import { DEFAULT_ACCESS, lmsPages } from "@/app/lib/lms/config";
+import { useCrm } from "../context";
+import { Icon } from "../ui";
+import { DemoManagerPage } from "./demo";
+import { LearningPage } from "./learning";
+import { MyLearningPage } from "./my-learning";
+import { RulesPage } from "./rules";
+import "./lms.css";
+
+export function LmsApp({ page }: { page: string }) {
+  const { ws } = useCrm();
+  const allowed = lmsPages(ws.lms.role ?? null, ws.lms.access ?? DEFAULT_ACCESS).map((p) => p.id);
+  const notice = ws.lms.ready === false && page === "rules"
+    ? <div className="sample" style={{ flex: "none" }}>The LMS is not set up yet. Run <b>supabase/migrations/20261223_lms_foundation.sql</b> in the Supabase SQL Editor, then refresh. Until then the rules below are the defaults and cannot be saved.</div>
+    : null;
+  if (!allowed.includes(page)) return <div className="lms">{notice}<div className="card grow"><div className="empty"><Icon n="cap" s="l" /><div style={{ marginTop: 8 }}>{allowed.length ? "This LMS page is not available for your role." : "Nothing in the LMS is open for your role yet."}</div></div></div></div>;
+  return <div className="lms">{notice}
+    {page === "my-learning" && <MyLearningPage />}
+    {page === "learning" && <LearningPage />}
+    {page === "demo-manager" && <DemoManagerPage />}
+    {page === "rules" && <RulesPage />}
+  </div>;
+}

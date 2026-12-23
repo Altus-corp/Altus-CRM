@@ -6,6 +6,8 @@ import { getSalesManagerTeamMemberIds } from "@/app/lib/sales-manager-team";
 import { addressFromAmbassadorSummary, LEAD_ADDRESS_FIELD_DEFINITIONS, leadAddressFieldKeyForColumn } from "@/app/lib/lead-address-fields";
 import { attendanceForEmail, getWmsAttendance, toWmsProfileImageUrl } from "@/app/lib/wms-attendance";
 import { getAmbassadorOwner } from "@/app/lib/ambassador-owner";
+import { lmsPages, lmsRoleOf, sanitizeLmsSettings } from "@/app/lib/lms/config";
+import { loadLmsSettings } from "@/app/lib/lms/settings";
 import type { AppRole } from "@/app/lib/roles";
 import { DEFAULT_RESOLUTION_BUCKETS, type BucketKey } from "./config";
 import type { CallEv, HygieneRule, LeadRow, MeetEv, Person, ProductDef, ResolutionDef, SimpleEv, TargetSet, Workspace } from "./types";
@@ -294,11 +296,14 @@ export async function loadWorkspace(user: User): Promise<Workspace> {
   const ambProduct = products.find((p) => p.code.toUpperCase() === "AMBASSADOR");
   const ambAppointed: SimpleEv[] = asg.data.filter((a) => ambProduct && s(a.product_id) === ambProduct.id && a.latest_resolution_id && resById.get(s(a.latest_resolution_id))?.bucket === "closing" && a.assigned_to).map((a) => ({ u: s(a.assigned_to), t: s(a.updated_at), leadId: s((a.lead as Raw)?.id), name: leadName((a.lead as Raw) ?? {}) }));
 
-  // Resolved here, not left to the client, so the sidebar never needs a second round-trip just to
-  // decide whether to show the LMS link — a missing row (migration not yet run) just hides it.
-  const { data: lmsSettings } = await db.from("lms_module_settings").select("enabled_roles, url").eq("id", 1).maybeSingle();
-  const lmsEnabledRoles = (lmsSettings?.enabled_roles ?? []) as AppRole[];
-  const lms = { visible: Boolean(lmsSettings?.url) && user.roles.some((r) => lmsEnabledRoles.includes(r)), url: lmsSettings?.url ?? "" };
+  // The LMS is a module inside this CRM. Who sees it, and which of its pages, comes from the LMS rules
+  // (public.lms_settings, merged over the defaults in app/lib/lms/config.ts) and this viewer's LMS role.
+  // Resolved here so the module bar and sidebar need no second round-trip. Until the foundation
+  // migration has run, only an admin sees the module (with a notice explaining what to run).
+  const lmsRole = lmsRoleOf(user.roles);
+  const lmsState = await loadLmsSettings().catch(() => ({ ready: false, settings: sanitizeLmsSettings({}) }));
+  const lmsNav = lmsPages(lmsRole, lmsState.settings.access);
+  const lms = { visible: lmsState.ready ? lmsNav.length > 0 : lmsRole === "admin", url: "", ready: lmsState.ready, role: lmsRole, access: lmsState.settings.access };
 
   return { generatedAt: new Date().toISOString(), me: user.userId, roles: user.roles, displayName: user.displayName, scope, people, photos, products, resolutions, rows, ambassadorManagedRows, unassignedRows, ambassadorOwner, myAgreementLink, calls: callEv, meetings, references, ambAppointed, ambLeads, ambassadorTargetLeads, targets, hygiene, columns, warnings, lms };
 }

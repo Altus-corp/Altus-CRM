@@ -13,7 +13,7 @@ import { TableQCtx } from "./DataTable";
 import { DashboardBody, ListWin, type DX } from "./dashboards";
 import { FilterBar } from "./bars";
 import { LeadWindow } from "./LeadWindow";
-import { PageBody, sidebar } from "./pages";
+import { PageBody, lmsNav, sidebar } from "./pages";
 import { applyFilters, assignableOpts, canAssignOwner, leadFilters, ownerOpts, type FilterDef, type FilterState, type Kpi } from "./leads";
 import { BulkImportLeadsDialog } from "@/components/leads/admin-lead-import";
 import { displayProductCode } from "@/app/lib/product-display";
@@ -29,7 +29,8 @@ export function CrmApp({ initial, initialRoute }: { initial: Workspace; initialR
 function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Route }) {
   const toast = useToast();
   const [ws, setWs] = useState(initial); const role = primaryRole(ws.roles);
-  const [route, setRoute] = useState<Route>(initialRoute); const [product, setProduct] = useState("ALL"); const [period, setPeriod] = useState("today");
+  // /crm/lms with no page opens this viewer's first LMS page, like /crm/dashboards opens their default dashboard.
+  const [route, setRoute] = useState<Route>(() => (initialRoute.module === "lms" && !initialRoute.page ? { module: "lms", page: lmsNav(initial)[0]?.id ?? "" } : initialRoute)); const [product, setProduct] = useState("ALL"); const [period, setPeriod] = useState("today");
   const [lead, setLead] = useState<{ row: LeadRow; list: LeadRow[] } | null>(null); const [listWin, setListWin] = useState<{ title: string; rows: LeadRow[] } | null>(null);
   const [focus, setFocus] = useState(false); const [sideMini, setSideMini] = useState(false); const [sheet, setSheet] = useState<null | "modules" | "sections">(null);
   const [addMode, setAddMode] = useState<null | "choose" | "scan" | "manual" | "details">(null);
@@ -45,10 +46,10 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
   const mods = modulesFor(ws.roles, ws.lms);
 
   const go = useCallback((r: Partial<Route> & { module: string }) => {
-    const mod = r.module; const first = mod === "dashboards" ? DEFAULT_DASH[role] ?? dashesFor(ws.roles)[0]?.id ?? "ai" : r.page ?? "";
+    const mod = r.module; const first = mod === "dashboards" ? DEFAULT_DASH[role] ?? dashesFor(ws.roles)[0]?.id ?? "ai" : r.page ?? (mod === "lms" ? lmsNav(ws)[0]?.id ?? "" : "");
     const page = r.page ?? first; const next = { module: mod, page };
     setRoute(next); setSheet(null); window.history.pushState(null, "", `/crm/${mod}/${page}`);
-  }, [role, ws.roles]);
+  }, [role, ws]);
   // Pressing the browser Back button while the lead drawer is open closes the drawer instead of
   // navigating away — openLead pushes a synthetic history entry for exactly this, and closeLead below
   // pops it again on any other way of closing (X, Escape, backdrop) so Back still works normally afterwards.

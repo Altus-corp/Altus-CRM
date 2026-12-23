@@ -1,5 +1,6 @@
 import type { AppRole } from "@/app/lib/roles";
 import type { BucketKey } from "./config";
+import type { LmsAccess, LmsRole } from "@/app/lib/lms/config";
 
 export type Person = { id: string; name: string; roles: AppRole[]; managerId: string | null };
 export type ProductDef = { id: string; code: string; name: string; stages: { id: string; name: string }[]; resolutionIds: string[] };
@@ -99,7 +100,8 @@ export type Workspace = {
    * last) and never stores a value for it directly — editing it is a no-op there, so v2 must not offer to either. */
   columns: { key: string; label: string; source: string; fieldType: string; options: string[]; computedFrom: string[] }[];
   warnings: string[];
-  /** The LMS module link (lms_module_settings), already resolved for this viewer's roles — the sidebar
-   * only needs to know whether to show it and where it points, not the admin-only settings row itself. */
-  lms: { visible: boolean; url: string };
+  /** The LMS module, already resolved for this viewer: whether its top-bar item shows, this viewer's LMS
+   * role and the role access matrix from the LMS rules (public.lms_settings). `ready` is false until the
+   * LMS foundation migration has run. `url` is kept for the older external-link shape and is now unused. */
+  lms: { visible: boolean; url: string; ready?: boolean; role?: LmsRole | null; access?: LmsAccess };
 };
