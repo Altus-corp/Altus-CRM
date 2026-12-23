@@ -6,7 +6,7 @@ import { ACTIVITY_TARGET_GROUPS, BUCKETS, BUCKET, TONES, dashesFor, primaryRole,
 import { indiaToday } from "@/app/lib/lead-event-schedule";
 import * as M from "@/app/lib/crm2/metrics";
 import type { LeadRow, Workspace } from "@/app/lib/crm2/types";
-import { v2ListMarketplace, v2ListUsers, v2LmsModuleSettings, v2SaveBucket, v2SaveHygieneRule, v2SaveLmsModuleSettings, v2SaveTarget } from "@/app/crm/actions";
+import { v2ListMarketplace, v2ListUsers, v2LmsModuleSettings, v2SaveBucket, v2SaveHygieneRule, v2SaveLmsModuleSettings, v2SaveTarget, v2UnassignedLeadsPage } from "@/app/crm/actions";
 import { LeadsManagementApi } from "@/components/marketplace/leads-management-api";
 import { AdminTeamsPage } from "./teams-board";
 import { ReportingSetupPage } from "./reporting-setup-board";
@@ -65,7 +65,7 @@ export function sidebar(ctx: Ctx, mod: string): NavItem[] {
     { id: "focus-leads", label: "Focused Leads", icon: "fire", cnt: live.filter((r) => r.focusedOn === indiaToday()).length },
     ...(isMgr ? [{ id: "team", label: "Team Leads", icon: "users" }] : []),
     // Unassigned Leads is a sales/admin claim-work queue — an Ambassador has nothing to assign, so it never shows for them.
-    ...(isAmbassadorOnly ? [] : [{ id: "unassigned", label: "Unassigned Leads", icon: "user", cnt: ws.unassignedRows.length }]),
+    ...(isAmbassadorOnly ? [] : [{ id: "unassigned", label: "Unassigned Leads", icon: "user", cnt: ws.unassignedCount }]),
     // Admin / Sales Manager / Sales Executive only — their own personal columns + filter combination, saved
     // on this browser (same per-user display-preference idea as DataTable's own column customization).
     ...(canCustomize ? [{ id: "custom-leads", label: "My Customized Leads", icon: "sliders" }] : []),
@@ -127,12 +127,45 @@ const CL_SOURCES: { v: CustomSource["kind"]; l: string; hint: string }[] = [
   { v: "uncategorized", l: "Uncategorized", hint: "Leads with no product yet" },
   { v: "dnd", l: "Do Not Call", hint: "Lost / DND leads" },
 ];
-function rowsForCustomSource(ws: Workspace, live: LeadRow[], src: CustomSource): LeadRow[] {
+/** Unassigned Leads, loaded page by page (1,000 at a time, newest first) when a page needs them, instead of
+ * with the workspace: there can be many thousands. Pages keep loading in the background up to 20,000; `rows`
+ * grows as they arrive. Starts again after a workspace refresh (e.g. once a lead is assigned). */
+const UNASSIGNED_MAX = 20000;
+function useUnassignedRows(enabled: boolean) {
+  const { ws } = useCrm();
+  const key = ws.generatedAt;
+  const [state, setState] = useState<{ key: string; rows: LeadRow[]; done: boolean; failed: boolean }>({ key: "", rows: [], done: false, failed: false });
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    (async () => {
+      let from: number | null = 0; let acc: LeadRow[] = [];
+      while (live && from != null && acc.length < UNASSIGNED_MAX) {
+        const page: { rows: LeadRow[]; next: number | null } = await v2UnassignedLeadsPage(from);
+        if (!live) return;
+        acc = [...acc, ...page.rows]; from = page.next;
+        setState({ key, rows: acc, done: from == null || acc.length >= UNASSIGNED_MAX, failed: false });
+      }
+    })().catch(() => { if (live) setState((cur) => ({ ...cur, key, done: true, failed: true })); });
+    return () => { live = false; };
+  }, [enabled, key]);
+  return state.key === key ? state : { key, rows: [] as LeadRow[], done: false, failed: false };
+}
+function UnassignedLeadsPage() {
+  const { ws } = useCrm();
+  const u = useUnassignedRows(true);
+  const n = (v: number) => v.toLocaleString("en-IN");
+  const note = u.failed ? "Some unassigned leads couldn't load. Refresh to try again."
+    : u.done ? (u.rows.length < ws.unassignedCount ? `Showing the newest ${n(u.rows.length)} of ${n(ws.unassignedCount)}` : "")
+    : `Loading ${n(u.rows.length)} of ${n(ws.unassignedCount)}…`;
+  return <LeadPage pid="sales-unassigned" rows={u.rows} sort={{ k: "createdAt", dir: -1 }} trail={note ? <span style={{ color: "var(--muted)", fontSize: 12 }}>{note}</span> : undefined} />;
+}
+function rowsForCustomSource(ws: Workspace, live: LeadRow[], src: CustomSource, unassigned: LeadRow[]): LeadRow[] {
   // "none" is the default, un-customized state — blank until the user actually picks a source.
   if (src.kind === "none") return [];
   if (src.kind === "focus") return live.filter((r) => r.focusedOn === indiaToday());
   if (src.kind === "team") return live.filter((r) => !!r.owner);
-  if (src.kind === "unassigned") return ws.unassignedRows;
+  if (src.kind === "unassigned") return unassigned;
   if (src.kind === "ambassador") return [...ws.rows.filter((r) => r.ambassador), ...ws.ambassadorManagedRows];
   if (src.kind === "uncategorized") return ws.rows.filter((r) => r.product === "UNCATEGORIZED");
   if (src.kind === "dnd") return ws.rows.filter((r) => !M.isLive(r));
@@ -173,7 +206,8 @@ function CustomLeadsPage() {
     setTableGen((g) => g + 1);
   };
 
-  const rows = useMemo(() => rowsForCustomSource(ws, live, source), [ws, live, source]);
+  const unassigned = useUnassignedRows(source.kind === "unassigned");
+  const rows = useMemo(() => rowsForCustomSource(ws, live, source, unassigned.rows), [ws, live, source, unassigned.rows]);
   const filters = useMemo(() => allFilters.filter((f) => filterKeys.includes(f.k)), [allFilters, filterKeys]);
   const kpis = (rs: LeadRow[]) => leadKpis(ws, rs).filter((k) => kpiKeys.includes(k.k));
   const { onEdit, modal } = useLeadEditor(ctx, toast);
@@ -251,7 +285,7 @@ export function PageBody({ mod, page }: { mod: string; page: string }) {
     if (page === "custom-leads") return <CustomLeadsPage />;
     if (page === "unassigned") {
       const isAmbassadorOnly = ws.roles.includes("ambassador") && !ws.roles.some((r) => r === "admin" || r === "sales_executive" || r === "sales_manager" || r === "consultant");
-      return isAmbassadorOnly ? <LeadPage pid="sales-leads" rows={live.filter((r) => r.product !== "UNCATEGORIZED")} sort={{ k: "score", dir: -1 }} /> : <LeadPage pid="sales-unassigned" rows={ws.unassignedRows} sort={{ k: "createdAt", dir: -1 }} />;
+      return isAmbassadorOnly ? <LeadPage pid="sales-leads" rows={live.filter((r) => r.product !== "UNCATEGORIZED")} sort={{ k: "score", dir: -1 }} /> : <UnassignedLeadsPage />;
     }
     if (page === "uncategorized") {
       const isAmbassadorOnly = ws.roles.includes("ambassador") && !ws.roles.some((r) => r === "admin" || r === "sales_executive" || r === "sales_manager" || r === "consultant");
