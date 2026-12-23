@@ -28,11 +28,11 @@ export function CrmLeadsHost({ initial }: { initial: Workspace }) {
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     route: { module: "sales", page: "leads" }, go: (r) => { window.location.href = `/crm/${r.module}/${r.page ?? ""}`; },
     openLead: (r) => router.push(`/leads/${r.leadId}`),
-    patchRows, refresh: async () => { router.refresh(); },
+    patchRows, refresh: async () => { router.refresh(); }, ensureFull: () => {},
   };
   return <div className="crm2 crm-u mm-leads-embed">
     <PortalCtx.Provider value={portal}><ToastHost><CrmCtx.Provider value={ctx}>
-      <LeadPage pid="mm-leads" rows={ws.rows} sort={{ k: "score", dir: -1 }} initialQ={params.get("q") ?? ""} />
+      <LeadPage pid="mm-leads" rows={ws.full === false ? [] : ws.rows} sort={{ k: "score", dir: -1 }} initialQ={params.get("q") ?? ""} server={ws.full === false ? "all" : undefined} />
     </CrmCtx.Provider></ToastHost></PortalCtx.Provider>
     <div ref={setPortal} />
   </div>;

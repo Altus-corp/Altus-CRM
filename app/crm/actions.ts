@@ -54,9 +54,28 @@ type Target = { leadId: string; assignmentId: string };
 export type ActionResult = { ok: boolean; message: string; done?: number };
 const fd = (o: Record<string, string>) => { const f = new FormData(); Object.entries(o).forEach(([k, v]) => f.set(k, v)); return f; };
 
-export async function refreshWorkspace() {
+export async function refreshWorkspace(opts: { lite?: boolean } = {}) {
   const user = await requireUser();
-  return loadWorkspace(user);
+  return loadWorkspace(user, { lite: !!opts.lite });
+}
+
+/** Every active product row of one lead that this person may see, built as the workspace builds them — for a
+ * lead opened from a list that loaded its own leads (its other products, the product switcher). */
+export async function v2LeadRowsFor(leadId: string): Promise<LeadRow[]> {
+  const user = await requireUser();
+  const isAdmin = user.roles.includes("admin");
+  const isAmbassadorOnly = user.roles.includes("ambassador") && !isAdmin && !user.roles.some((r) => ["sales_executive", "sales_manager", "consultant"].includes(r));
+  if (isAmbassadorOnly || !leadId) return [];
+  const isMarketingOnly = !isAdmin && !user.roles.some((r) => ["sales_executive", "sales_manager", "consultant"].includes(r));
+  const db = createAdminClient();
+  let q = db.from("lead_product_assignments").select("id, assigned_to").eq("is_active", true).eq("lead_id", leadId);
+  if (!isAdmin && !isMarketingOnly) {
+    const defs = await loadWorkspace(user, { assignmentIds: [] });
+    q = q.in("assigned_to", defs.scope.length ? defs.scope : ["00000000-0000-0000-0000-000000000000"]);
+  }
+  const { data } = await q.order("created_at");
+  const ids = (data ?? []).map((r) => String(r.id));
+  return ids.length ? (await loadWorkspace(user, { assignmentIds: ids })).rows : [];
 }
 
 /** One page of Unassigned Leads, newest first in a stable order, for the Unassigned Leads page — loaded when
@@ -74,7 +93,7 @@ export async function v2UnassignedLeadsPage(from: number, size = 1000) {
  * leads (public.crm2_lead_page) and counts them (public.crm2_lead_counts), and the rows come back built exactly
  * as the workspace builds them. Only lists switched over use this; today that's Unassigned Leads. */
 export type ListFilterValue = string[] | { period: string; from?: string; to?: string };
-/** unassigned | leads (Leads Master) | focus | team | follow-ups | uncategorized | dnd | product:CODE (product:ALL = every live lead) */
+/** unassigned | all (every lead this person may see: Marketing Manager's Leads) | leads (Leads Master) | focus | team | follow-ups | uncategorized | dnd | product:CODE (product:ALL = every live lead) */
 export type LeadListQuery = { list: string; f: Record<string, ListFilterValue>; kpi: string | null; q: string; offset: number; limit: number };
 export type LeadListCounts = { rows: number; leads: number; buckets: Record<string, number>; overdue: number; uncalled: number; sources: string[]; stages: Record<string, number> };
 export async function v2LeadList(query: LeadListQuery): Promise<{ rows: LeadRow[]; next: number | null; counts: LeadListCounts | null }> {
@@ -94,6 +113,7 @@ export async function v2LeadList(query: LeadListQuery): Promise<{ rows: LeadRow[
   const list = String(query.list);
   let base: Record<string, unknown>; let sort = "created", dir = "desc";
   if (list === "unassigned") base = { scope_all: true, unassigned: true };
+  else if (list === "all") { base = { ...scope }; sort = "score"; }
   else if (list === "leads") { base = { ...scope, ...live, products: activeProducts }; sort = "score"; }
   else if (list === "focus") { base = { ...scope, ...live, focused_on: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()) }; sort = "score"; }
   else if (list === "team") base = { ...scope, ...live, owner_set: true };

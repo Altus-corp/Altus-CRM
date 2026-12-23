@@ -27,6 +27,7 @@ import type { LeadRow, ResolutionDef } from "@/app/lib/crm2/types";
 import { v2AddAttachment, v2AddDecisionMakerContact, v2AddNote, v2AddProduct, v2ChangeLeadType, v2CreateProposal, v2GrantActivityHistoryAccess, v2LeadChannelPartners, v2LeadProductAssignments, v2RemoveProduct, v2LogProposalWhatsAppShare, v2RequestActivityHistoryAccess, v2ResyncMergedLeadHistory, v2SetLeadPhoto, v2SetProposalApproval, v2SyncLeadCalls, v2UpdateBant, v2UpdateField, v2UpdateNote } from "@/app/crm/actions";
 import { addNatureOfBusinessOption } from "@/app/dashboard/leads/actions";
 import { useCrm } from "@/components/crm2/context";
+import { useSameLeadRows } from "@/components/crm2/lead-rows";
 import { assignableOpts, canAssignOwner, dialLead } from "@/components/crm2/leads";
 import { ProposalEmailModal } from "@/components/crm2/ProposalEmailModal";
 import { Avatar, Icon, Pill, Popover, Win, cap, fdate, fdt, toneStyle, usePop, useToast } from "@/components/crm2/ui";
@@ -92,6 +93,7 @@ export function LeadScreen({ row, list, position, onClose, onNav, emails, backHr
   const ctx = useCrm(); const { ws } = ctx; const toast = useToast();
   const [draftPatch, setDraftPatch] = useState<Partial<LeadRow>>({});
   const l = draft ? { ...row, ...draftPatch } : (ws.rows.find((x) => x.id === row.id) ?? row); const b = BUCKET[l.bucket]; const miss = missingFields(ws, l);
+  const sameLead = useSameLeadRows(ws, l, draft);
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("overview"); const [actsFor, setActsFor] = useState<{ key: string; data: Activity[]; restriction: HistoryRestriction } | null>(null); const actKey = `${l.id}:${tab}`; const acts = actsFor?.key === actKey ? actsFor.data : null; const historyRestriction = actsFor?.key === actKey ? actsFor.restriction : null; const [activitiesNonce, setActivitiesNonce] = useState(0); const [historyBusy, setHistoryBusy] = useState(false); const [grantRange, setGrantRange] = useState({ from: "", to: "" }); const [note, setNote] = useState(""); const [editingNoteId, setEditingNoteId] = useState<string | null>(null); const [editingNoteText, setEditingNoteText] = useState(""); const [calendarFor, setCalendarFor] = useState<{ title: string; note: string; when: string } | null>(null); const [dialling, setDialling] = useState(false); const [gmeetOpen, setGmeetOpen] = useState(false); const [zoomOpen, setZoomOpen] = useState(false); const [photoBusy, setPhotoBusy] = useState(false); const [mergeOpen, setMergeOpen] = useState(false); const [resyncing, setResyncing] = useState(false);
   const [syncingCalls, setSyncingCalls] = useState(false);
   const [showAllActs, setShowAllActs] = useState(false);
@@ -172,7 +174,7 @@ export function LeadScreen({ row, list, position, onClose, onNav, emails, backHr
       const uploaded = await uploadLeadAttachment(l.leadId, l.id, file);
       const r = await v2SetLeadPhoto(l.leadId, l.id, uploaded.url);
       toast(r.message);
-      if (r.ok) ctx.patchRows(ws.rows.filter((row) => row.phone === l.phone).map((row) => row.id), { photo: uploaded.url });
+      if (r.ok) ctx.patchRows([...new Set([...ws.rows.filter((row) => row.phone === l.phone), ...sameLead].map((row) => row.id))], { photo: uploaded.url });
     } catch (e) { toast(e instanceof Error ? e.message : "Unable to upload photo."); } finally { setPhotoBusy(false); }
   };
   // Confirmed authority defers the save until the decision-maker form is submitted — picking it just
@@ -207,7 +209,7 @@ export function LeadScreen({ row, list, position, onClose, onNav, emails, backHr
       if (dmForm.markPrimary) {
         Object.assign(patch, { name: decisionMakerName, first: dmForm.firstName.trim(), last: dmForm.lastName.trim(), phone: dmForm.phone.trim() || l.phone, email: dmForm.email.trim() || l.email });
       }
-      ctx.patchRows(ws.rows.filter((r) => r.leadId === l.leadId).map((r) => r.id), patch);
+      ctx.patchRows(sameLead.map((r) => r.id), patch);
       if (dmForm.markPrimary) ctx.refresh();
     }
     else { const el = bantRefs.current[dmPrompt.field]; if (el) el.value = dmPrompt.prevValue; }
@@ -294,7 +296,7 @@ export function LeadScreen({ row, list, position, onClose, onNav, emails, backHr
   const channelPartnerColumn = draft ? undefined : ws.columns.find((c) => isChannelPartnerColumn({ field_key: c.key, label: c.label }));
   const hasChannelPartnerColumn = !!channelPartnerColumn;
   useEffect(() => { if (draft || !hasChannelPartnerColumn) return; let live = true; v2LeadChannelPartners(l.leadId).then((r) => live && setCp(r)).catch(() => live && setCp({ ids: [], names: "" })); return () => { live = false; }; }, [draft, l.leadId, hasChannelPartnerColumn]);
-  const others = draft ? [l] : ws.rows.filter((x) => x.leadId === l.leadId);
+  const others = sameLead;
   const curProduct = ws.products.find((p) => p.code === l.product);
   // Resolutions scoped to this lead's product (lead_product_resolutions) — fails open to every
   // resolution when a product has no mapping configured yet, and always keeps the lead's current
@@ -412,7 +414,7 @@ export function LeadScreen({ row, list, position, onClose, onNav, emails, backHr
   // The new lead screen's sidebar card already shows the avatar/name/company/pills, so the title bar only
   // needs the multi-product switcher when it's actually useful (more than one product on this lead) — never
   // the plain repeat of info the sidebar already has.
-  const productSwitcher = productList && productList.length > 1 ? <span className="lead-product-pills" aria-label="Lead products">{productList.map((p) => { const target = ws.rows.find((r) => r.id === p.id); const selected = p.id === l.id; return <button type="button" key={p.id} className={`lead-product-pill ${selected ? "selected" : ""}`} aria-pressed={selected} disabled={!p.canRemove || !target} title={!p.canRemove ? "Assigned to another user" : !target ? "Assignment is not loaded" : `View ${displayProductCode(p.code)}`} onClick={() => { if (target) onNav(target); }}>{displayProductCode(p.code)}</button>; })}</span> : null;
+  const productSwitcher = productList && productList.length > 1 ? <span className="lead-product-pills" aria-label="Lead products">{productList.map((p) => { const target = sameLead.find((r) => r.id === p.id); const selected = p.id === l.id; return <button type="button" key={p.id} className={`lead-product-pill ${selected ? "selected" : ""}`} aria-pressed={selected} disabled={!p.canRemove || !target} title={!p.canRemove ? "Assigned to another user" : !target ? "Assignment is not loaded" : `View ${displayProductCode(p.code)}`} onClick={() => { if (target) onNav(target); }}>{displayProductCode(p.code)}</button>; })}</span> : null;
 
   // ---------- Marketing Manager layout ----------
   const colKey = (label: string) => ws.columns.find((c) => normal(c.label) === label)?.key ?? "";

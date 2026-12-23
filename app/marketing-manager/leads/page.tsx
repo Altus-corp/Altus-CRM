@@ -10,5 +10,6 @@ export const instant = false;
 export default async function Page() {
   await connection();
   const user = await requireUser();
-  return <LeadsPage ws={forLeadTable(await loadWorkspace(user))} />;
+  // The table asks the database for its leads page by page (v2LeadList), so the lead rows aren't loaded here.
+  return <LeadsPage ws={forLeadTable(await loadWorkspace(user, { lite: true }))} />;
 }

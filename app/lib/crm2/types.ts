@@ -83,6 +83,12 @@ export type Workspace = {
   unassignedRows: LeadRow[];
   /** How many active product assignments have no owner yet (the Unassigned Leads count in the sidebar). */
   unassignedCount: number;
+  /** false: loaded without the lead rows (rows, ambassadorManagedRows and ambAppointed are empty) so the page
+   * opens fast; pages that work over every lead (dashboards, My Customized Leads, ...) load the rest first.
+   * Absent on an older workspace means everything was loaded. */
+  full?: boolean;
+  /** With full false: the bell's counts, worked out in the database (new inbound leads, overdue follow-ups). */
+  bell?: { fresh: number; overdue: number };
   /** The CRM Sales Person managing this Ambassador's relationship — only populated for a pure Ambassador
    * viewer (classic CRM shows this as a persistent "Sales Person: X" badge in the header; see getAmbassadorOwner()). */
   ambassadorOwner: { label: string; phone: string | null } | null;

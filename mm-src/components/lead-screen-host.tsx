@@ -32,7 +32,7 @@ export function LeadScreenHost({ initial, leadId, nav, emails }: { initial: Work
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     route: { module: "sales", page: "leads" }, go: (r) => { window.location.href = `/crm/${r.module}/${r.page ?? ""}`; },
     openLead: (r) => router.push(`/leads/${r.leadId}`),
-    patchRows, refresh: async () => { router.refresh(); },
+    patchRows, refresh: async () => { router.refresh(); }, ensureFull: () => {},
   };
   // Previous / next come from the server (only this lead is sent to the browser): a stand-in row for each,
   // which opens that lead's own page.

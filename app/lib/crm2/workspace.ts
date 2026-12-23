@@ -34,12 +34,15 @@ async function pageAll<T>(build: (from: number, to: number) => PromiseLike<{ dat
  * workspace — used by v2UnassignedLeadsPage, so the Unassigned Leads page loads page by page. Every other
  * caller loads the workspace exactly as before. */
 /** `assignmentIds`: load just these lead rows (one page of a server-side list, plan step 3), in this order. */
-export async function loadWorkspace(user: User, opts: { unassignedPage?: { from: number; size: number }; assignmentIds?: string[] } = {}): Promise<Workspace> {
+/** `lite`: everything but the lead rows, for the first paint of a page (see Workspace.full). An Ambassador's
+ * own few rows still come. */
+export async function loadWorkspace(user: User, opts: { unassignedPage?: { from: number; size: number }; assignmentIds?: string[]; lite?: boolean } = {}): Promise<Workspace> {
   const page = opts.unassignedPage ?? (opts.assignmentIds ? { from: 0, size: opts.assignmentIds.length } : undefined);
   const db = createAdminClient();
   const warnings: string[] = [];
   const isAdmin = user.roles.includes("admin");
   const isAmbassadorOnly = user.roles.includes("ambassador") && !isAdmin && !user.roles.some((r) => SALES_ROLES.includes(r));
+  const lite = !!opts.lite && !isAmbassadorOnly && !page;
   const isMarketingOnly = !isAdmin && !user.roles.some((r) => SALES_ROLES.includes(r)) && !isAmbassadorOnly;
   const since60 = new Date(Date.now() - 60 * DAY).toISOString();
   // Same "who manages this Ambassador" lookup classic CRM uses for its header "Sales Person: X" badge.
@@ -152,7 +155,7 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
     const { data, error } = await db.from("lead_product_assignments").select(sel).eq("is_active", true).is("assigned_to", null)
       .order("created_at", { ascending: false }).order("id", { ascending: false }).range(page.from, page.from + page.size - 1);
     return { data: (data ?? []) as unknown as Raw[], error: error?.message ?? null };
-  })() : await pageAll<Raw>((from, to) => {
+  })() : lite ? { data: [] as Raw[], error: null as string | null } : await pageAll<Raw>((from, to) => {
     let q = db.from("lead_product_assignments").select(sel).eq("is_active", true);
     // PostgREST's or() can't reference an embedded/joined table's column (only top-level filters can), so
     // resolve the Ambassador's own-imported + channel-partner-tagged lead ids above, then filter on the
@@ -251,7 +254,7 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
    * (ambassador_relationship_managers), even if that specific lead/product is currently assigned to someone else.
    * Scoped to Ambassador Leads only — never merged into `rows`, so it can't inflate other tabs/dashboards/KPIs. */
   let ambassadorManagedRows: LeadRow[] = [];
-  if (!isAdmin && !isMarketingOnly && !isAmbassadorOnly) {
+  if (!isAdmin && !isMarketingOnly && !isAmbassadorOnly && !lite) {
     const managerScope = user.roles.includes("sales_manager") ? scope : [user.userId];
     const { data: relRows, error: relError } = await db.from("ambassador_relationship_managers").select("ambassador_id, crm_user_id").in("crm_user_id", managerScope);
     if (relError && !["42P01", "PGRST205"].includes((relError as { code?: string }).code ?? "")) warnings.push("Ambassador relationship managers: " + relError.message);
@@ -284,6 +287,17 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
   // v2UnassignedLeadsPage, since they can run to many thousands (a cap of the newest 5,000 used to hide older ones).
   // Only the count is loaded here, for the sidebar.
   const unassignedRows: LeadRow[] = [];
+  let bell: { fresh: number; overdue: number } | undefined;
+  if (lite) {
+    const lost = resolutions.filter((r) => r.bucket === "lost").map((r) => r.id);
+    const scoped = (q: ReturnType<typeof countQ>) => (isAdmin || isMarketingOnly ? q : q.in("assigned_to", scope));
+    const countQ = () => db.from("lead_product_assignments").select("id", { count: "exact", head: true }).eq("is_active", true);
+    const [freshRes, overdueRes] = await Promise.all([
+      scoped(countQ()).eq("is_new_inbound", true),
+      scoped(countQ()).lt("next_follow_up_at", new Date(Date.now() - DAY).toISOString()).or(lost.length ? `latest_resolution_id.is.null,latest_resolution_id.not.in.(${lost.join(",")})` : "id.not.is.null"),
+    ]);
+    bell = { fresh: freshRes.count ?? 0, overdue: overdueRes.count ?? 0 };
+  }
   const unassignedCount = isAmbassadorOnly ? 0 : (await db.from("lead_product_assignments").select("id", { count: "exact", head: true }).eq("is_active", true).is("assigned_to", null)).count ?? 0;
 
   /* meetings, references, ambassador appointments, ambassador lead inflow */
@@ -330,5 +344,5 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
   const lmsEnabledRoles = (lmsSettings?.enabled_roles ?? []) as AppRole[];
   const lms = { visible: Boolean(lmsSettings?.url) && user.roles.some((r) => lmsEnabledRoles.includes(r)), url: lmsSettings?.url ?? "" };
 
-  return { generatedAt: new Date().toISOString(), me: user.userId, roles: user.roles, displayName: user.displayName, scope, people, photos, products, resolutions, rows, ambassadorManagedRows, unassignedRows, unassignedCount, ambassadorOwner, myAgreementLink, calls: callEv, meetings, references, ambAppointed, ambLeads, ambassadorTargetLeads, targets, hygiene, columns, warnings, lms };
+  return { full: !lite, bell, generatedAt: new Date().toISOString(), me: user.userId, roles: user.roles, displayName: user.displayName, scope, people, photos, products, resolutions, rows, ambassadorManagedRows, unassignedRows, unassignedCount, ambassadorOwner, myAgreementLink, calls: callEv, meetings, references, ambAppointed, ambLeads, ambassadorTargetLeads, targets, hygiene, columns, warnings, lms };
 }

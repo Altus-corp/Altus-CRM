@@ -122,10 +122,10 @@ export function LeadPage({ pid, rows, group, sort, kanbanStages, trail, persistF
  * leads: the first 200 come at once, then more in pages of 200, up to LIST_MAX. Counts are for every matching
  * lead, not only the loaded ones. "Data hygiene" (filter and count) still runs over the loaded rows. */
 const LIST_MAX = 2000, LIST_PAGE = 200;
-function ServerLeadList({ list, pid, filters, kpis, table, trail }: { list: LeadListQuery["list"]; pid: string; rows: LeadRow[]; filters: FilterDef<LeadRow>[]; kpis?: (rows: LeadRow[]) => Kpi<LeadRow>[]; table: (rows: LeadRow[], q: string) => ReactNode; trail?: ReactNode; persistFilters?: boolean; initialQ?: string }) {
+function ServerLeadList({ list, pid, filters, kpis, table, trail, initialQ }: { list: LeadListQuery["list"]; pid: string; rows: LeadRow[]; filters: FilterDef<LeadRow>[]; kpis?: (rows: LeadRow[]) => Kpi<LeadRow>[]; table: (rows: LeadRow[], q: string) => ReactNode; trail?: ReactNode; persistFilters?: boolean; initialQ?: string }) {
   const { ws } = useCrm();
-  const [f, setF] = useState<FilterState>({}); const [q, setQ] = useState(""); const [k, setK] = useState<string | null>(null);
-  const [dq, setDq] = useState("");
+  const [f, setF] = useState<FilterState>({}); const [q, setQ] = useState(initialQ ?? ""); const [k, setK] = useState<string | null>(null);
+  const [dq, setDq] = useState(initialQ ?? "");
   useEffect(() => { const t = setTimeout(() => setDq(q), 350); return () => clearTimeout(t); }, [q]);
   const wire = useMemo(() => { const o: Record<string, ListFilterValue> = {}; for (const [key, v] of Object.entries(f)) if (key !== "hyg") o[key] = v instanceof Set ? [...v] : v; return o; }, [f]);
   // A kanban page's stage chips (st0, st1, ...) go to the database by stage name.
@@ -148,6 +148,10 @@ function ServerLeadList({ list, pid, filters, kpis, table, trail }: { list: Lead
     })().catch(() => { if (live) setState((cur) => ({ ...cur, key, done: true, failed: true })); });
     return () => { live = false; };
   }, [key, list, wire, serverKpi, dq]);
+  useEffect(() => {
+    const f = (e: Event) => { const { ids, patch } = (e as CustomEvent<{ ids: string[]; patch: Partial<LeadRow> }>).detail; setState((cur) => ({ ...cur, rows: cur.rows.map((r) => (ids.includes(r.id) ? { ...r, ...patch } : r)) })); };
+    window.addEventListener("crm2:rows-patched", f); return () => window.removeEventListener("crm2:rows-patched", f);
+  }, []);
   const cur = state.key === key ? state : { rows: [] as LeadRow[], counts: null, done: false, failed: false };
   // Choices for each chip come from the CRM's own lists, since only part of the leads is loaded.
   const defs = useMemo(() => filters.map((d): FilterDef<LeadRow> => {

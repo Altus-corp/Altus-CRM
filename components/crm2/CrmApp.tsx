@@ -6,7 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { DASHES, DEFAULT_DASH, PERIODS, dashesFor, modulesFor, primaryRole } from "@/app/lib/crm2/config";
 import * as M from "@/app/lib/crm2/metrics";
 import type { LeadRow, Workspace } from "@/app/lib/crm2/types";
-import { refreshWorkspace, v2ClaimLead, v2CreateAmbassadorLead, v2CreateLead } from "@/app/crm/actions";
+import { refreshWorkspace, v2ClaimLead, v2CreateAmbassadorLead, v2CreateLead, v2LeadRowsFor } from "@/app/crm/actions";
+import { isLiteRoute } from "@/app/lib/crm2/lite-routes";
 import { signOut } from "@/app/dashboard/actions";
 import { CrmCtx, useCrm, type Ctx, type Route } from "./context";
 import { TableQCtx } from "./DataTable";
@@ -61,12 +62,27 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
   // navigating away — openLead pushes a synthetic history entry for exactly this, and closeLead below
   // pops it again on any other way of closing (X, Escape, backdrop) so Back still works normally afterwards.
   useEffect(() => { const f = () => { if (lead) { setLead(null); return; } const [, , m, p] = location.pathname.split("/"); if (m) setRoute({ module: m, page: p ?? "" }); }; addEventListener("popstate", f); return () => removeEventListener("popstate", f); }, [lead]);
-  const refresh = useCallback(async () => { try { setWs(await refreshWorkspace()); toast("Data refreshed"); } catch { toast("Refresh failed"); } }, [toast]);
-  useEffect(() => { const t = setInterval(() => { refreshWorkspace().then(setWs).catch(() => {}); }, 5 * 60_000); return () => clearInterval(t); }, []);
-  const patchRows = useCallback((ids: string[], patch: Partial<LeadRow>) => setWs((w) => ({ ...w, rows: w.rows.map((r) => (ids.includes(r.id) ? { ...r, ...patch } : r)) })), []);
+  // A refresh keeps the workspace's kind: without the lead rows while only lead lists have been open.
+  const isFull = ws.full !== false;
+  const refresh = useCallback(async () => { try { setWs(await refreshWorkspace({ lite: !isFull })); toast("Data refreshed"); } catch { toast("Refresh failed"); } }, [toast, isFull]);
+  useEffect(() => { const t = setInterval(() => { refreshWorkspace({ lite: !isFull }).then(setWs).catch(() => {}); }, 5 * 60_000); return () => clearInterval(t); }, [isFull]);
+  // Pages other than the lead lists work over every lead, so they load the rest of the workspace first.
+  const [wantFull, setWantFull] = useState(false);
+  const ensureFull = useCallback(() => setWantFull(true), []);
+  const needFull = !isFull && (wantFull || !isLiteRoute(route.module, route.page));
+  useEffect(() => {
+    if (!needFull) return; let live = true;
+    refreshWorkspace().then((w) => { if (live) setWs(w); }).catch(() => { if (live) toast("Some data couldn't load. Refresh to try again."); });
+    return () => { live = false; };
+  }, [needFull, toast]);
+  // A list that loads its leads from the database (pages.tsx ServerLeadList) keeps its own rows, so it hears
+  // about each edit too (event "crm2:rows-patched").
+  const patchRows = useCallback((ids: string[], patch: Partial<LeadRow>) => { setWs((w) => ({ ...w, rows: w.rows.map((r) => (ids.includes(r.id) ? { ...r, ...patch } : r)) }));
+    const fix = (r: LeadRow) => (ids.includes(r.id) ? { ...r, ...patch } : r);
+    setLead((cur) => (cur ? { row: fix(cur.row), list: cur.list.map(fix) } : cur)); window.dispatchEvent(new CustomEvent("crm2:rows-patched", { detail: { ids, patch } })); }, []);
   const openLead = useCallback((row: LeadRow, list?: LeadRow[]) => { history.pushState({ crmLead: true }, "", location.pathname); setLead({ row, list: list ?? [row] }); }, []);
   const closeLead = useCallback(() => { setLead(null); if (history.state?.crmLead) history.back(); }, []);
-  const ctx: Ctx = { ws, role, canEdit, product, setProduct, period, setPeriod, route, go, openLead, patchRows, refresh };
+  const ctx: Ctx = { ws, role, canEdit, product, setProduct, period, setPeriod, route, go, openLead, patchRows, refresh, ensureFull };
 
   const mod = mods.find((m) => m.id === route.module) ?? mods[0];
   const items = sidebar(ctx, mod.id);
@@ -91,7 +107,7 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
         {ws.warnings.length > 0 && <div className="sample" style={{ flex: "none" }}>{ws.warnings.join(" · ")}</div>}
         {/* An open lead shows here, in place of the page (which stays loaded underneath, so its filters and scroll
             are kept), or full screen; see LeadWindow. */}
-        <div className="crm-pagebody">{isDash ? <DashArea key={dashId} dashId={dashId} lockDash={mod.id !== "dashboards"} onList={(t, r) => setListWin({ title: t, rows: r })} /> : <PageBody mod={mod.id} page={route.page} />}</div>
+        <div className="crm-pagebody">{ws.full === false && !isLiteRoute(route.module, route.page) ? <div style={{ padding: 40, textAlign: "center", color: "var(--muted)", fontSize: 13 }}>Loading…</div> : isDash ? <DashArea key={dashId} dashId={dashId} lockDash={mod.id !== "dashboards"} onList={(t, r) => setListWin({ title: t, rows: r })} /> : <PageBody mod={mod.id} page={route.page} />}</div>
         {lead && <LeadWindow row={lead.row} list={lead.list} onClose={closeLead} onNav={(row) => setLead({ row, list: lead.list })} />}
       </main></div>
     <nav className="mnav">{mobileTabs(role).map(([m, p, ic, l]) => <button key={l} className={route.module === m && (!p || route.page === p) ? "on" : ""} onClick={() => (m === "more" ? setSheet("modules") : go({ module: m, page: p || undefined }))}><Icon n={ic} s="l" />{l}</button>)}</nav>
@@ -156,7 +172,7 @@ function TitleBar({ title, module, focus, setFocus, onAdd }: { title: string; mo
     return () => { live = false; clearTimeout(t); };
   }, [qTrimmed]);
   const other = useMemo(() => { const s = q.trim().toLowerCase(); if (s.length < 2) return null; return { dashes: dashesFor(ws.roles).filter((d) => d.label.toLowerCase().includes(s)), people: ws.people.filter((p) => p.name.toLowerCase().includes(s)).slice(0, 4) }; }, [q, ws]);
-  const openHit = (r: GlobalLeadHit) => { pop.close(); const row = ws.rows.find((x) => x.id === r.assignmentId); if (row) ctx.openLead(row); else window.open(`/dashboard/leads?lead=${r.leadId}`, "_blank", "noopener"); };
+  const openHit = async (r: GlobalLeadHit) => { pop.close(); const row = ws.rows.find((x) => x.id === r.assignmentId) ?? (ws.full === false ? (await v2LeadRowsFor(r.leadId).catch(() => [])).find((x) => x.id === r.assignmentId) : undefined); if (row) ctx.openLead(row); else window.open(`/dashboard/leads?lead=${r.leadId}`, "_blank", "noopener"); };
   const claim = async (r: GlobalLeadHit, assigneeId?: string) => {
     const res = await v2ClaimLead(r.assignmentId, assigneeId); toast(res.message);
     if (res.ok) { setHitsFor((cur) => cur ? { ...cur, data: cur.data.map((h) => (h.assignmentId === r.assignmentId ? { ...h, assignedToId: assigneeId ?? ws.me, assignedToName: "You" } : h)) } : cur); ctx.refresh(); }
@@ -203,7 +219,8 @@ function TitleBar({ title, module, focus, setFocus, onAdd }: { title: string; mo
 /** Bell + avatar (with their popovers) — shared so mobile's .m-top row and desktop's .tbar can each show their own copy. */
 function AccountMenu() {
   const ctx = useCtx(); const { ws } = ctx; const pop = usePop();
-  const overdue = ws.rows.filter((r) => M.isLive(r) && r.nextFollowUp && (M.daysSince(r.nextFollowUp) ?? 0) > 0); const fresh = ws.rows.filter((r) => r.isNew);
+  // Without the lead rows, the counts come worked out from the database (Workspace.bell).
+  const overdue = ws.full === false ? { length: ws.bell?.overdue ?? 0 } : ws.rows.filter((r) => M.isLive(r) && r.nextFollowUp && (M.daysSince(r.nextFollowUp) ?? 0) > 0); const fresh = ws.full === false ? { length: ws.bell?.fresh ?? 0 } : ws.rows.filter((r) => r.isNew);
   return <div className="acct">
     <button className="ib" onClick={(e) => pop.open(e.currentTarget, "bell")}><Icon n="bell" />{fresh.length + overdue.length > 0 && <span className="dot">{fresh.length + overdue.length}</span>}</button>
     <button className="avatar" aria-label={ws.displayName} onClick={(e) => pop.open(e.currentTarget, "me")} style={ws.photos[ws.me] ? { backgroundImage: `url(${ws.photos[ws.me]})`, backgroundSize: "cover", backgroundPosition: "center", color: "transparent" } : undefined}>{ws.displayName.split(" ").map((x) => x[0]).slice(0, 2).join("").toUpperCase()}</button>
