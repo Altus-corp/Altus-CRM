@@ -178,10 +178,9 @@ export function registerRound4() {
 
   // ---------- contacts / suppression ----------
   route("DELETE", "contacts/:id", "Delete a contact and its list memberships (needs allow_delete; contacts with sent history are kept)", async ({ db, params, body }) => {
-    await requireApproval(db, "allow_delete", body); const id = uuid(params.id);
-    const [m] = await db.query<{ n: number }>("select count(*)::int n from messages where contact_id=$1", [id]);
-    if (m?.n) throw new HttpError(409, "This contact has email history; add it to do-not-send instead of deleting.");
-    await db.query("delete from contacts where id=$1", [id]); await audit(db, "contact.delete", "contact", id); return { ok: true };
+    // People are CRM leads now, and leads are deleted in the Altus CRM (which removes everything here about them too).
+    void db; void params; void body;
+    throw new HttpError(409, "Leads are deleted in the Altus CRM. Add this lead to DND if it shouldn't get emails.");
   });
   route("PATCH", "suppression/:email", "Edit a do-not-send entry {category?, remarks?}", async ({ db, params, body }) => {
     const r = await db.query("update suppression set category=coalesce($2,category), remarks=coalesce($3,remarks) where email=$1 returning email", [params.email.toLowerCase(), str(body.category, 40), str(body.remarks, 1000)]);

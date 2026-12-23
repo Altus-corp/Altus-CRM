@@ -43,8 +43,9 @@ async function setTags(db: Database, contactId: string, tags: string[], replace:
 }
 async function upsertCompany(db: Database, name: unknown) {
   if (!name) return null;
-  const [co] = await db.query<{ id: string }>("insert into companies(name) values ($1) on conflict(name) do update set name=excluded.name returning id", [String(name).slice(0, 200)]);
-  return co.id;
+  // Companies are the company names on CRM leads; this keeps the name so the id can be found again.
+  const [co] = await db.query<{ id: string | null }>("select marketing.company_id($1) id", [String(name).slice(0, 200)]);
+  return co?.id ?? null;
 }
 const csvCell = (v: unknown) => { const s = v == null ? "" : Array.isArray(v) ? v.join(",") : String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 

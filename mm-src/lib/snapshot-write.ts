@@ -28,28 +28,17 @@ export async function seedSenders(
 }
 
 async function writeContacts(tx: Sql, snapshot: Snapshot) {
+  // People are CRM leads: an email already on a lead keeps that lead as it is; a new one is added to the CRM
+  // (unassigned, out of round robin). Company names are kept so their ids can be found again.
   const companies = [...new Set(snapshot.contacts.map((row) => row.company).filter(Boolean))];
   await bulk(tx, companies, `
-    insert into companies(name) select value from jsonb_array_elements_text($1::jsonb) on conflict(name) do nothing
+    select marketing.company_id(value) from jsonb_array_elements_text($1::jsonb)
   `, (name) => name!);
   await bulk(tx, snapshot.contacts, `
     insert into contacts(email,first_name,last_name,full_name,phone,job_title,company_id,city,country,industry,source,likely_fit)
-    select r.email,r.first,r.last,r.name,r.phone,r.title,co.id,r.city,r.country,r.industry,r.source,r.fit
+    select r.email,r.first,r.last,r.name,r.phone,r.title,marketing.company_key(r.company),r.city,r.country,r.industry,r.source,r.fit
     from jsonb_to_recordset($1::jsonb) r(email text,first text,last text,name text,phone text,title text,
       company text,city text,country text,industry text,source text,fit text)
-    left join companies co on co.name=r.company
-    on conflict (email) do update set first_name=coalesce(contacts.first_name,excluded.first_name),
-      last_name=coalesce(contacts.last_name,excluded.last_name), full_name=coalesce(contacts.full_name,excluded.full_name),
-      phone=coalesce(contacts.phone,excluded.phone), job_title=coalesce(contacts.job_title,excluded.job_title),
-      company_id=coalesce(contacts.company_id,excluded.company_id), city=coalesce(contacts.city,excluded.city),
-      country=coalesce(contacts.country,excluded.country), industry=coalesce(contacts.industry,excluded.industry),
-      source=coalesce(contacts.source,excluded.source), likely_fit=coalesce(contacts.likely_fit,excluded.likely_fit)
-    where (contacts.first_name is null and excluded.first_name is not null) or (contacts.last_name is null and excluded.last_name is not null)
-      or (contacts.full_name is null and excluded.full_name is not null) or (contacts.phone is null and excluded.phone is not null)
-      or (contacts.job_title is null and excluded.job_title is not null) or (contacts.company_id is null and excluded.company_id is not null)
-      or (contacts.city is null and excluded.city is not null) or (contacts.country is null and excluded.country is not null)
-      or (contacts.industry is null and excluded.industry is not null) or (contacts.source is null and excluded.source is not null)
-      or (contacts.likely_fit is null and excluded.likely_fit is not null)
   `, (row) => row);
 }
 

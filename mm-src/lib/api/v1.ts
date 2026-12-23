@@ -330,10 +330,12 @@ route("POST", "lists/:id/members", "Add contacts to a list {contacts:[{email,fir
     seen.add(email);
     if (suppressed.has(email)) { skipped.push({ email, reason: "on do-not-send list" }); continue; }
     let companyId: string | null = null;
-    if (r.company) { const [co] = await db.query<{ id: string }>("insert into companies(name) values ($1) on conflict(name) do update set name=excluded.name returning id", [String(r.company).slice(0, 200)]); companyId = co.id; }
-    const [c] = await db.query<{ id: string; inserted: boolean }>(`insert into contacts(email,first_name,last_name,full_name,phone,job_title,company_id,city,source)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict(email) do update set updated_at=now() returning id,(xmax=0) inserted`,
-      [email, str(r.first_name, 100), str(r.last_name, 100), str(r.full_name ?? [r.first_name, r.last_name].filter(Boolean).join(" "), 200), str(r.phone, 40), str(r.job_title, 120), companyId, str(r.city, 100), source]);
+    if (r.company) { const [co] = await db.query<{ id: string | null }>("select marketing.company_id($1) id", [String(r.company).slice(0, 200)]); companyId = co?.id ?? null; }
+    // People are CRM leads: an email already on a lead uses that lead; a new one is added to the CRM (unassigned).
+    const [had] = await db.query<{ id: string }>("select id from contacts where email=$1 order by created_at, id limit 1", [email]);
+    const [c] = had ? [{ id: had.id, inserted: false }] : (await db.query<{ id: string }>(`insert into contacts(email,first_name,last_name,full_name,phone,job_title,company_id,city,source)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
+      [email, str(r.first_name, 100), str(r.last_name, 100), str(r.full_name ?? [r.first_name, r.last_name].filter(Boolean).join(" "), 200), str(r.phone, 40), str(r.job_title, 120), companyId, str(r.city, 100), source])).map((x) => ({ id: x.id, inserted: true }));
     if (c.inserted) created++;
     await applyAttrsTags(db, c.id, r);
     const ins = await db.query("insert into list_members(list_id,contact_id) values ($1,$2) on conflict do nothing returning list_id", [id, c.id]);
