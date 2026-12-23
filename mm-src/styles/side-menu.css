@@ -5,12 +5,15 @@
 .top-layout > .rd-frame { grid-row: 1; }
 .top-layout .rt-bar { top: 0; }
 
-.rd-rail { gap: 6px; padding: 13px 0 16px; }
-.rd-rail .rd-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; min-width: 0; }
-.rd-rail .rd-it { position: relative; width: 42px; height: 42px; flex: none; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--rd-card); color: var(--rd-ink-2); box-shadow: var(--rd-shadow); cursor: pointer; text-decoration: none; transition: transform .15s, background .15s, color .15s; }
-.rd-rail .rd-it:hover { transform: translateY(-1px) scale(1.04); color: var(--rd-ink); }
-.rd-rail .rd-it.on { background: var(--rd-active); color: var(--rd-active-ink); box-shadow: 0 8px 20px rgba(20,20,20,.22); }
-.rd-rail .rd-railtg { color: var(--rd-ink); }
+.rd-rail { gap: 4px; padding: 14px 0 16px; }
+.rd-rail .rd-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; min-width: 0; }
+/* Same sizes as the CRM's side menu (app/crm/crm-unified.css, "one side menu"): a 36px circle per item when
+   closed, a 36px pill when open, the open page in a black pill. Change both files together. */
+.rd-rail .rd-it { position: relative; width: 36px; height: 36px; flex: none; border-radius: 999px; border: 0; display: grid; place-items: center; background: transparent; color: var(--rd-ink-2); box-shadow: none; cursor: pointer; text-decoration: none; transition: background .15s, color .15s; }
+.rd-rail .rd-it:hover { background: rgba(20,20,20,.05); color: var(--rd-ink); }
+.rd-rail .rd-it.on { background: var(--rd-active); color: var(--rd-active-ink); font-weight: 600; }
+.rd-rail .rd-railtg { width: 32px; height: 32px; border-radius: 50%; background: var(--rd-card); box-shadow: var(--rd-shadow); color: var(--rd-ink); }
+.rd-rail .rd-railtg:hover { background: var(--rd-card); transform: translateY(-1px); }
 .rd-rail .rd-logout:hover { color: var(--mm-red); }
 .rd-rail .rd-sp { margin-top: auto; }
 .rd-rail .rd-rl { display: none; }
@@ -22,15 +25,17 @@
 .rd-rail .search-pop { left: calc(100% + 12px); right: auto; top: 0; }
 .rd-rail .bell-panel { left: calc(100% + 12px); right: auto; top: auto; bottom: 0; z-index: 60; }
 .rd-brand { display: flex; align-items: center; gap: 9px; min-width: 0; color: var(--rd-ink); text-decoration: none; }
-.rd-brand .brand-logo { width: 32px; height: 32px; flex: none; border-radius: 50%; border: 0; padding: 3px; background: var(--rd-card); box-shadow: var(--rd-shadow); object-fit: contain; }
+.rd-brand .brand-logo { width: 30px; height: 30px; flex: none; border-radius: 50%; border: 0; padding: 3px; background: var(--rd-card); box-shadow: var(--rd-shadow); object-fit: contain; }
 .rd-brand strong { font-size: 14.5px; font-weight: 650; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 @media (min-width: 801px) {
   .top-layout { transition: grid-template-columns .2s; }
-  .top-layout.side-open { grid-template-columns: 220px minmax(0, 1fr); }
-  .rd-rail.open { align-items: stretch; padding-left: 14px; padding-right: 8px; }
-  .rd-rail.open .rd-it { width: auto; height: 40px; border-radius: 999px; display: flex; align-items: center; justify-content: flex-start; gap: 11px; padding: 0 14px; font: 550 13.5px/1 var(--mm-font); }
-  .rd-rail.open .rd-railtg { width: 42px; height: 42px; padding: 0; justify-content: center; }
+  .top-layout { grid-template-columns: 60px minmax(0, 1fr); }
+  .top-layout.side-open { grid-template-columns: 212px minmax(0, 1fr); }
+  .rd-rail.open { align-items: stretch; padding-left: 10px; padding-right: 10px; }
+  .rd-rail.open .rd-it { width: auto; height: 36px; border-radius: 999px; display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 0 12px; font: 500 13px/1 var(--mm-font); }
+  .rd-rail.open .rd-it.on { font-weight: 600; }
+  .rd-rail.open .rd-railtg { width: 32px; height: 32px; padding: 0; justify-content: center; }
   .rd-rail.open .rd-me { padding-left: 6px; }
   .rd-rail.open .rd-it:hover { transform: none; }
   .rd-rail.open .rd-rl { display: inline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

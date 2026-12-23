@@ -227,3 +227,23 @@
 .crm2.crm-u .side-tg:hover { transform: translateY(-1px); }
 .crm2.crm-u .side.mini .side-h { padding-left: 13px; padding-right: 13px; }
 .crm2.crm-u .side.mini .side-h .mark { display: none; }
+
+/* ---------- one side menu for the CRM and Marketing Manager ----------
+   The same sizes as Marketing Manager's menu (mm-src/styles/side-menu.css): 212px open, 60px closed; the
+   open/close button a 32px circle at the top left; every item a 36px pill (a 36px circle when closed), 13px
+   text, the open page in a black pill. Change both files together. */
+.crm2.crm-u { --side: 212px; }
+.crm2.crm-u .side.mini { width: 60px; }
+.crm2.crm-u .side-h { padding: 14px 12px 10px; gap: 10px; }
+.crm2.crm-u .side-h .mark { width: 30px; height: 30px; }
+.crm2.crm-u .side-h b { font-size: 14.5px; font-weight: 650; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crm2.crm-u .side-tg { width: 32px; height: 32px; }
+.crm2.crm-u .nav { padding: 2px 10px 10px; }
+.crm2.crm-u .ni { height: 36px; padding: 0 12px; gap: 10px; border-radius: 999px; font-size: 13px; font-weight: 500; margin: 2px 0; }
+.crm2.crm-u .ni svg { width: 18px; height: 18px; flex: none; }
+.crm2.crm-u .ni.on { font-weight: 600; }
+.crm2.crm-u .sub .ni { height: 32px; font-size: 12.5px; }
+.crm2.crm-u .side.mini .side-h { justify-content: center; padding-left: 0; padding-right: 0; }
+.crm2.crm-u .side.mini .nav, .crm2.crm-u .side.mini .side-f { padding-left: 12px; padding-right: 12px; }
+.crm2.crm-u .side.mini .ni { width: 36px; padding: 0; justify-content: center; }
+.crm2.crm-u .side-f { padding: 8px 10px 12px; }

@@ -1,0 +1,26 @@
+/* One page layout for Marketing Manager and the CRM. Marketing Manager's pages used their own spacing (a centred
+   1440px column under a full-width tab row, and 40px titles), so the tab row and the page didn't line up with each
+   other or with the CRM. Now, as in the CRM (app/crm/crm-unified.css: .main, .crumb):
+   - the tab row and the page share one left edge and fill the width;
+   - the page title is the CRM's title size;
+   - cards and tables keep their own look. */
+@media (min-width: 801px) {
+  .top-layout .subnav { padding: 12px 18px 0; }
+  .top-layout .main-content { max-width: none; margin: 0; padding: 14px 18px 40px; gap: 14px; }
+}
+.page-heading, .rd-heading { align-items: center; gap: 12px; }
+.page-heading h1, .rd-title h1 { font-size: 18px; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; }
+.page-heading p, .rd-title p { font-size: 12.5px; margin-top: 2px; }
+
+/* Buttons and pills the same shape and size as the CRM's (.btn in app/crm/crm-unified.css): 32px pills,
+   12.5px text; small ones 27px. */
+.rd-pill { height: 32px; padding: 0 13px; gap: 7px; font-size: 12.5px; font-weight: 600; }
+.rd-select { padding: 0 4px 0 2px; }
+.rd-select select { height: 30px; font-size: 12.5px; }
+.rd-pill-danger { color: var(--mm-red); }
+.rd-round { width: 32px; height: 32px; }
+.btn { height: 32px; padding: 0 13px; font-size: 12.5px; }
+.btn-sm { height: 27px; padding: 0 10px; font-size: 11.8px; }
+.rd-pill, .rd-pill-dark { cursor: pointer; border: 0; }
+.btn:not(.btn-primary):not(.btn-gold):not(.btn-dark) { border: 0; background: var(--rd-card); box-shadow: var(--rd-shadow); }
+.btn-primary, .btn-gold, .btn-dark { border: 0; }

@@ -99,7 +99,7 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
     <div className="body">
       {/* The open/close button sits at the menu's top left; the choice is kept in this browser and shared with
           Marketing Manager's side menu. */}
-      <aside className={`side ${sideMini ? "mini" : ""}`}><div className="side-h"><button type="button" className="side-tg" title={sideMini ? "Expand menu" : "Collapse menu"} aria-label={sideMini ? "Expand menu" : "Collapse menu"} aria-expanded={!sideMini} onClick={toggleSide}><Icon n={sideMini ? "menu" : "chevl"} /></button><span className="mark"><Icon n={mod.icon} /></span><b>{mod.label.toUpperCase()}</b></div>
+      <aside className={`side ${sideMini ? "mini" : ""}`}><div className="side-h"><button type="button" className="side-tg" title={sideMini ? "Expand menu" : "Collapse menu"} aria-label={sideMini ? "Expand menu" : "Collapse menu"} aria-expanded={!sideMini} onClick={toggleSide}><Icon n={sideMini ? "menu" : "chevl"} /></button><span className="mark"><Icon n={mod.icon} /></span><b>{mod.label}</b></div>
         <nav className="nav"><Nav items={items} cur={route.page} pick={(id) => go({ module: mod.id, page: id })} /></nav>
         <div className="side-f"><Link className="ni" href="/dashboard"><Icon n="ext" /><span className="nl">Classic CRM</span></Link></div></aside>
       <main className="main">

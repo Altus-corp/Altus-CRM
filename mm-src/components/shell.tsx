@@ -80,7 +80,7 @@ function AppShell({ children }: { children: ReactNode }) {
   const [search, setSearch] = useState(false); const [term, setTerm] = useState("");
   // Side menu open (icons with names) or closed (icons only). One choice for Marketing Manager and the CRM, kept in
   // this browser; closed until the person opens it.
-  const [sideMini, setSideMini] = useSideMini(true);
+  const [sideMini, setSideMini] = useSideMini(false); // open by default, as in the CRM
   const sideOpen = !sideMini;
   const toggleSide = () => setSideMini(!sideMini);
   useEffect(() => { setLastRead(Number(localStorage.getItem(LAST_READ) ?? 0)); setLastAlert(Number(localStorage.getItem(LAST_ALERT) ?? 0)); }, []);

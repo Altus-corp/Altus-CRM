@@ -21,6 +21,7 @@ import "@mm/styles/drill.css";
 import "@mm/styles/mobile.css";
 import "@mm/styles/crm-bar.css";
 import "@mm/styles/side-menu.css";
+import "@mm/styles/align.css";
 import "@/app/crm/crm-unified.css";
 import "@mm/styles/crm-leads-embed.css";
 

@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import { Responsive, WidthProvider, type Layout } from "react-grid-layout";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Funnel, FunnelChart, LabelList, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, fmt, uid, useApi } from "@mm/lib/client";
-import { PageHeader } from "@mm/components/shell";
 import { Icon } from "@mm/components/ui";
 
 const Grid = WidthProvider(Responsive);
@@ -63,24 +62,23 @@ export function DashboardsPage() {
     setDirty(true); setAdding(null);
   };
   return <>
-    <PageHeader title="Dashboards" description="Build your own views from live data. Drag, resize and filter widgets.">
-      {dash && edit && <button className="btn btn-gold" onClick={() => setAdding({ id: uid(), type: "kpi", title: "", metric: "sent_total" })}><Icon name="plus" size={14} /> Add widget</button>}
-      {dash && (edit ? <button className="btn btn-primary" onClick={save}>{dirty ? "Save layout" : "Done"}</button> : <button className="btn" onClick={() => setEdit(true)}>Edit dashboard</button>)}
-      <button className="btn" onClick={createBlank}><Icon name="plus" size={14} /> New dashboard</button>
-    </PageHeader>
+    {/* One row, like the Overview: the title and which dashboard on the left, its tools on the right. */}
+    <div className="rd-heading">
+      <div className="rd-title"><h1>Dashboards</h1>
+        {list.data && list.data.length > 0 && <label className="rd-pill rd-select"><select id="dash-pick" value={active ?? ""} onChange={(e) => setActive(e.target.value)} aria-label="Dashboard">{list.data.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}
+      </div>
+      <div className="rd-actions">
+        {dash && <button className="rd-pill" onClick={async () => { const name = prompt("Rename dashboard", dash.name); if (!name) return; await api("dashboards/" + dash.id, { method: "PUT", body: { name, theme: dash.theme, widgets: dash.widgets, layout: dash.layout } }); setDash({ ...dash, name }); list.reload(); }}>Rename</button>}
+        {dash && <button className="rd-pill rd-pill-danger" onClick={async () => { if (!confirm(`Delete “${dash.name}”?`)) return; try { await api("dashboards/" + dash.id, { method: "DELETE", body: { approve: true } }); setActive(null); setDash(null); list.reload(); } catch (e) { alert((e as Error).message); } }}>Delete</button>}
+        {list.data && list.data.length > 0 && list.data.every((d) => d.name !== "Campaign overview") && <button className="rd-pill" onClick={createDefault}>+ Campaign overview</button>}
+        {dash && edit && <label className="rd-pill rd-select"><select value={dash.theme} onChange={(e) => { setDash({ ...dash, theme: e.target.value }); setDirty(true); }} aria-label="Theme"><option value="forest">Forest theme</option><option value="gold">Gold theme</option><option value="ink">Ink theme</option></select></label>}
+        {dash && edit && <button className="rd-pill" onClick={() => setAdding({ id: uid(), type: "kpi", title: "", metric: "sent_total" })}><Icon name="plus" size={14} /> Add widget</button>}
+        {dash && (edit ? <button className="rd-pill rd-pill-dark" onClick={save}>{dirty ? "Save layout" : "Done"}</button> : <button className="rd-pill" onClick={() => setEdit(true)}>Edit dashboard</button>)}
+        <button className="rd-pill rd-pill-dark" onClick={createBlank}>New dashboard <Icon name="plus" size={14} /></button>
+      </div>
+    </div>
     {list.data && list.data.length === 0 && <div className="card stack"><h3>No dashboards yet</h3><p>Start with a “Campaign overview” built from your real campaign data, or a blank one.</p>
       <div className="row"><button className="btn btn-primary" onClick={createDefault}>Create “Campaign overview”</button><button className="btn" onClick={createBlank}>Blank dashboard</button></div></div>}
-    {list.data && list.data.length > 0 && <div className="row between" style={{ marginBottom: 12 }}>
-      <div className="dash-select">
-        <label className="small muted" htmlFor="dash-pick">Dashboard</label>
-        <select id="dash-pick" className="input" style={{ minWidth: 240, fontWeight: 600 }} value={active ?? ""} onChange={(e) => setActive(e.target.value)}>{list.data.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
-        {dash && <button className="btn btn-sm" onClick={async () => { const name = prompt("Rename dashboard", dash.name); if (!name) return; await api("dashboards/" + dash.id, { method: "PUT", body: { name, theme: dash.theme, widgets: dash.widgets, layout: dash.layout } }); setDash({ ...dash, name }); list.reload(); }}>Rename</button>}
-        {dash && <button className="btn btn-sm btn-danger" onClick={async () => { if (!confirm(`Delete “${dash.name}”?`)) return; try { await api("dashboards/" + dash.id, { method: "DELETE", body: { approve: true } }); setActive(null); setDash(null); list.reload(); } catch (e) { alert((e as Error).message); } }}>Delete</button>}
-        {list.data.every((d) => d.name !== "Campaign overview") && <button className="btn btn-sm" onClick={createDefault}>+ Campaign overview</button>}
-      </div>
-      {dash && edit && <div className="row">
-        <select className="input" value={dash.theme} onChange={(e) => { setDash({ ...dash, theme: e.target.value }); setDirty(true); }}><option value="forest">Forest theme</option><option value="gold">Gold theme</option><option value="ink">Ink theme</option></select></div>}
-    </div>}
     {dash && dash.widgets.length === 0 && <div className="card stack" style={{ minHeight: 160, alignItems: "flex-start" }}><h3 style={{ margin: 0 }}>“{dash.name}” has no widgets yet</h3><p className="muted" style={{ margin: 0 }}>Add a widget to show live numbers, charts or tables from your real data.</p>
       <button className="btn btn-primary" onClick={() => { setEdit(true); setAdding({ id: uid(), type: "kpi", title: "", metric: "sent_total" }); }}><Icon name="plus" size={14} /> Add widget</button></div>}
     {dash && <div className={"theme-" + dash.theme}>
