@@ -31,7 +31,5 @@ Marketing Manager is now part of the CRM app, the same way the LMS is:
 - `marketing-manager/` still holds the original app exactly as it runs on marketing.altuscorp.in, as the reference copy.
   The CRM's TypeScript and ESLint skip that folder.
 
-## Not done yet (each step needs a yes first)
-1. Point `MM_DATABASE_URL` at the Supabase `marketing` schema.
-2. Copy the data from Neon.
-3. Link CRM leads with Marketing Manager contacts, and the do-not-contact lists.
+## Status
+See `docs/marketing-manager-go-live.md` for what is done, the database changes already applied, Vercel settings, go-live steps and known gaps.
