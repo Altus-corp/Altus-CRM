@@ -20,8 +20,8 @@ type Alert = { id: number; kind: string; severity: string; account: string | nul
 type Mod = { key: string; label: string; icon: IconName; href: string; match: string[]; sub?: { href: string; label: string }[] };
 const modules: Mod[] = [
   { key: "home", label: "Home", icon: "dashboard", href: "/", match: ["/", "/activity", "/dashboards"], sub: [{ href: "/", label: "Overview" }, { href: "/activity", label: "Live activity" }, { href: "/dashboards", label: "Dashboards" }] },
-  { key: "email", label: "Email", icon: "mail", href: "/campaigns", match: ["/campaigns", "/templates", "/contacts", "/accounts", "/sending"], sub: [
-    { href: "/campaigns", label: "Campaigns" }, { href: "/sending", label: "Sending" }, { href: "/templates", label: "Templates" }, { href: "/contacts", label: "Contacts" }, { href: "/accounts", label: "Sending accounts" }] },
+  { key: "email", label: "Email", icon: "mail", href: "/campaigns", match: ["/campaigns", "/templates", "/contacts", "/leads", "/accounts", "/sending"], sub: [
+    { href: "/campaigns", label: "Campaigns" }, { href: "/sending", label: "Sending" }, { href: "/templates", label: "Templates" }, { href: "/leads", label: "Leads" }, { href: "/accounts", label: "Sending accounts" }] },
   { key: "social", label: "Social", icon: "share", href: "/social", match: ["/social"], sub: [
     { href: "/social?tab=compose", label: "Compose" }, { href: "/social?tab=queue", label: "Buffer posts" }, { href: "/social?tab=sent", label: "Sent" }, { href: "/social?tab=reports", label: "Reporting" }, { href: "/social?tab=calendar", label: "Content calendar" }, { href: "/social?tab=whatsapp", label: "WhatsApp groups" }, { href: "/social?tab=accounts", label: "Accounts" }] },
   { key: "tracker", label: "Tracker", icon: "layers", href: "/batches", match: ["/batches", "/email-log", "/reports", "/do-not-send", "/alerts"], sub: [
@@ -32,7 +32,7 @@ const modules: Mod[] = [
 const rail: { href: string; label: string; icon: IconName; match: (p: string) => boolean }[] = [
   { href: "/", label: "Home", icon: "dashboard", match: (p) => p === "/" || p.startsWith("/activity") || p.startsWith("/dashboards") },
   { href: "/campaigns", label: "Campaigns", icon: "flow", match: (p) => p.startsWith("/campaigns") },
-  { href: "/contacts", label: "Contacts", icon: "users", match: (p) => p.startsWith("/contacts") },
+  { href: "/leads", label: "Leads", icon: "users", match: (p) => p.startsWith("/leads") || p.startsWith("/contacts") },
   { href: "/templates", label: "Templates", icon: "template", match: (p) => p.startsWith("/templates") },
   { href: "/social", label: "Social", icon: "share", match: (p) => p.startsWith("/social") },
   { href: "/batches", label: "Tracker", icon: "layers", match: (p) => ["/batches", "/email-log", "/reports", "/do-not-send", "/alerts"].some((x) => p.startsWith(x)) },
@@ -131,7 +131,7 @@ function AppShell({ children }: { children: ReactNode }) {
           <Link href="/activity" className="live-chip" title={items[0]?.title}><span className="live-dot" /> Live</Link>
           <div className="bell-wrap" ref={searchRef}>
             <button type="button" className="bell" aria-label="Search contacts" title="Search contacts" onClick={() => setSearch((v) => !v)}><Icon name="search" size={17} /></button>
-            {search && <form className="search-pop" onSubmit={(e) => { e.preventDefault(); const q = term.trim(); setSearch(false); window.location.assign(mmHref(q ? "/contacts?q=" + encodeURIComponent(q) : "/contacts")); }}>
+            {search && <form className="search-pop" onSubmit={(e) => { e.preventDefault(); const q = term.trim(); setSearch(false); window.location.assign(mmHref(q ? "/leads?q=" + encodeURIComponent(q) : "/leads")); }}>
               <Icon name="search" size={15} /><input autoFocus value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Search contacts by name, email or company…" aria-label="Search contacts" />
               <button className="btn btn-sm btn-dark" type="submit">Search</button>
             </form>}
