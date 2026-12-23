@@ -1,0 +1,176 @@
+/* Altus CRM in the Marketing Manager look, so both read as one system (owner's request, Dec 23, 2026).
+   Look only: these rules change colours, shapes, spacing and type, never what is on a page or what it does.
+   They sit on top of app/crm/crm.css (which is in the low-priority "crm2" layer; these are unlayered, so they win)
+   and use Marketing Manager's own design tokens (mm-src/styles/tokens.css). Scoped to the CRM app's root
+   (.crm2.crm-u), so Marketing Manager pages that borrow CRM parts aren't touched.
+   To go back to the old look, remove "crm-u" from the root in components/crm2/CrmApp.tsx. */
+
+.crm2.crm-u {
+  --red: var(--mm-green); --red-d: #17543A; --red-50: var(--mm-green-tint); --red-100: var(--mm-green-tint-2);
+  --ink: var(--rd-ink); --ink-2: var(--rd-ink-2); --muted: var(--mm-muted); --faint: #A39F94;
+  --line: var(--mm-line); --line-2: var(--mm-line-2); --bg: var(--rd-frame); --card: #FFFFFF; --hover: var(--rd-cream);
+  --r: 18px; --r-s: 12px; --sh: var(--rd-shadow); --sh-l: var(--rd-shadow-lg);
+  --font: var(--mm-font);
+  font-size: 13.5px; letter-spacing: -0.005em; background: var(--rd-canvas);
+}
+
+/* ---------- the app frame: one big rounded frame on the canvas, like Marketing Manager ---------- */
+@media (min-width: 768px) {
+  .crm2.crm-u .app { margin: 14px; height: calc(100vh - 28px); background: var(--rd-frame); border-radius: 30px; overflow: hidden;
+    box-shadow: 0 1px 0 rgba(255,255,255,.7) inset, 0 20px 60px rgba(20,20,20,.06); }
+  .crm2.crm-u .body { padding: 6px 0 0; }
+}
+
+/* ---------- module bar (behind the arrow): centred pill buttons, open module in a black pill ---------- */
+.crm2.crm-u .modbar { justify-content: safe center; gap: 4px; background: var(--rd-frame); border: 0; }
+.crm2.crm-u .modbar.open { height: 58px; border: 0; }
+.crm2.crm-u .modbar .logo { color: var(--rd-ink); font-weight: 650; letter-spacing: 0; margin-right: 12px; }
+.crm2.crm-u .modbar .logo .ic { color: var(--rd-accent); }
+.crm2.crm-u .mod { height: 38px; padding: 0 15px; border-radius: 999px; background: var(--rd-card); box-shadow: var(--rd-shadow); color: var(--rd-ink-2); font-size: 13.5px; font-weight: 550; gap: 7px; }
+.crm2.crm-u .mod:hover { background: var(--rd-card); color: var(--rd-ink); }
+.crm2.crm-u .mod.on { background: var(--rd-active); color: var(--rd-active-ink); font-weight: 600; }
+.crm2.crm-u .mod .soon { background: transparent; border: 1px solid var(--mm-line); border-radius: 999px; color: var(--rd-muted); }
+.crm2.crm-u .mod.on .soon { color: var(--rd-active-ink); border-color: rgba(255,255,255,.4); }
+.crm2.crm-u .modtab { width: 46px; height: 16px; border: 0; border-radius: 0 0 10px 10px; background: var(--rd-card); box-shadow: var(--rd-shadow); color: var(--rd-ink-2); }
+.crm2.crm-u .modbar.open + .modtab { top: 58px; }
+.crm2.crm-u .modtimer { background: var(--rd-accent); }
+
+/* ---------- side menu: no box, rounded items, the open page in a black pill ---------- */
+.crm2.crm-u .side { background: transparent; border-right: 0; }
+.crm2.crm-u .side-h { padding: 16px 16px 12px; }
+.crm2.crm-u .side-h .mark { width: 34px; height: 34px; border-radius: 50%; background: var(--rd-card); color: var(--rd-accent); box-shadow: var(--rd-shadow); }
+.crm2.crm-u .side-h b { color: var(--rd-ink); font-weight: 650; letter-spacing: -.01em; font-size: 16px; }
+.crm2.crm-u .nav { padding: 4px 10px 10px; }
+.crm2.crm-u .ni { padding: 9px 12px; border-radius: 999px; color: var(--rd-ink-2); font-size: 13.3px; font-weight: 500; margin: 2px 0; }
+.crm2.crm-u .ni:hover { background: rgba(20,20,20,.05); color: var(--rd-ink); }
+.crm2.crm-u .ni.on { background: var(--rd-active); color: var(--rd-active-ink); font-weight: 600; }
+.crm2.crm-u .ni .cnt { background: rgba(20,20,20,.06); color: var(--rd-ink-2); border-radius: 999px; }
+.crm2.crm-u .ni.on .cnt { background: rgba(255,255,255,.18); color: #fff; }
+.crm2.crm-u .sub { border-left-color: var(--mm-line); }
+.crm2.crm-u .side-f { border-top: 0; padding: 10px; }
+
+/* ---------- top bar: plain title, round tools ---------- */
+.crm2.crm-u .main { padding: 0 18px 14px; gap: 12px; }
+.crm2.crm-u .tbar { height: 64px; gap: 10px; }
+.crm2.crm-u .crumb { font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
+.crm2.crm-u .crumb .m { color: var(--rd-muted); font-weight: 500; }
+.crm2.crm-u .crumb .sep { color: var(--rd-muted); }
+.crm2.crm-u .gsearch { height: 42px; border: 0; border-radius: 999px; background: var(--rd-card); box-shadow: var(--rd-shadow); padding: 0 16px; width: 300px; }
+.crm2.crm-u .gsearch kbd { border-color: var(--mm-line); border-radius: 6px; }
+.crm2.crm-u .ib { width: 42px; height: 42px; border: 0; border-radius: 999px; background: var(--rd-card); box-shadow: var(--rd-shadow); color: var(--rd-ink); }
+.crm2.crm-u .ib:hover { background: var(--rd-card); transform: translateY(-1px); }
+.crm2.crm-u .ib.red { background: var(--rd-active); color: #fff; }
+.crm2.crm-u .ib .dot { background: var(--rd-highlight); color: #1d1600; border-color: var(--rd-frame); }
+.crm2.crm-u .avatar { width: 42px; height: 42px; background: linear-gradient(135deg, var(--rd-accent), var(--rd-highlight)); box-shadow: var(--rd-shadow); }
+.crm2.crm-u .rolesw { height: 42px; border: 0; border-radius: 999px; background: var(--rd-card); box-shadow: var(--rd-shadow); padding: 0 8px 0 14px; }
+
+/* ---------- buttons ---------- */
+.crm2.crm-u .btn { height: 38px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--rd-card); box-shadow: var(--rd-shadow); font-weight: 600; font-size: 13px; color: var(--rd-ink); }
+.crm2.crm-u .btn:hover { background: var(--rd-card); transform: translateY(-1px); }
+.crm2.crm-u .btn:disabled { transform: none; opacity: .55; }
+.crm2.crm-u .btn.red { background: var(--rd-accent); color: #fff; box-shadow: 0 6px 16px color-mix(in srgb, var(--rd-accent) 28%, transparent); }
+.crm2.crm-u .btn.red:hover { background: var(--red-d); }
+.crm2.crm-u .btn.dark { background: var(--rd-active); color: #fff; }
+.crm2.crm-u .btn.ghost { background: transparent; box-shadow: none; }
+.crm2.crm-u .btn.ghost:hover { background: rgba(20,20,20,.05); }
+.crm2.crm-u .btn.sm { height: 30px; padding: 0 12px; font-size: 12px; }
+.crm2.crm-u .btn.on { background: var(--rd-active); color: #fff; }
+.crm2.crm-u .trail-pill button { border-radius: 999px !important; height: 32px !important; padding: 0 14px !important; background: var(--rd-accent) !important; border-color: var(--rd-accent) !important; }
+.crm2.crm-u .trail-pill button:hover { background: var(--red-d) !important; }
+
+/* ---------- filter bar, chips, segmented tabs ---------- */
+.crm2.crm-u .bar.boxed { border: 0; border-radius: 999px; background: var(--rd-card); box-shadow: var(--rd-shadow); padding: 7px 10px; }
+.crm2.crm-u .fchip { height: 32px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--mm-line); background: var(--rd-card); font-weight: 550; color: var(--rd-ink-2); }
+.crm2.crm-u .fchip:hover { border-color: #D8D0BB; }
+.crm2.crm-u .fchip.on { border-color: var(--rd-active); background: var(--rd-active); color: #fff; }
+.crm2.crm-u .lsearch { height: 32px; border: 1px solid var(--mm-line); border-radius: 999px; padding: 0 12px; }
+.crm2.crm-u .carr, .crm2.crm-u .sb { border-radius: 999px; }
+.crm2.crm-u .clearall { color: var(--rd-accent); }
+.crm2.crm-u .kchip { height: 32px; padding: 0 13px 0 11px; background: var(--rd-card); }
+.crm2.crm-u .kchip.on { box-shadow: 0 0 0 2px var(--rd-frame), 0 0 0 3.5px currentColor; }
+.crm2.crm-u .strip { gap: 4px; }
+.crm2.crm-u .stab { height: 34px; padding: 0 14px; border-radius: 999px; font-weight: 500; color: var(--rd-ink-2); }
+.crm2.crm-u .stab:hover { background: rgba(20,20,20,.05); }
+.crm2.crm-u .stab.on { background: var(--rd-active); border-color: var(--rd-active); color: #fff; font-weight: 600; box-shadow: none; }
+.crm2.crm-u .ptab { height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--mm-line); font-weight: 550; }
+.crm2.crm-u .ptab.on { background: var(--rd-active); border-color: var(--rd-active); color: #fff; }
+.crm2.crm-u .lbl { color: var(--rd-muted); letter-spacing: .06em; }
+.crm2.crm-u .vtog { border: 0; border-radius: 999px; background: rgba(20,20,20,.05); padding: 3px; gap: 2px; }
+.crm2.crm-u .vtog button { height: 28px; padding: 0 11px; border: 0; border-radius: 999px; color: var(--rd-ink-2); }
+.crm2.crm-u .vtog button.on { background: var(--rd-card); color: var(--rd-ink); box-shadow: var(--rd-shadow); }
+
+/* ---------- cards, tables, paging ---------- */
+.crm2.crm-u .card { border: 0; border-radius: var(--rd-radius); box-shadow: var(--rd-shadow); overflow: hidden; }
+.crm2.crm-u .card-h { padding: 14px 16px 12px 18px; border-bottom-color: var(--mm-line-2); }
+.crm2.crm-u .card-h h3 { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+.crm2.crm-u .card-h .hi { border-radius: 999px; }
+.crm2.crm-u .tbl-tools { padding: 10px 14px; border-bottom-color: var(--mm-line-2); }
+.crm2.crm-u .selall { font-weight: 550; }
+.crm2.crm-u .pg select, .crm2.crm-u .pg input { height: 30px; border-color: var(--mm-line); border-radius: 999px; padding: 0 8px; }
+.crm2.crm-u .bulk { background: var(--rd-accent-tint); border-bottom-color: var(--mm-green-tint-2); }
+.crm2.crm-u .bulk .n { background: var(--rd-active); border-radius: 999px; padding: 4px 10px; }
+.crm2.crm-u .t th { background: var(--rd-cream); color: var(--rd-muted); font-weight: 600; letter-spacing: .02em; height: 38px; border-bottom-color: var(--mm-line); }
+.crm2.crm-u .t th.sorted { color: var(--rd-ink); }
+.crm2.crm-u .t td { height: 42px; border-bottom-color: var(--mm-line-2); }
+.crm2.crm-u .t tr:hover td { background: var(--rd-cream); }
+.crm2.crm-u .t tr.sel td { background: var(--rd-accent-tint); }
+.crm2.crm-u .t tr.grp td { background: #F7F3E9; }
+.crm2.crm-u tr.child-row td { background: #FBF8F0; }
+.crm2.crm-u .lname { font-weight: 600; }
+.crm2.crm-u .lname:hover { color: var(--rd-accent); }
+.crm2.crm-u .newtag { border-radius: 999px; padding: 1px 7px; }
+.crm2.crm-u .tbl-foot { padding: 10px 16px; border-top-color: var(--mm-line-2); }
+.crm2.crm-u .pgn button { min-width: 30px; height: 30px; border-radius: 999px; }
+.crm2.crm-u .pgn button.on { background: var(--rd-active); color: #fff; }
+.crm2.crm-u .bar-in { background: rgba(20,20,20,.06); border-radius: 999px; }
+.crm2.crm-u .bar-in i { border-radius: 999px; }
+
+/* ---------- pop-ups, windows, tabs, fields ---------- */
+.crm2.crm-u .pop { border: 0; border-radius: 16px; box-shadow: var(--rd-shadow-lg); padding: 8px; }
+.crm2.crm-u .pop .pi { border-radius: 10px; }
+.crm2.crm-u .pop .pi.on { color: var(--rd-ink); background: rgba(20,20,20,.05); }
+.crm2.crm-u .pop input[type=text], .crm2.crm-u .pop select, .crm2.crm-u .pop input[type=date] { height: 34px; border-color: var(--mm-line); border-radius: 10px; }
+.crm2.crm-u .ov { background: rgba(20,20,20,.28); backdrop-filter: blur(3px); }
+.crm2.crm-u .ov.rdrawer { background: transparent; backdrop-filter: none; }
+.crm2.crm-u .win { border-radius: 26px; box-shadow: var(--rd-shadow-lg); }
+.crm2.crm-u .win.full, .crm2.crm-u .win.rdrawer { border-radius: 0; }
+.crm2.crm-u .win-h { padding: 16px 20px; border-bottom-color: var(--mm-line-2); }
+.crm2.crm-u .win-h h2 { font-weight: 650; letter-spacing: -.01em; }
+.crm2.crm-u .tabs { padding: 0 16px; border-bottom-color: var(--mm-line); gap: 6px; }
+.crm2.crm-u .tab { padding: 12px 4px; margin: 0 6px; font-weight: 550; color: var(--rd-muted); }
+.crm2.crm-u .tab.on { color: var(--rd-ink); border-bottom-color: var(--rd-ink); }
+.crm2.crm-u .fld { border-color: var(--mm-line); border-radius: 14px; padding: 10px 12px; background: var(--rd-card); }
+.crm2.crm-u .fld label { color: var(--rd-muted); letter-spacing: .05em; }
+.crm2.crm-u .fld input, .crm2.crm-u .fld select, .crm2.crm-u .fld textarea { font-weight: 600; }
+.crm2.crm-u .fld.miss { border-color: #EBD9A0; background: var(--rd-highlight-soft); }
+.crm2.crm-u .toast { border-radius: 999px; padding: 11px 20px; background: var(--rd-active); }
+.crm2.crm-u .drawer { border-radius: 26px 0 0 26px; }
+
+/* ---------- dashboards, tiles, panels, boards ---------- */
+.crm2.crm-u .dgrid { gap: 14px; padding: 14px; }
+.crm2.crm-u .tile { border-radius: var(--rd-radius-md); padding: 14px 16px; box-shadow: var(--rd-shadow); }
+.crm2.crm-u .tile .tv { font-weight: 650; letter-spacing: -.02em; }
+.crm2.crm-u .panel { border: 0; border-radius: var(--rd-radius-md); box-shadow: var(--rd-shadow); }
+.crm2.crm-u .panel-h { padding: 12px 14px; border-bottom-color: var(--mm-line-2); font-weight: 600; }
+.crm2.crm-u .ins { border-radius: var(--rd-radius-md); padding: 14px 16px; box-shadow: var(--rd-shadow); }
+.crm2.crm-u .sev { border-radius: 999px; padding: 1px 8px; }
+.crm2.crm-u .chart-tip { border-radius: 10px; background: var(--rd-active); }
+.crm2.crm-u .kcol { background: rgba(255,255,255,.55); border-radius: var(--rd-radius-md); }
+.crm2.crm-u .kcol-h { border-radius: var(--rd-radius-md) var(--rd-radius-md) 0 0; }
+.crm2.crm-u .kcol-b.over { background: var(--rd-accent-tint); }
+.crm2.crm-u .lw-rail { background: var(--rd-cream); border-left-color: var(--mm-line); }
+.crm2.crm-u .modgrid button { border-radius: 16px; border-color: var(--mm-line); }
+.crm2.crm-u .modgrid button.on { border-color: var(--rd-active); background: var(--rd-active); color: #fff; }
+
+/* ---------- phones ---------- */
+@media (max-width: 767px) {
+  .crm2.crm-u .m-top { background: var(--rd-frame); border-bottom: 0; }
+  .crm2.crm-u .mmod { color: var(--rd-ink); }
+  .crm2.crm-u .mnav { background: var(--rd-card); border-top: 0; box-shadow: 0 -6px 20px rgba(20,20,20,.06); }
+  .crm2.crm-u .mnav button.on { color: var(--rd-ink); }
+  .crm2.crm-u .fab { border-radius: 999px; background: var(--rd-active); box-shadow: var(--rd-shadow-lg); }
+  .crm2.crm-u .mrow.sel { background: var(--rd-accent-tint); }
+  .crm2.crm-u .mgrp { background: var(--rd-cream); }
+  .crm2.crm-u .mbulk { border-radius: 999px; }
+  .crm2.crm-u .mbulk .n { border-radius: 999px; }
+}

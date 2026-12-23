@@ -23,7 +23,8 @@ import { CardReviewStep, CardUploadStep, useCardScanState, type ScannedFields } 
 
 export function CrmApp({ initial, initialRoute }: { initial: Workspace; initialRoute: Route }) {
   const [portal, setPortal] = useState<HTMLElement | null>(null);
-  return <div className="crm2"><PortalCtx.Provider value={portal}><ToastHost><Shell initial={initial} initialRoute={initialRoute} /></ToastHost></PortalCtx.Provider><div ref={setPortal} /></div>;
+  // "crm-u" turns on the Marketing Manager look (app/crm/crm-unified.css); look only, nothing else changes.
+  return <div className="crm2 crm-u"><PortalCtx.Provider value={portal}><ToastHost><Shell initial={initial} initialRoute={initialRoute} /></ToastHost></PortalCtx.Provider><div ref={setPortal} /></div>;
 }
 
 function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Route }) {

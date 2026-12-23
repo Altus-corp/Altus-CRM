@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { Inter } from "next/font/google";
 import "./crm.css";
+import "@mm/styles/tokens.css";
+import "./crm-unified.css";
 import "@mm/styles/lead-screen.css";
 import "./lead-screen-crm.css";
 
@@ -10,6 +13,9 @@ export const viewport: Viewport = { themeColor: "#C8102E", width: "device-width"
 
 export const instant = false;
 
+// Marketing Manager's typeface, so the CRM and Marketing Manager read as one system (crm-unified.css).
+const inter = Inter({ subsets: ["latin"], display: "swap" });
+
 export default function CrmLayout({ children }: { children: ReactNode }) {
-  return children;
+  return <><style>{`:root{--mm-inter:${inter.style.fontFamily}}`}</style>{children}</>;
 }
