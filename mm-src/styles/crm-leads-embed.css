@@ -6,3 +6,5 @@
 .crm2.mm-leads-embed { height: calc(100vh - 250px); min-height: 560px; overflow: visible; background: transparent; max-width: none;
   display: flex; flex-direction: column; gap: 12px; }
 .crm2.mm-leads-embed :where(*) { all: revert-layer; }
+/* Same density as the CRM: the table fills the space under the page header. */
+.crm2.mm-leads-embed { height: calc(100vh - 210px); gap: 8px; }
