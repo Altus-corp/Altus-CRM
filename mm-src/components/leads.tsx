@@ -12,6 +12,7 @@ import { useRouter, useSearchParams } from "@mm/lib/nav";
 import { Avatar, PageHeader } from "@mm/components/shell";
 import { Icon, Pager } from "@mm/components/ui";
 import { fmt, ist } from "@mm/lib/client";
+import { mmHref } from "@mm/lib/base";
 
 const PAGE = 50;
 const TONE_PILL: Record<string, string> = { mint: "pill-green", butter: "pill-gold", peach: "pill-amber", sky: "pill-blue", lav: "pill-purple", rose: "pill-red" };
@@ -40,6 +41,37 @@ function Choice({ label, options, value, onChange }: { label: string; options: {
   </div>;
 }
 
+type ImportPlan = { source: number; alreadyInCrm: number; alreadyCopied: number; toAdd: number; phoneMovedToNote: number; ruleInPlace: boolean; added?: number };
+
+/** Admin-only, one-time: copies Marketing Manager's people from the old app into the CRM as unassigned leads. */
+function CrmImport() {
+  const [plan, setPlan] = useState<ImportPlan>();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string>();
+  const call = async (method: "GET" | "POST") => {
+    setBusy(true); setMsg(undefined);
+    try {
+      const r = await fetch(mmHref("/api/crm-import"), { method, cache: "no-store" });
+      const j = await r.json() as ImportPlan & { error?: string };
+      if (!r.ok) throw new Error(j.error ?? "Request failed (" + r.status + ")");
+      setPlan(j);
+      if (method === "POST") setMsg(`Added ${fmt(j.added ?? 0)} leads to the CRM. Reload the page to see them.`);
+    } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
+  };
+  return <div className="card" style={{ marginBottom: 12 }}>
+    <div className="row" style={{ justifyContent: "space-between", gap: 10 }}>
+      <div><strong>Bring in Marketing Manager&apos;s people</strong><br /><span className="small muted">One time: adds people from marketing.altuscorp.in as unassigned CRM leads, kept out of round robin.</span></div>
+      {!plan && <button className="btn" disabled={busy} onClick={() => call("GET")}>{busy ? "Checking…" : "Check what would be added"}</button>}
+    </div>
+    {plan && <div className="small" style={{ marginTop: 10 }}>
+      {fmt(plan.source)} people in Marketing Manager · {fmt(plan.alreadyInCrm)} already CRM leads · {fmt(plan.alreadyCopied)} already copied · <b>{fmt(plan.toAdd)} to add</b> ({fmt(plan.phoneMovedToNote)} with a phone number another lead already has, kept in a note)
+      {!plan.ruleInPlace && <div className="notice red" style={{ marginTop: 8 }}>The CRM&apos;s round robin rule hasn&apos;t been changed yet, so nothing can be added.</div>}
+      {plan.ruleInPlace && plan.toAdd > 0 && plan.added == null && <div style={{ marginTop: 8 }}><button className="btn btn-primary" disabled={busy} onClick={() => call("POST")}>{busy ? "Adding… this can take a few minutes" : `Add ${fmt(plan.toAdd)} leads to the CRM`}</button></div>}
+    </div>}
+    {msg && <div className="notice" style={{ marginTop: 8 }}>{msg}</div>}
+  </div>;
+}
+
 export function LeadsPage({ ws }: { ws: Workspace }) {
   const router = useRouter();
   const defs = useMemo(() => leadFilters(ws), [ws]);
@@ -62,6 +94,7 @@ export function LeadsPage({ ws }: { ws: Workspace }) {
 
   return <>
     <PageHeader title="Leads" description="Your Altus CRM leads, with every detail from the CRM. Filters work the same way as in the CRM." />
+    {ws.roles.includes("admin") && <CrmImport />}
     <div className="row" style={{ marginBottom: 10, gap: 8 }}>
       <input className="input" style={{ maxWidth: 280 }} placeholder="Search name, email, phone, company" value={q} onChange={(e) => setQ(e.target.value)} />
       {defs.map((d) => d.period

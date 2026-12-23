@@ -24,6 +24,8 @@ const json = (status: number, error: string) => Response.json({ error }, { statu
 
 function allowedWrite(path: string, method: string) {
   if (path === "/api/auth/logout") return true;
+  // One-time copy of Marketing Manager's people into the CRM (admin only, checked in the route).
+  if (path === "/api/crm-import" && method === "POST") return true;
   if (method === "POST" && READ_POSTS.some((rx) => rx.test(path))) return true;
   if (method === "PATCH" && (EDIT_PATCHES.some((rx) => rx.test(path)) || WA_MARK_PATCHES.some((rx) => rx.test(path)))) return true;
   if (method === "POST" && WA_MARK_POSTS.some((rx) => rx.test(path))) return true;
