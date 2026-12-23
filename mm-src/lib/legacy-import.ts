@@ -10,10 +10,9 @@ import { SOURCE_TAG } from "./crm-import";
 //
 // - Runs a step at a time (a table, a slice of rows) so no request runs too long; the page calls it until done.
 // - Copies only columns both sides have. Re-running skips rows already copied (by their key).
-// - Left out: the old sign-in tables and user list (people sign in with the CRM now), API keys (they move to the
-//   CRM's API & Docs), saved SMTP and Buffer passwords and the saved AI/email service keys (secrets aren't copied;
-//   they're entered again once sending is set up).
-// - Old user ids (created by, author, assignee, owner, handled by) are left empty: those users don't exist here.
+// - Everything comes across, as the owner asked ("all the data"), including the old user list, API keys and the
+//   saved (encrypted) SMTP, Buffer and service keys. Left out only: the old app's sign-in sessions, attempts and
+//   one-time codes, which can't be used here (people sign in with the CRM) and expire anyway.
 
 type Plan = {
   name: string;
@@ -27,23 +26,24 @@ type Plan = {
 
 const PEOPLE = ["contact_id"];
 const TABLES: Plan[] = [
+  { name: "app_users" }, { name: "api_keys" },
   { name: "tags" }, { name: "lists" }, { name: "smtp_providers" },
-  { name: "sender_accounts", secret: ["secret_ciphertext"] },
-  { name: "campaigns", noUser: ["created_by"] }, { name: "sequence_steps" }, { name: "email_templates" }, { name: "links" },
-  { name: "buffer_accounts", secret: ["token_ciphertext"] }, { name: "social_posts" },
-  { name: "app_settings", where: "key <> 'integrations'" },
+  { name: "sender_accounts" }, { name: "smtp_credentials" },
+  { name: "campaigns" }, { name: "sequence_steps" }, { name: "email_templates" }, { name: "links" },
+  { name: "buffer_accounts" }, { name: "social_posts" },
+  { name: "app_settings" },
   { name: "dashboards" }, { name: "content_calendar_items" }, { name: "content_idea_banks" }, { name: "content_type_guides" },
   { name: "whatsapp_groups" }, { name: "whatsapp_group_weeks" }, { name: "daily_reports", batch: 50 },
   { name: "account_daily_stats" }, { name: "worker_heartbeats" }, { name: "watchdog_events" },
-  { name: "alerts", noUser: ["resolved_by"] }, { name: "audit_log", noUser: ["user_id"] }, { name: "activity_events" },
+  { name: "alerts" }, { name: "audit_log" }, { name: "activity_events" },
   { name: "tracker_state" }, { name: "tracker_previews" }, { name: "tracker_sendlog" }, { name: "pending_changes" },
   { name: "engine_runs" }, { name: "inbox_cursors" }, { name: "inbox_runs" },
   { name: "contact_tags", people: PEOPLE }, { name: "list_members", people: PEOPLE },
-  { name: "notes", people: PEOPLE, noUser: ["author_id"] }, { name: "tasks", people: PEOPLE, noUser: ["assignee_id"] },
-  { name: "deals", people: PEOPLE, noUser: ["owner_id"] },
+  { name: "notes", people: PEOPLE }, { name: "tasks", people: PEOPLE },
+  { name: "deals", people: PEOPLE },
   { name: "contact_links", people: ["contact_id", "linked_contact_id"] },
   { name: "enrollments", people: PEOPLE }, { name: "messages", people: PEOPLE, batch: 250 }, { name: "events", people: PEOPLE },
-  { name: "link_clicks" }, { name: "replies", people: PEOPLE, noUser: ["handled_by"] }, { name: "inbox_detections", people: PEOPLE },
+  { name: "link_clicks" }, { name: "replies", people: PEOPLE }, { name: "inbox_detections", people: PEOPLE },
   { name: "tracker_list_rows", people: PEOPLE }, { name: "send_overrides", people: PEOPLE }, { name: "suppression" },
 ];
 
