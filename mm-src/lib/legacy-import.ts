@@ -123,8 +123,10 @@ export async function runLegacy(db: Database, cursor: Cursor, budgetMs = 40_000)
         // Companies: their names and details. Ids here are worked out from the name, as on CRM leads.
         const rows = await src("select name, industry, city, website, created_at from companies where nullif(trim(name), '') is not null");
         await db.query(`insert into company_details (id, name, industry, city, website, created_at)
-          select marketing.company_key(r.name), btrim(r.name), r.industry, r.city, r.website, coalesce(r.created_at, now())
+          select distinct on (marketing.company_key(r.name)) marketing.company_key(r.name), btrim(r.name), r.industry, r.city, r.website, coalesce(r.created_at, now())
           from jsonb_to_recordset($1::jsonb) r(name text, industry text, city text, website text, created_at timestamptz)
+          -- The old list can hold the same company twice with different capitals or spaces; keep the fullest one.
+          order by marketing.company_key(r.name), (r.industry is not null)::int + (r.city is not null)::int + (r.website is not null)::int desc, r.created_at
           on conflict (id) do update set industry = coalesce(company_details.industry, excluded.industry),
             city = coalesce(company_details.city, excluded.city), website = coalesce(company_details.website, excluded.website)`, [JSON.stringify(rows)]);
         copied += rows.length; done = "companies"; step = 1; offset = 0; continue;
