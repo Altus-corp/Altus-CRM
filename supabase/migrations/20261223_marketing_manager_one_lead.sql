@@ -284,4 +284,9 @@ end $$;
 create trigger companies_write instead of insert or update or delete on marketing.companies
   for each row execute function marketing.companies_write();
 
+-- Only Marketing Manager's server reads these; keep them closed to the public API keys.
+alter table marketing.company_details enable row level security;
+alter table marketing.lead_marketing enable row level security;
+alter table marketing.legacy_contact_map enable row level security;
+
 commit;
