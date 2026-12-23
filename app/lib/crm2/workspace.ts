@@ -19,13 +19,22 @@ type User = { userId: string; roles: AppRole[]; displayName: string };
 type Raw = Record<string, unknown>;
 const s = (v: unknown) => (v == null ? "" : String(v));
 
+/** Every row of a query, a page at a time. After the first page, four pages are asked for at once (same pages, same
+ * order), so a large load takes a quarter of the round trips. */
 async function pageAll<T>(build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>, cap = MAX_ROWS): Promise<{ data: T[]; error: string | null }> {
   const out: T[] = [];
-  for (let from = 0; from < cap; from += PAGE) {
-    const { data, error } = await build(from, from + PAGE - 1);
-    if (error) return { data: out, error: error.message };
-    out.push(...(data ?? []));
-    if (!data || data.length < PAGE) break;
+  const first = await build(0, PAGE - 1);
+  if (first.error) return { data: out, error: first.error.message };
+  out.push(...(first.data ?? []));
+  if (!first.data || first.data.length < PAGE) return { data: out, error: null };
+  for (let from = PAGE; from < cap; from += PAGE * 4) {
+    const starts = [0, 1, 2, 3].map((i) => from + i * PAGE).filter((f) => f < cap);
+    const pages = await Promise.all(starts.map((f) => build(f, f + PAGE - 1)));
+    for (const { data, error } of pages) {
+      if (error) return { data: out, error: error.message };
+      out.push(...(data ?? []));
+      if (!data || data.length < PAGE) return { data: out, error: null };
+    }
   }
   return { data: out, error: null };
 }
@@ -183,9 +192,15 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
   const lastActivity = new Map<string, string>();
   const bump = (map: Map<string, string>, id: string, t: string) => { if (!map.has(id) || map.get(id)! < t) map.set(id, t); };
   callEv.forEach((c) => { if (!c.a) return; bump(lastCall, c.a, c.t); bump(lastActivity, c.a, c.t); const k = callCount.get(c.a) ?? [0, 0]; k[0]++; if (c.c) k[1]++; callCount.set(c.a, k); });
-  for (let i = 0; i < asgIds.length; i += 300) {
+  const useActivity = (a: Raw) => { const id = s(a.lead_product_assignment_id); const t = s(a.created_at); if (a.activity_type === "call") bump(lastCall, id, t); bump(lastActivity, id, t); };
+  if (asgIds.length > 3000) {
+    // Many rows: read the activity log once (a few pages) instead of one request per 300 rows.
+    const want = new Set(asgIds);
+    const all = await pageAll<Raw>((from, to) => db.from("lead_activities").select("lead_product_assignment_id, activity_type, created_at").not("lead_product_assignment_id", "is", null).order("id").range(from, to) as unknown as PromiseLike<{ data: Raw[] | null; error: { message: string } | null }>, 200000);
+    all.data.forEach((a) => { if (want.has(s(a.lead_product_assignment_id))) useActivity(a); });
+  } else for (let i = 0; i < asgIds.length; i += 300) {
     const { data } = await db.from("lead_activities").select("lead_product_assignment_id, activity_type, created_at").in("lead_product_assignment_id", asgIds.slice(i, i + 300)).order("created_at", { ascending: false }).limit(3000);
-    (data ?? []).forEach((a: Raw) => { const id = s(a.lead_product_assignment_id); const t = s(a.created_at); if (a.activity_type === "call") bump(lastCall, id, t); bump(lastActivity, id, t); });
+    (data ?? []).forEach(useActivity);
   }
 
   const ambIds = new Set(people.filter((p) => p.roles.includes("ambassador")).map((p) => p.id));
