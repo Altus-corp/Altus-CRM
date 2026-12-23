@@ -1,3 +1,4 @@
-import { DocsPage } from "@mm/components/docs";
+import { redirect } from "next/navigation";
 
-export default function Page() { return <DocsPage />; }
+// Marketing Manager's API and MCP reference now lives in the CRM's API & Docs, with the CRM's own API keys.
+export default function Page() { redirect("/marketplace-api-docs#marketing-manager"); }

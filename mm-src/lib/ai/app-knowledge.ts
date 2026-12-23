@@ -24,7 +24,6 @@ export const PAGES: PageDef[] = [
   { key: "alerts", path: "/alerts", title: "Alerts", about: "Problems the app has flagged." },
   { key: "alert", path: "/alerts/:id", title: "One alert", about: "Details of one alert.", needsId: true },
   { key: "settings", path: "/settings", title: "Settings", about: "Users, account, brand, sending and copy, AI, integrations, API keys, approvals, data sync, inbox checking, reply keywords.", tabs: ["users", "account", "brand", "sending", "ai", "integrations", "api", "engine", "approvals", "sync", "inbox", "keywords"], tabParam: "sec" },
-  { key: "docs", path: "/docs", title: "API & MCP docs", about: "The REST API and MCP reference." },
 ];
 
 const ID_RX = /^[A-Za-z0-9_-]{1,64}$/;

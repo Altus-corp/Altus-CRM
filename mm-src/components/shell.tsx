@@ -27,7 +27,7 @@ const modules: Mod[] = [
     { href: "/social?tab=compose", label: "Compose" }, { href: "/social?tab=queue", label: "Buffer posts" }, { href: "/social?tab=sent", label: "Sent" }, { href: "/social?tab=reports", label: "Reporting" }, { href: "/social?tab=calendar", label: "Content calendar" }, { href: "/social?tab=whatsapp", label: "WhatsApp groups" }, { href: "/social?tab=accounts", label: "Accounts" }] },
   { key: "tracker", label: "Tracker", icon: "layers", href: "/batches", match: ["/batches", "/email-log", "/reports", "/do-not-send", "/alerts"], sub: [
     { href: "/batches", label: "Kartik batches" }, { href: "/email-log", label: "Email log" }, { href: "/reports", label: "Daily reports" }, { href: "/do-not-send", label: "DND" }, { href: "/alerts", label: "Alerts" }] },
-  { key: "settings", label: "Settings & API", icon: "settings", href: "/settings", match: ["/settings", "/docs"], sub: [{ href: "/settings", label: "Settings" }, { href: "/docs", label: "API & MCP docs" }] },
+  { key: "settings", label: "Settings", icon: "settings", href: "/settings", match: ["/settings"] },
 ];
 
 const rail: { href: string; label: string; icon: IconName; match: (p: string) => boolean }[] = [
@@ -38,7 +38,6 @@ const rail: { href: string; label: string; icon: IconName; match: (p: string) =>
   { href: "/social", label: "Social", icon: "share", match: (p) => p.startsWith("/social") },
   { href: "/batches", label: "Tracker", icon: "layers", match: (p) => ["/batches", "/email-log", "/reports", "/do-not-send", "/alerts"].some((x) => p.startsWith(x)) },
   { href: "/settings", label: "Settings", icon: "settings", match: (p) => p.startsWith("/settings") },
-  { href: "/docs", label: "API & MCP docs", icon: "book", match: (p) => p.startsWith("/docs") },
 ];
 const THEME_KEY = "mm.theme";
 

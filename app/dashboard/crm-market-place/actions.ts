@@ -81,18 +81,36 @@ export async function createMarketplaceLeadsApiKey(input: { name: string; subscr
   return { ok: true as const, apiKey, message: "API key created." };
 }
 
-export async function updateMarketplaceLeadsApiKeyPermissions(input: { keyId: string; subscriptions: SubscriptionInput }, presetUser?: Admin) {
+/** Changes what a key may do, while it stays active and keeps its secret. A key bound to a CRM user or a role keeps
+ * that binding (the person or role can be changed); its lead access follows them, and its subscriptions only add
+ * Marketing Manager features. */
+export async function updateMarketplaceLeadsApiKeyPermissions(input: { keyId: string; subscriptions: SubscriptionInput; boundUserId?: string | null; boundRole?: string | null }, presetUser?: Admin) {
   await adminOf(presetUser);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.keyId))
     return { ok: false as const, message: "Invalid API key." };
 
+  const db = createAdminClient();
+  const { data: current } = await db.from("crm_marketplace_api_keys").select("id, bound_user_id, bound_role").eq("id", input.keyId).maybeSingle();
+  if (!current) return { ok: false as const, message: "This API key no longer exists." };
+  const bindingPatch: Record<string, string> = {};
+  if (current.bound_user_id && input.boundUserId && input.boundUserId !== current.bound_user_id) {
+    const { data: profile } = await db.from("profiles").select("id").eq("id", input.boundUserId).eq("is_suspended", false).maybeSingle();
+    if (!profile) return { ok: false as const, message: "Choose an active CRM user to bind this key to." };
+    bindingPatch.bound_user_id = input.boundUserId;
+  }
+  if (current.bound_role && input.boundRole && input.boundRole !== current.bound_role) {
+    if (!isBoundRole(input.boundRole)) return { ok: false as const, message: "Choose a valid role to bind this key to." };
+    bindingPatch.bound_role = input.boundRole;
+  }
+  const bound = !!(current.bound_user_id || current.bound_role);
   const subscriptions = normalizeSubscriptions(input.subscriptions);
-  if (!Object.keys(subscriptions).length)
+  if (bound) for (const k of Object.keys(subscriptions)) if (!isMmFeature(k)) delete subscriptions[k];
+  if (!bound && !Object.keys(subscriptions).length)
     return { ok: false as const, message: "Keep read or write access enabled for at least one lead service or Marketing Manager feature." };
 
-  const { data, error } = await createAdminClient()
+  const { data, error } = await db
     .from("crm_marketplace_api_keys")
-    .update({ subscriptions, updated_at: new Date().toISOString() })
+    .update({ subscriptions, ...bindingPatch, updated_at: new Date().toISOString() })
     .eq("id", input.keyId)
     .select("id")
     .maybeSingle();
