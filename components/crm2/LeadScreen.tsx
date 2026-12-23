@@ -3,8 +3,8 @@
 // window. A copy of the CRM's lead window (components/crm2/LeadWindow.tsx) with the same state, data loading,
 // rules and CRM server actions, laid out as: a header with the lead's details, tabs for every part of the CRM's
 // lead screen, and a right rail with email engagement (Marketing Manager's sends) and the next step.
-// In the CRM (`crm` set) it also keeps the CRM window's own controls: Classic, the layout switch, maximise and
-// close. If the CRM's lead window changes, this copy needs the same change.
+// In the CRM (`crm` set) it also keeps the CRM window's own controls: Classic, full screen or window (remembered
+// per person) and close. If the CRM's lead window changes, this copy needs the same change.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BUCKET, resolutionRequiresCancellationNote, resolutionRequiresConversionAmount, resolutionRequiresFollowUp, TONES, type Tone } from "@/app/lib/crm2/config";
 import { displayProductCode } from "@/app/lib/product-display";
@@ -37,8 +37,8 @@ export type LeadEmail = {
   email: string; campaign: string | null; step: number | null;
   events: { type: "open" | "click" | "reply" | "bounce"; at: string; bot: boolean }[];
 };
-/** The CRM window's own controls, shown when the screen opens inside the CRM. */
-export type LeadScreenCrm = { layoutLabel: string; onLayout: () => void; toggleFull: () => void; close: () => void };
+/** The CRM window's own controls, shown when the screen opens inside the CRM: window or full screen, and close. */
+export type LeadScreenCrm = { full: boolean; toggleFull: () => void; close: () => void };
 
 type Activity = { id: string; activity_type: string; note: string | null; created_at: string; actor: string; follow_up_at: string | null; edited_at?: string | null; edited_by_name?: string | null; metadata?: { attachments?: UploadedLeadFile[]; follow_up_note?: string | null; cancellation_note?: string | null; direction?: string | null; duration_seconds?: number | null; started_at?: string | null; connected?: boolean; contact_name?: string | null; matched_phone?: string | null; dialled_number?: string | null; call_id?: string | number | null } | null };
 type MeetingDetail = { id: string; kind: "Zoom" | "Google Meet"; topic: string; notes: string | null; startTime: string; durationMinutes: number; joinUrl: string; calendarUrl?: string | null; meetingId?: string | null; password?: string | null; recordingUrl: string | null; transcriptText: string | null; transcriptUrl: string | null };
@@ -509,8 +509,7 @@ export function LeadScreen({ row, list, position, onClose, onNav, emails, backHr
       <button type="button" className="ib" onClick={() => nav(1)} title="Next lead"><Icon n="chevd" /></button>
       {crm && <>
         <a className="btn" href={`/dashboard/leads?lead=${l.leadId}`} title="Open in classic CRM (meetings, transcripts, attachments)"><Icon n="ext" s="s" /> Classic</a>
-        <button type="button" className="btn" onClick={crm.onLayout} title="Switch the lead screen layout — same data either way"><Icon n="spark" s="s" /> {crm.layoutLabel}</button>
-        <button type="button" className="ib" onClick={crm.toggleFull} title="Maximise"><Icon n="max" /></button>
+        <button type="button" className="btn" onClick={crm.toggleFull} title="Your choice is remembered for next time"><Icon n="max" s="s" /> {crm.full ? "Smaller window" : "Full screen"}</button>
         <button type="button" className="ib" onClick={crm.close} title="Close"><Icon n="x" /></button>
       </>}
     </div>

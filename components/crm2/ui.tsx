@@ -88,8 +88,8 @@ export type WinChrome = { full: boolean; toggleFull: () => void; close: () => vo
 /** `headerless` skips Win's own title bar entirely — for a caller that draws its own Close/Maximise
  * controls elsewhere (e.g. LeadWindow's "new lead screen"). `children` may then be a render function
  * to reach the maximise/close behaviour that would otherwise live only inside this component. */
-export function Win({ title, onClose, children, small, drawer, extra, headerless }: { title: ReactNode; onClose: () => void; children: ReactNode | ((chrome: WinChrome) => ReactNode); small?: boolean; drawer?: boolean; extra?: ReactNode; headerless?: boolean }) {
-  const [full, setFull] = useState(false);
+export function Win({ title, onClose, children, small, drawer, extra, headerless, defaultFull }: { title: ReactNode; onClose: () => void; children: ReactNode | ((chrome: WinChrome) => ReactNode); small?: boolean; drawer?: boolean; extra?: ReactNode; headerless?: boolean; defaultFull?: boolean }) {
+  const [full, setFull] = useState(defaultFull ?? false);
   // Blur whatever field is focused before actually closing, so its onBlur-triggered autosave fires first —
   // otherwise Escape (which never touches focus) or a fast click away can close the window mid-edit and drop it.
   const closeSafely = () => { (document.activeElement as HTMLElement | null)?.blur?.(); onClose(); };

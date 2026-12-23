@@ -76,23 +76,21 @@ function ClampedText({ text, words = 50 }: { text: string; words?: number }) {
  * `onSave`, which actually creates the lead. */
 export type LeadDraft = { productIds: string[]; saving: boolean; onBack: () => void; onSave: (lead: LeadRow) => void };
 type LeadWindowProps = { row: LeadRow; list: LeadRow[]; onClose: () => void; onNav: (r: LeadRow) => void; draft?: LeadDraft };
-type LeadLayout = "design" | "classic" | "v2";
-const LAYOUT_KEY = "crm2-lead-layout";
-/** The lead window. It opens in the new design (the same lead screen as Marketing Manager's, LeadScreen.tsx);
- * the layout button switches to the classic lead screen, then the new lead screen, then back — same data and
- * saves in all three. Remembered per browser. A new lead that isn't saved yet always uses the screens below. */
+const SIZE_KEY = "crm2-lead-size:";
+/** The lead window, in the lead screen design shared with Marketing Manager (LeadScreen.tsx). It opens as a
+ * window or full screen; each person's choice is remembered (in this browser, per CRM user) and used every time.
+ * A new lead that isn't saved yet uses the add-lead form below. */
 export function LeadWindow(props: LeadWindowProps) {
-  const [layout, setLayout] = useState<LeadLayout>(() => { try { const v = typeof window !== "undefined" ? localStorage.getItem(LAYOUT_KEY) : null; return v === "classic" || v === "v2" ? v : "design"; } catch { return "design"; } });
-  const nextLayout = () => setLayout((cur) => { const next: LeadLayout = cur === "design" ? "classic" : cur === "classic" ? "v2" : "design"; try { localStorage.setItem(LAYOUT_KEY, next); } catch { /* ignore */ } return next; });
+  const { ws } = useCrm();
+  const key = SIZE_KEY + ws.me;
+  const [full] = useState(() => { try { return typeof window !== "undefined" && localStorage.getItem(key) === "full"; } catch { return false; } });
   const { row, list, onClose, onNav, draft } = props;
-  if (!draft && layout === "design") {
-    const index = list.findIndex((x) => x.id === row.id);
-    return <Win onClose={onClose} drawer headerless title={<></>}>{(chrome) => <div className="mml-crm">
-      <LeadScreen row={row} list={list} position={index >= 0 ? { index, total: list.length } : undefined} onClose={chrome.close} onNav={onNav} emails={[]}
-        crm={{ layoutLabel: "New design", onLayout: nextLayout, toggleFull: chrome.toggleFull, close: chrome.close }} />
-    </div>}</Win>;
-  }
-  return <LeadWindowLayouts {...props} v2={layout === "v2"} toggleV2={nextLayout} />;
+  if (draft) return <LeadWindowLayouts {...props} v2={false} toggleV2={() => {}} />;
+  const index = list.findIndex((x) => x.id === row.id);
+  return <Win onClose={onClose} headerless defaultFull={full} title={<></>}>{(chrome) => <div className="mml-crm">
+    <LeadScreen row={row} list={list} position={index >= 0 ? { index, total: list.length } : undefined} onClose={chrome.close} onNav={onNav} emails={[]}
+      crm={{ full: chrome.full, toggleFull: () => { try { localStorage.setItem(key, chrome.full ? "small" : "full"); } catch { /* ignore */ } chrome.toggleFull(); }, close: chrome.close }} />
+  </div>}</Win>;
 }
 
 function LeadWindowLayouts({ row, list, onClose, onNav, draft, v2, toggleV2 }: LeadWindowProps & { v2: boolean; toggleV2: () => void }) {
@@ -432,7 +430,7 @@ function LeadWindowLayouts({ row, list, onClose, onNav, draft, v2, toggleV2 }: L
         <button type="button" className="btn red" disabled={draft.saving || !l.first.trim() || !l.phone.trim()} onClick={() => draft.onSave(l)}><Icon n="check" s="s" /> {draft.saving ? "Saving…" : "Save lead"}</button></>}
       {!draft && !v2 && <><button className="btn" disabled={dialling} onClick={() => { setDialling(true); dialLead(l.leadId, l.id, l.phone).then((r) => { toast(r.message); setDialling(false); }); }}><Icon n="phone" s="s" /> {dialling ? "Calling…" : "Call"}</button><a className="btn" href={`https://wa.me/91${l.phone.replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noopener noreferrer"><Icon n="wa" s="s" /> WhatsApp</a>{l.email && <a className="btn" href={`mailto:${l.email}`}><Icon n="mail" s="s" /> Email</a>}<button className="btn" onClick={() => setGmeetOpen(true)} title="Schedule a Google Meet"><Icon n="video" s="s" /> Google Meet</button><button className="btn" onClick={() => setZoomOpen(true)} title="Schedule a Zoom meeting"><Icon n="video" s="s" /> Zoom</button></>}
       {!draft && !v2 && <a className="btn" href={`/dashboard/leads?lead=${l.leadId}`} title="Open in classic CRM (meetings, transcripts, attachments)"><Icon n="ext" s="s" /> Classic</a>}
-      <button type="button" className={`btn ${v2 ? "on" : ""}`} onClick={toggleV2} title="Switch between the classic lead screen and the new lead screen — same data either way"><Icon n="spark" s="s" /> {v2 ? "New lead screen" : "Classic lead screen"}</button>
+      {!draft && <button type="button" className={`btn ${v2 ? "on" : ""}`} onClick={toggleV2} title="Switch between the classic lead screen and the new lead screen — same data either way"><Icon n="spark" s="s" /> {v2 ? "New lead screen" : "Classic lead screen"}</button>}
       {/* In the new lead screen, Previous/Next move down to the top of the sidebar instead (see .lp-nav below) —
           this shared header keeps just Close/Maximise (from Win itself) and the screen toggle, top-right. */}
       {!draft && !v2 && <><button className="ib" onClick={() => nav(-1)} title="Previous lead"><Icon n="chevl" /></button><button className="ib" onClick={() => nav(1)} title="Next lead"><Icon n="chevr" /></button></>}</>}
