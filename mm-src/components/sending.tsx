@@ -24,7 +24,7 @@ export function EngineCard({ compact = false }: { compact?: boolean }) {
   if (!s) return <div className="card">Loading engine…</div>;
   return <div className="card stack engine-card">
     <div className="row between"><div><h3 style={{ margin: 0 }}><Icon name="paperplane" size={15} /> Direct sending engine</h3>
-      <p className="small">SMTP (your encrypted accounts), Resend and Brevo (paused). First email → follow-ups → open/click/reply branches, with caps, window and do-not-send checks.</p></div>
+      <p className="small">SMTP (your encrypted accounts), Resend and Brevo (paused). First email → follow-ups → open/click/reply branches, with caps, window and DND checks.</p></div>
       <div className="row"><span className={"pill " + (s.enabled ? "pill-green" : "pill-amber")}>{s.enabled ? "ON" : "Paused"}</span>
         <button className={"btn btn-sm " + (s.enabled ? "btn-danger" : "btn-primary")} disabled={busy} onClick={flip}>{s.enabled ? "Pause engine" : "Turn on"}</button></div></div>
     <div className="grid-4">
@@ -111,7 +111,7 @@ function Compose() {
       await guard(async (override) => {
         try {
           const out = await api<{ to: string; overridden?: boolean }>(`contacts/${id}/send`, { body: { account_id: f.account_id, subject: f.subject, html: f.html || undefined, template_id: f.template_id || undefined, test_to: f.test ? f.to.trim() : undefined, approve: true, override } });
-          setMsg({ ok: true, text: `Sent to ${out.to}${f.test ? " (test, subject prefixed [TEST])" : ""}${out.overridden ? " despite the do-not-send warning (override logged)" : ""}.` }); setTick((t) => t + 1);
+          setMsg({ ok: true, text: `Sent to ${out.to}${f.test ? " (test, subject prefixed [TEST])" : ""}${out.overridden ? " despite the DND warning (override logged)" : ""}.` }); setTick((t) => t + 1);
         } catch (e) { if (override) setMsg({ ok: false, text: (e as Error).message }); else throw e; }
       });
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }); } finally { setBusy(false); }

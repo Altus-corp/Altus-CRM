@@ -201,7 +201,7 @@ function AskBox() {
       <button type="button" className="btn btn-sm" onClick={() => launch()}>Open Agent</button>
     </div>
     <form className="rd-ask-input" onSubmit={(e) => { e.preventDefault(); launch(q); }}>
-      <Link className="rd-token" href="/activity">Replies</Link><Link className="rd-token" href="/email-log">Email log</Link><Link className="rd-token" href="/do-not-send">Bounces &amp; do-not-send</Link>
+      <Link className="rd-token" href="/activity">Replies</Link><Link className="rd-token" href="/email-log">Email log</Link><Link className="rd-token" href="/do-not-send">Bounces &amp; DND</Link>
       <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={500} placeholder="Ask or command (the floating Agent also works on every page)…" aria-label="Ask or command the agent" />
       <button type="button" className="rd-ask-find" title="Find a contact with this text" aria-label="Find a contact" onClick={() => { const t = q.trim(); window.location.assign(mmHref(t ? "/contacts?q=" + encodeURIComponent(t) : "/contacts")); }}><Icon name="users" size={15} /></button>
       <button className="rd-ask-go" type="submit" disabled={q.trim().length < 2}><Icon name="sparkle" size={14} /> Ask</button>

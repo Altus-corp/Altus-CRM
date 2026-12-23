@@ -1,7 +1,7 @@
 // Direct sending engine: enrolls campaign audiences and walks each contact through the workflow graph
 // (send → wait → condition → follow-up …). OFF by default (Settings → Direct sending engine) so it never
 // collides with the Kartik sender. Every send passes: master switch + "allow_send" approval, campaign running,
-// send window/days, account active + daily cap + min gap, do-not-send / replied / bounced checks, and
+// send window/days, account active + daily cap + min gap, DND / replied / bounced checks, and
 // per-enrollment-per-node dedupe (unique index). Dry runs evaluate everything and send nothing.
 import { randomBytes } from "node:crypto";
 import type { Database, Sql } from "@mm/lib/db";

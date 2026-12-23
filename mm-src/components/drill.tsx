@@ -28,7 +28,7 @@ export function fetchDrill(spec: Spec) {
   return p;
 }
 const who = (r: DrillRow) => r.name || r.email.split("@")[0];
-const METRIC_NOUN: Record<string, string> = { sent: "Emails sent", delivered: "Delivered", open: "Opens", click: "Clicks", reply: "Replies", bounce: "Bounces", opt_out: "Opt-outs", enrolled: "Campaign audience", dns: "Do-not-send" };
+const METRIC_NOUN: Record<string, string> = { sent: "Emails sent", delivered: "Delivered", open: "Opens", click: "Clicks", reply: "Replies", bounce: "Bounces", opt_out: "Opt-outs", enrolled: "Campaign audience", dns: "DND" };
 export function describe(s: Spec) {
   const bits: string[] = [];
   if (s.date) bits.push(new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }).format(new Date(s.date + "T12:00:00+05:30")));
@@ -177,7 +177,7 @@ export function DrillView({ spec: base, opts = {}, onClose, drawer }: { spec: Sp
       {base.unit === "people" && <th><button type="button" onClick={() => sortBy("n")}>Count{sort === "n" ? (dir === "asc" ? " ↑" : " ↓") : ""}</button></th>}</tr></thead>
       <tbody className={busy ? "dd-busy" : ""}>
         {res?.rows.map((r, i) => <tr key={(r.contact_id ?? r.email) + i} tabIndex={r.contact_id ? 0 : -1} className={r.contact_id ? "dd-row" : ""} onClick={() => r.contact_id && contact(r.contact_id)} onKeyDown={(e) => { if (r.contact_id && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); contact(r.contact_id); } }}>
-          <td><span className="dd-av">{who(r)[0]?.toUpperCase()}</span><span className="dd-who"><b>{who(r)}</b><small>{r.email}</small></span>{r.dns && base.metric !== "dns" && <span className="pill pill-amber dd-dns" title={"On do-not-send: " + r.dns}>do-not-send</span>}</td>
+          <td><span className="dd-av">{who(r)[0]?.toUpperCase()}</span><span className="dd-who"><b>{who(r)}</b><small>{r.email}</small></span>{r.dns && base.metric !== "dns" && <span className="pill pill-amber dd-dns" title={"On DND: " + r.dns}>DND</span>}</td>
           <td>{r.company ?? "—"}</td><td className="dd-clip" title={r.campaign ?? ""}>{r.campaign ?? "—"}</td><td>{r.account ?? "—"}</td>
           <td className="dd-nowrap">{ist(r.at)}</td><td className="dd-clip dd-detail" title={detail(base, r)}>{detail(base, r) || "—"}</td>
           {base.unit === "people" && <td>{fmt(r.n)}</td>}
@@ -204,7 +204,7 @@ export function ContactView({ id, onClose }: { id: string; onClose?: () => void 
   useEffect(() => { ref.current?.focus(); }, []);
   const items = useMemo(() => d ? [
     ...d.messages.filter((m) => m.at || m.status !== "sent").map((m) => ({ k: "m" + m.id, type: m.status === "sent" ? "sent" : m.status, at: m.at, title: m.subject ?? "(no subject)", sub: [m.step ? (m.step === 1 ? "First email" : "Follow-up " + (m.step - 1)) : "", m.campaign, m.account, m.error].filter(Boolean).join(" · "), bot: false })),
-    ...d.events.map((e) => ({ k: "e" + e.id, type: e.type, at: e.at, title: e.type === "reply" ? "Replied" + (e.subject ? " to “" + e.subject + "”" : "") : e.type === "open" ? "Opened" + (e.subject ? " “" + e.subject + "”" : "") : e.type === "click" ? "Clicked" + (e.detail ? " " + e.detail : "") : e.type === "bounce" ? "Bounced" + (e.detail ? ": " + e.detail : "") : e.type === "send_override" ? "Sent despite do-not-send" + (e.detail ? ": " + e.detail : "") : e.type.replaceAll("_", " "), sub: [e.account, e.source].filter(Boolean).join(" · "), bot: e.bot })),
+    ...d.events.map((e) => ({ k: "e" + e.id, type: e.type, at: e.at, title: e.type === "reply" ? "Replied" + (e.subject ? " to “" + e.subject + "”" : "") : e.type === "open" ? "Opened" + (e.subject ? " “" + e.subject + "”" : "") : e.type === "click" ? "Clicked" + (e.detail ? " " + e.detail : "") : e.type === "bounce" ? "Bounced" + (e.detail ? ": " + e.detail : "") : e.type === "send_override" ? "Sent despite DND" + (e.detail ? ": " + e.detail : "") : e.type.replaceAll("_", " "), sub: [e.account, e.source].filter(Boolean).join(" · "), bot: e.bot })),
   ].sort((a, b) => (b.at ?? "").localeCompare(a.at ?? "")) : [], [d]);
   const count = (t: string) => d ? (t === "sent" ? d.messages.filter((m) => m.status === "sent" && !m.is_dry_run).length : d.events.filter((e) => e.type === t && !e.bot).length) : 0;
   const c = d?.contact;
@@ -219,7 +219,7 @@ export function ContactView({ id, onClose }: { id: string; onClose?: () => void 
     {d && <>
       <div className="dd-stats">{(["sent", "open", "click", "reply", "bounce"] as const).map((t) => <div key={t}><strong>{fmt(count(t))}</strong><span>{METRIC_NOUN[t]}</span></div>)}</div>
       <div className="dd-chips">
-        {d.dns ? <span className="pill pill-red" title={d.dns.reason ?? ""}><Icon name="ban" size={12} /> Do-not-send · {d.dns.category.replaceAll("_", " ")} · since {ist(d.dns.added_at, false)}</span> : <span className="pill pill-green"><Icon name="check" size={12} /> Not on do-not-send</span>}
+        {d.dns ? <span className="pill pill-red" title={d.dns.reason ?? ""}><Icon name="ban" size={12} /> DND · {d.dns.category.replaceAll("_", " ")} · since {ist(d.dns.added_at, false)}</span> : <span className="pill pill-green"><Icon name="check" size={12} /> Not on DND</span>}
         {c?.lifecycle_stage && <span className="pill">{c.lifecycle_stage}</span>}{c?.source && <span className="pill">source: {c.source}</span>}
         {d.tags.map((t) => <span key={t} className="pill pill-gold">#{t}</span>)}
       </div>

@@ -15,7 +15,7 @@ const pages = [
   { id: "campaigns", label: "Kartik batches", title: "Kartik batches", icon: "layers", description: "Every batch the Kartik sender has run, with follow-up due dates." },
   { id: "email", label: "Email log", title: "Email log", icon: "mail", description: "Search message outcomes and export filtered records." },
   { id: "reports", label: "Daily reports", title: "Daily reports", icon: "calendar", description: "Review saved reports and compare daily activity across accounts." },
-  { id: "suppression", label: "Do-not-send", title: "Do-not-send", icon: "ban", description: "Review excluded addresses and the reason each was added." },
+  { id: "suppression", label: "DND", title: "DND", icon: "ban", description: "Review excluded addresses and the reason each was added." },
   { id: "alerts", label: "Alerts", title: "Alerts", icon: "bell", description: "Review delivery issues, sending stalls and watchdog activity." },
 ] as const satisfies readonly { id: string; label: string; title: string; icon: IconName; description: string }[];
 

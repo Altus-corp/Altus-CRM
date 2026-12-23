@@ -26,7 +26,7 @@ const modules: Mod[] = [
   { key: "social", label: "Social", icon: "share", href: "/social", match: ["/social"], sub: [
     { href: "/social?tab=compose", label: "Compose" }, { href: "/social?tab=queue", label: "Buffer posts" }, { href: "/social?tab=sent", label: "Sent" }, { href: "/social?tab=reports", label: "Reporting" }, { href: "/social?tab=calendar", label: "Content calendar" }, { href: "/social?tab=whatsapp", label: "WhatsApp groups" }, { href: "/social?tab=accounts", label: "Accounts" }] },
   { key: "tracker", label: "Tracker", icon: "layers", href: "/batches", match: ["/batches", "/email-log", "/reports", "/do-not-send", "/alerts"], sub: [
-    { href: "/batches", label: "Kartik batches" }, { href: "/email-log", label: "Email log" }, { href: "/reports", label: "Daily reports" }, { href: "/do-not-send", label: "Do-not-send" }, { href: "/alerts", label: "Alerts" }] },
+    { href: "/batches", label: "Kartik batches" }, { href: "/email-log", label: "Email log" }, { href: "/reports", label: "Daily reports" }, { href: "/do-not-send", label: "DND" }, { href: "/alerts", label: "Alerts" }] },
   { key: "settings", label: "Settings & API", icon: "settings", href: "/settings", match: ["/settings", "/docs"], sub: [{ href: "/settings", label: "Settings" }, { href: "/docs", label: "API & MCP docs" }] },
 ];
 

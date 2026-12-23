@@ -35,10 +35,10 @@ export function AlertDetail({ id }: { id: string }) {
     <div className="section-h">Failed / ambiguous sends near this alert ({data.failed.length})</div>
     <div className="card" style={{ padding: 0, overflow: "auto" }}><Msgs rows={data.failed} empty="No failed sends recorded in the 48 hours before this alert." /></div>
     <div className="section-h">Bounces ({data.bounces.length})</div>
-    <div className="card" style={{ padding: 0, overflow: "auto" }}>{data.bounces.length ? <table className="list-table"><thead><tr><th>Time (IST)</th><th>Contact</th><th>Do-not-send entry</th><th>Remark</th><th>Raw reason</th><th>Source</th></tr></thead><tbody>
+    <div className="card" style={{ padding: 0, overflow: "auto" }}>{data.bounces.length ? <table className="list-table"><thead><tr><th>Time (IST)</th><th>Contact</th><th>DND entry</th><th>Remark</th><th>Raw reason</th><th>Source</th></tr></thead><tbody>
       {data.bounces.map((b) => <tr key={b.id}><td className="small">{ist(b.at)}</td><td>{who(b.email, b.contact_id)}</td><td>{b.category ? <span className="pill pill-red">{b.category}</span> : "—"}{b.added_at && <div className="small muted">{ist(b.added_at)}</div>}</td><td className="small">{b.remarks ?? "—"}</td><td className="small mono">{b.reason_raw ?? (b.meta?.diag as string) ?? "—"}</td><td className="small">{b.source}</td></tr>)}
     </tbody></table> : <div className="empty">No bounces in the 72 hours around this alert.</div>}</div>
-    {data.suppression.length > 0 && <><div className="section-h">Do-not-send entries ({data.suppression.length})</div>
+    {data.suppression.length > 0 && <><div className="section-h">DND entries ({data.suppression.length})</div>
       <div className="card" style={{ padding: 0, overflow: "auto" }}><table className="list-table"><thead><tr><th>Email</th><th>Category</th><th>Remark</th><th>Raw reason</th><th>Added (IST)</th><th>By</th></tr></thead><tbody>
         {data.suppression.map((s) => <tr key={s.email}><td>{who(s.email, s.contact_id)}</td><td><span className="pill pill-red">{s.category}</span></td><td className="small">{s.remarks}</td><td className="small mono">{s.reason_raw ?? "—"}</td><td className="small">{ist(s.added_at)}</td><td className="small">{s.added_by ?? "—"}</td></tr>)}
       </tbody></table></div></>}

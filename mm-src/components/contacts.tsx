@@ -16,7 +16,7 @@ type AttrDef = { key: string; type: "text" | "number" | "date" | "boolean" | "ca
 type FieldMeta = { fields: { field: string; label: string; ops: string[]; values?: string[] }[]; attributes: AttrDef[]; tags: { name: string; n: number }[] };
 const opLabel: Record<string, string> = { is: "is", is_not: "is not", empty: "is empty", in: "in", not_in: "not in", has: "has", not_has: "doesn't have", emailed_in: "emailed in", not_emailed_in: "not emailed in", gt: "more than", lt: "less than", eq: "exactly", after: "after", before: "before", between: "between", never: "never", contains: "contains", is_true: "is true", is_false: "is false", exists: "is set" };
 const srcLabel = (s: string | null) => (!s || s === "__none__" ? "No source recorded" : s);
-const statusLabel: Record<string, string> = { replied: "Replied", bounced: "Bounced", suppressed: "On do-not-send", never_sent: "Never emailed", emailed: "Emailed" };
+const statusLabel: Record<string, string> = { replied: "Replied", bounced: "Bounced", suppressed: "On DND", never_sent: "Never emailed", emailed: "Emailed" };
 
 export function useFilterOptions() {
   const meta = useApi<FieldMeta>("contacts/filter-fields").data;
@@ -118,7 +118,7 @@ export function ContactsPage() {
       <button className="btn btn-sm" onClick={() => setModal("bulk-list")}>Add to list</button>
       <button className="btn btn-sm" onClick={() => setModal("bulk-audience")}>Create campaign audience</button>
       <button className="btn btn-sm" onClick={() => bulk({ action: "export" })}>Export CSV</button>
-      <button className="btn btn-sm" onClick={() => setModal("bulk-suppress")}>Add to do-not-send</button>
+      <button className="btn btn-sm" onClick={() => setModal("bulk-suppress")}>Add to DND</button>
       <button className="btn btn-sm" onClick={() => { setSel(new Set()); setAllFiltered(false); }}><Icon name="x" size={12} /></button>
     </div>}
     {error && <div className="notice red">{error}</div>}
@@ -131,7 +131,7 @@ export function ContactsPage() {
           <td>{c.company ?? "—"}</td><td>{c.tags?.length ? <div className="row" style={{ gap: 4 }}>{c.tags.slice(0, 3).map((t) => <span key={t} className="pill pill-gold">{t}</span>)}{c.tags.length > 3 && <span className="small muted">+{c.tags.length - 3}</span>}</div> : <span className="muted">—</span>}</td>
           <td><span className="pill">{srcLabel(c.source)}</span></td>
           <td>{fmt(c.sent)}</td><td className="small">{ist(c.last_sent)}</td>
-          <td><div className="row" style={{ gap: 4 }}>{c.replied && <span className="pill pill-gold">Replied</span>}{c.bounced && <span className="pill pill-red">Bounced</span>}{c.suppressed && <span className="pill pill-red">Do-not-send</span>}{!c.replied && !c.bounced && !c.suppressed && <span className="muted">—</span>}</div></td>
+          <td><div className="row" style={{ gap: 4 }}>{c.replied && <span className="pill pill-gold">Replied</span>}{c.bounced && <span className="pill pill-red">Bounced</span>}{c.suppressed && <span className="pill pill-red">DND</span>}{!c.replied && !c.bounced && !c.suppressed && <span className="muted">—</span>}</div></td>
         </tr>)}
       </tbody></table>
       {data && rows.length === 0 && <div className="empty">No contacts match.</div>}
@@ -142,9 +142,9 @@ export function ContactsPage() {
     {modal === "attrs" && <AttributesModal attrs={attrs.data ?? []} onClose={() => { setModal(""); attrs.reload(); }} />}
     {modal === "bulk-tag" && <Ask title={`Tags for ${fmt(count)} contacts`} fields={[{ k: "tag", label: "Tags to add (comma-separated)" }, { k: "untag", label: "Tags to remove (optional)" }]} onClose={() => setModal("")} onOk={async (v) => { if (v.tag) await bulk({ action: "tag", tags: v.tag }); if (v.untag) await bulk({ action: "untag", tag: v.untag }); }} />}
     {modal === "bulk-attr" && <Ask title={`Set an attribute on ${fmt(count)} contacts`} fields={[{ k: "key", label: "Attribute", options: (attrs.data ?? []).map((a) => a.key) }, { k: "value", label: "Value" }]} onClose={() => setModal("")} onOk={(v) => bulk({ action: "attribute", key: v.key, value: v.value })} />}
-    {modal === "bulk-list" && <Ask title={`Add ${fmt(count)} contacts to a list`} note="Do-not-send addresses are skipped." fields={[{ k: "list_id", label: "Existing list", options: ["", ...lists.map((l) => l.id)], optionLabels: ["— create a new list —", ...lists.map((l) => l.name)] }, { k: "list_name", label: "New list name (if creating)" }]} onClose={() => setModal("")} onOk={(v) => bulk({ action: "list", list_id: v.list_id || undefined, list_name: v.list_name })} />}
-    {modal === "bulk-audience" && <Ask title={`Create a campaign for ${fmt(count)} contacts`} note="Creates a list from the selection (do-not-send skipped) and a draft campaign whose Audience is that list." fields={[{ k: "campaign_name", label: "Campaign name" }]} onClose={() => setModal("")} onOk={(v) => bulk({ action: "audience", campaign_name: v.campaign_name })} />}
-    {modal === "bulk-suppress" && <Ask title={`Add ${fmt(count)} contacts to do-not-send`} note="They will never be emailed by this app. A remark is required." fields={[{ k: "remark", label: "Remark" }]} onClose={() => setModal("")} onOk={(v) => bulk({ action: "suppress", remark: v.remark })} />}
+    {modal === "bulk-list" && <Ask title={`Add ${fmt(count)} contacts to a list`} note="DND addresses are skipped." fields={[{ k: "list_id", label: "Existing list", options: ["", ...lists.map((l) => l.id)], optionLabels: ["— create a new list —", ...lists.map((l) => l.name)] }, { k: "list_name", label: "New list name (if creating)" }]} onClose={() => setModal("")} onOk={(v) => bulk({ action: "list", list_id: v.list_id || undefined, list_name: v.list_name })} />}
+    {modal === "bulk-audience" && <Ask title={`Create a campaign for ${fmt(count)} contacts`} note="Creates a list from the selection (DND skipped) and a draft campaign whose Audience is that list." fields={[{ k: "campaign_name", label: "Campaign name" }]} onClose={() => setModal("")} onOk={(v) => bulk({ action: "audience", campaign_name: v.campaign_name })} />}
+    {modal === "bulk-suppress" && <Ask title={`Add ${fmt(count)} contacts to DND`} note="They will never be emailed by this app. A remark is required." fields={[{ k: "remark", label: "Remark" }]} onClose={() => setModal("")} onOk={(v) => bulk({ action: "suppress", remark: v.remark })} />}
   </>;
 }
 
@@ -305,7 +305,7 @@ function ImportContacts({ attrs, onClose }: { attrs: AttrDef[]; onClose: () => v
         {body.slice(0, 5).map((r, i) => { const m = mapped(r) as Record<string, string | string[] | Record<string, string>>; return <tr key={i}><td>{String(m.email ?? "—")}</td><td>{[m.first_name, m.last_name].filter(Boolean).join(" ") || String(m.full_name ?? "—")}</td><td>{String(m.phone ?? "")}</td><td>{String(m.company ?? "")}</td><td>{((m.tags as string[]) ?? []).join(", ")}</td><td className="muted">{Object.entries(m.attributes as Record<string, string>).slice(0, 3).map(([k, v]) => `${k}: ${v}`).join(" · ")}</td></tr>; })}</tbody></table></div>
       <div className="grid-2"><label className="field">New list name<input value={name} onChange={(e) => setName(e.target.value)} /></label><label className="field">Add tags to every contact (comma-separated)<input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="e.g. bni, mumbai, nov-2026" /></label></div>
       {!emailCol && <div className="notice red">Pick which column is the email.</div>}
-      <div className="notice">Every address is checked against the do-not-send list; matches are skipped and listed after import.</div>
+      <div className="notice">Every address is checked against the DND list; matches are skipped and listed after import.</div>
     </>}
     {result && <div className="notice green">Added {fmt(result.added)} to “{name}” ({fmt(result.created)} new contacts). Skipped {fmt(result.skipped)}.
       {result.skipped_detail.length > 0 && <ul className="small">{result.skipped_detail.slice(0, 20).map((s) => <li key={s.email}>{s.email} — {s.reason}</li>)}</ul>}</div>}
@@ -336,7 +336,7 @@ function Compose({ contact, onClose, onSent }: { contact: Record<string, unknown
     setBusy(true); setMsg(undefined);
     const go = async (override: boolean) => {
       const r = await api<{ to: string; overridden?: boolean }>("contacts/" + String(contact.id) + "/send", { body: { account_id: accountId, subject, html: rawHtml, test_to: test ? testTo : undefined, approve: true, override } });
-      setMsg({ ok: true, text: `${test ? "Test email" : "Email"} sent to ${r.to}${r.overridden ? " despite the do-not-send warning (override logged)" : ""}. Logged in the timeline.` }); setTick((t) => t + 1); if (!test) onSent();
+      setMsg({ ok: true, text: `${test ? "Test email" : "Email"} sent to ${r.to}${r.overridden ? " despite the DND warning (override logged)" : ""}. Logged in the timeline.` }); setTick((t) => t + 1); if (!test) onSent();
     };
     try { await guard(async (o) => { try { await go(o); } catch (e) { if (o) setMsg({ ok: false, text: (e as Error).message }); else throw e; } }); }
     catch (e) { setMsg({ ok: false, text: (e as Error).message }); } finally { setBusy(false); }
@@ -373,7 +373,7 @@ export function ContactDetail({ id }: { id: string }) {
   const c = data.contact as Record<string, unknown> & Record<string, string | null>;
   const tl = [
     ...data.messages.map((m) => ({ messageId: m.id, at: m.sent_at ?? m.logged_at ?? "", kind: m.status === "sent" ? "send" : "bounce", title: `${m.legacy_list === "app:one-off" ? "One-off email" : ["", "First email", "Follow-up 1", "Follow-up 2"][m.step_no] ?? "Email"} ${m.status === "sent" ? "sent" : m.status} from ${m.account_email ?? m.account}`, sub: [m.recipient_email && c.email && m.recipient_email.toLowerCase() !== c.email.toLowerCase() ? `To ${m.recipient_email}` : null, m.subject, m.campaign, m.error].filter(Boolean).join(" · ") })),
-    ...data.events.map((e) => ({ messageId: null as number | null, at: e.occurred_at, kind: e.type === "reply" ? "reply" : e.type === "bounce" || e.type === "send_override" ? "bounce" : "note", title: `${e.type === "send_override" ? "Sent despite do-not-send" : e.type[0].toUpperCase() + e.type.slice(1)}${e.likely_bot ? " (likely bot)" : ""}${e.account ? " · " + e.account : ""}`, sub: String((e.meta?.snippet as string) ?? (e.meta?.url as string) ?? (e.meta?.reason as string) ?? e.source ?? "") })),
+    ...data.events.map((e) => ({ messageId: null as number | null, at: e.occurred_at, kind: e.type === "reply" ? "reply" : e.type === "bounce" || e.type === "send_override" ? "bounce" : "note", title: `${e.type === "send_override" ? "Sent despite DND" : e.type[0].toUpperCase() + e.type.slice(1)}${e.likely_bot ? " (likely bot)" : ""}${e.account ? " · " + e.account : ""}`, sub: String((e.meta?.snippet as string) ?? (e.meta?.url as string) ?? (e.meta?.reason as string) ?? e.source ?? "") })),
   ].sort((a, b) => (b.at > a.at ? 1 : -1));
   const sent = data.messages.filter((m) => m.status === "sent").length;
   const custom = (c.custom ?? {}) as Record<string, unknown>;
@@ -382,7 +382,7 @@ export function ContactDetail({ id }: { id: string }) {
       <Link className="btn" href="/contacts">All contacts</Link><button className="btn" onClick={() => setEdit(true)}>Edit</button>
       <button className="btn btn-primary" onClick={() => setCompose(true)}><Icon name="mail" size={14} /> Compose email</button>
     </PageHeader>
-    {c.suppression_category && <div className="notice red">On the do-not-send list ({c.suppression_category}) since {ist(c.suppressed_at)}. Remark: {c.suppression_remarks}</div>}
+    {c.suppression_category && <div className="notice red">On the DND list ({c.suppression_category}) since {ist(c.suppressed_at)}. Remark: {c.suppression_remarks}</div>}
     <div className="grid-4">
       <div className="card kpi"><span>Emails sent</span><strong>{sent}</strong></div>
       <div className="card kpi"><span>Replies</span><strong>{data.events.filter((e) => e.type === "reply").length}</strong></div>

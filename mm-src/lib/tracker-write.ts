@@ -74,7 +74,7 @@ export async function writeReport(db: Sql, report: DailyReport) {
   await writeAlerts(db, (report.suppression?.sent_after_suppression ?? []).map((row) => ({
     key: `suppression:${accountOf(row.account)}:${row.email}:${asUtc(row.sent_at_ist)}`,
     kind: "sent_after_suppression", severity: "critical", account: accountOf(row.account),
-    message: "Email sent after do-not-send entry", at: asUtc(row.sent_at_ist)!,
+    message: "Email sent after DND entry", at: asUtc(row.sent_at_ist)!,
     detail: { email: row.email, reason: reportText(row.reason), suppressedOn: asUtc(row.suppressed_on) },
   })));
 }

@@ -67,7 +67,7 @@ export async function simulate(db: Sql, wf: Workflow, startAt?: string | null) {
   const visited = new Set<string>();
   const queue: { id: string; count: number; date: Date }[] = [{ id: trigger.id, count: aud.total - aud.blocked, date: start }];
   steps.push({ nodeId: trigger.id, type: "trigger", label: "Audience", count: aud.total - aud.blocked, date: start.toISOString(),
-    note: `${aud.total} contacts, ${aud.blocked} skipped (on do-not-send list)` });
+    note: `${aud.total} contacts, ${aud.blocked} skipped (on DND list)` });
   if (!aud.total) warnings.push("The audience is empty. Pick a list with contacts.");
   while (queue.length) {
     const cur = queue.shift()!;

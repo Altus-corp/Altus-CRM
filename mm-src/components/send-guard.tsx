@@ -1,5 +1,5 @@
 "use client";
-// Do-not-send guard for manual sends: a blocking pop-up when the recipient opted out, unsubscribed, bounced or replied.
+// DND guard for manual sends: a blocking pop-up when the recipient opted out, unsubscribed, bounced or replied.
 // "Don't send" is the default (focused, Esc). "Send anyway" only enables after ticking the acknowledgement,
 // and the server still refuses (409) unless override:true is sent, so it can't be skipped from the UI.
 import { useEffect, useRef, useState } from "react";
@@ -9,7 +9,7 @@ import { Icon } from "@mm/components/ui";
 export type GuardReason = { kind: string; label: string; at: string | null; account: string | null; remark: string | null; source: string };
 type Blocked = { email: string; reasons: GuardReason[]; retry: () => Promise<void> };
 
-/** Wrap a send: send(false) first; on a 409 do-not-send block, show the pop-up; "Send anyway" calls send(true). */
+/** Wrap a send: send(false) first; on a 409 DND block, show the pop-up; "Send anyway" calls send(true). */
 export function useSendGuard() {
   const [blocked, setBlocked] = useState<Blocked>();
   const guard = async (send: (override: boolean) => Promise<void>) => {
@@ -42,7 +42,7 @@ export function SendGuardModal({ email, reasons, onCancel, onConfirm }: { email:
           {r.remark && <div className="small" style={{ marginTop: 4 }}>“{r.remark}”</div>}
         </div>)}
       </div>
-      <div className="small muted">Emailing someone who opted out can get the sending account marked as spam. Sending anyway does not take them off the do-not-send list, and the override is logged on their timeline.</div>
+      <div className="small muted">Emailing someone who opted out can get the sending account marked as spam. Sending anyway does not take them off the DND list, and the override is logged on their timeline.</div>
       <label className="row small sg-ack" style={{ gap: 8 }}><input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} /> I understand this person opted out — send anyway</label>
       <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
         <button className="btn btn-danger" disabled={!ack || busy} onClick={async () => { setBusy(true); try { await onConfirm(); } finally { setBusy(false); } }}>{busy ? "Sending…" : "Send anyway"}</button>

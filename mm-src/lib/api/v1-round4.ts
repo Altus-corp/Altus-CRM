@@ -113,7 +113,7 @@ export function registerRound4() {
   route("POST", "accounts/:id/verify", "SMTP verify() / API-key check for one account. Sends nothing.", async ({ db, params }) => verifyOne(db, uuid(params.id)));
 
   // ---------- campaigns: execution ----------
-  route("POST", "campaigns/:id/enroll", "Enroll the workflow audience (skips do-not-send, replied, bounced). Sends nothing.", async ({ db, params }) => {
+  route("POST", "campaigns/:id/enroll", "Enroll the workflow audience (skips DND, replied, bounced). Sends nothing.", async ({ db, params }) => {
     try { return await enrollCampaign(db, uuid(params.id)); } catch (e) { throw new HttpError(409, (e as Error).message); }
   });
   route("POST", "campaigns/:id/start", "Enroll + mark running {approve:true} (needs allow_send). Mail goes only while the engine switch is ON", async ({ db, params, body }) => {
@@ -182,11 +182,13 @@ export function registerRound4() {
     void db; void params; void body;
     throw new HttpError(409, "Leads are deleted in the Altus CRM. Add this lead to DND if it shouldn't get emails.");
   });
-  route("PATCH", "suppression/:email", "Edit a do-not-send entry {category?, remarks?}", async ({ db, params, body }) => {
+  route("PATCH", "suppression/:email", "Edit a DND entry {category?, remarks?}", async ({ db, params, body }) => {
+    await notFromCrm(db, params.email);
     const r = await db.query("update suppression set category=coalesce($2,category), remarks=coalesce($3,remarks) where email=$1 returning email", [params.email.toLowerCase(), str(body.category, 40), str(body.remarks, 1000)]);
-    if (!r.length) throw new HttpError(404, "Not on the do-not-send list"); return { ok: true };
+    if (!r.length) throw new HttpError(404, "Not on the DND list"); return { ok: true };
   });
-  route("DELETE", "suppression/:email", "Remove an address from do-not-send (needs allow_delete)", async ({ db, params, body }) => {
+  route("DELETE", "suppression/:email", "Remove an address from DND (needs allow_delete)", async ({ db, params, body }) => {
+    await notFromCrm(db, params.email);
     await requireApproval(db, "allow_delete", body);
     await db.query("delete from suppression where email=$1", [params.email.toLowerCase()]); await audit(db, "suppression.delete", "suppression", null, { email: params.email }); return { ok: true };
   });
@@ -291,4 +293,10 @@ function openapi() {
   }
   return { openapi: "3.1.0", info: { title: "Marketing Manager API", version: "1.4.0", description: "Every resource in Marketing Manager. Auth: Authorization: Bearer <CRM API key> (made in the CRM: Admin → CRM Marketplace · API; the key needs read access to a feature for GET and write access for anything else) or a CRM sign-in. Email sending is off inside the CRM. Writes that send, publish or delete need the matching approval switch plus approve:true in the body." },
     servers: [{ url: "/" }], components: { securitySchemes: { bearer: { type: "http", scheme: "bearer" }, basic: { type: "http", scheme: "basic" } } }, paths };
+}
+
+/** DND entries that come from the CRM (a lead whose resolution is DND) change only with that lead in the CRM. */
+async function notFromCrm(db: Database, email: string) {
+  const [row] = await db.query<{ category: string }>("select category from suppression where email=$1", [email.toLowerCase()]);
+  if (row?.category === "crm_dnd") throw new HttpError(409, "This address is DND because its lead is marked DND in the CRM. Change the lead's resolution in the CRM to take it off.");
 }

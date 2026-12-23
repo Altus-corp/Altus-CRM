@@ -1,7 +1,7 @@
 // Online inbox checking (stage 1, shadow mode): reads each campaign inbox over IMAP (read-only, EXAMINE + BODY.PEEK),
 // finds replies, "no" opt-outs and bounces with the same rules as Kartik's AltusCampaign inbox_suppress_sync.py /
 // reply_parser.py, and records them in inbox_detections (source 'online'). It never sends mail, never marks
-// anything read, and in shadow mode never touches the do-not-send list or Kartik.
+// anything read, and in shadow mode never touches the DND list or Kartik.
 import type { Database, Sql } from "@mm/lib/db";
 import { decrypt, getSetting } from "@mm/lib/app";
 import { classify, KEYWORD_SEED, type Intent } from "@mm/lib/reply-keywords";
@@ -213,7 +213,7 @@ export async function inboxStatus(db: Sql) {
     left join messages m on m.id=d.message_id left join campaigns ca on ca.legacy_key=m.batch_key
     order by coalesce(d.received_at,d.detected_at) desc limit 40`);
   const [kartik] = await db.query<{ snapshot_at: string | null; sync_at: string | null }>(`select (select captured_at from tracker_state where key='snapshot') snapshot_at, (select detail->>'syncAt' from tracker_state where key='snapshot') sync_at`);
-  return { mode: "shadow", note: "Shadow mode: the online checker records what it finds here only. Kartik's do-not-send list and follow-up stops are still driven by Kartik.", accounts, recent, kartik };
+  return { mode: "shadow", note: "Shadow mode: the online checker records what it finds here only. Kartik's DND list and follow-up stops are still driven by Kartik.", accounts, recent, kartik };
 }
 
 type Item = { kind: "reply" | "opt_out" | "bounce"; email: string; account: string | null; at: string; day: string; detail: string };
@@ -278,9 +278,9 @@ export async function compareInbox(db: Sql, days = 7) {
     let reason = "Kartik has no record of it. Kartik may have missed it.";
     const before = kartikBefore.get(k);
     if (before) reason = `Kartik already had this person from ${dayIst(before)} (it records each person once), so it added nothing new.`;
-    else if (o.kind === "reply" && kartikBefore.get("opt_out|" + o.email)) reason = "Already on the do-not-send list from earlier, so Kartik's reply list skipped it.";
+    else if (o.kind === "reply" && kartikBefore.get("opt_out|" + o.email)) reason = "Already on the DND list from earlier, so Kartik's reply list skipped it.";
     else if (kartikFresh && o.at > kartikFresh) reason = "Arrived after the newest Kartik data in the online copy (Kartik catches up on its next hourly check / 15-minute push).";
-    else if (o.kind !== "reply" && kSupp.some((s) => s.email === o.email)) reason = "Already on Kartik's do-not-send list under a different reason.";
+    else if (o.kind !== "reply" && kSupp.some((s) => s.email === o.email)) reason = "Already on Kartik's DND list under a different reason.";
     mismatches.push({ side: "online_only", kind: o.kind, email: o.email, account: o.account, at: o.at, day: o.day, detail: o.detail, reason });
   }
   for (const [k, kk] of kMap) {
@@ -289,7 +289,7 @@ export async function compareInbox(db: Sql, days = 7) {
     const c = kk.account ? cov.get(kk.account) : undefined;
     const startedAt = c?.backfill_since ? new Date(c.backfill_since).toISOString() : null;
     const anyOnline = onlineAll.get(k);
-    if (kk.detail.startsWith("[manual entry]")) reason = "Added to the do-not-send list by hand, not by the inbox check.";
+    if (kk.detail.startsWith("[manual entry]")) reason = "Added to the DND list by hand, not by the inbox check.";
     else if (anyOnline) reason = `Online saw it on ${dayIst(anyOnline)}, outside this window.`;
     else if (autoSeen.has(kk.email)) reason = "Online treated this message as an auto-reply / out-of-office (Kartik's reply list only looks at headers, so it counted it).";
     else if (!c?.first_run_at) reason = "The online checker has not read this inbox yet.";

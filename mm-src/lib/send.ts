@@ -1,6 +1,6 @@
 // The ONLY place the app can send email. Every send is gated and logged.
 // Gates: allow_send approval + approve:true, account has credentials, not Brevo, account activated (status active or direct_send),
-// do-not-send guard (send-guard.ts): anyone opted out, unsubscribed, bounced or who replied is blocked (409) unless the
+// DND guard (send-guard.ts): anyone opted out, unsubscribed, bounced or who replied is blocked (409) unless the
 // caller passes override:true, which is logged. Test sends go only to the typed test address (also guarded).
 // MM_MAIL_TRANSPORT=mock uses an in-memory transport (no network) for tests.
 import { randomBytes } from "node:crypto";
@@ -33,7 +33,7 @@ export async function sendEmail(db: Database, input: { accountId: string; contac
     if (!c) throw new SendRefused(404, "Contact not found");
     to = c.email; contactId = c.id;
   }
-  // Do-not-send guard: checked on the address the email actually goes to, on every manual path.
+  // DND guard: checked on the address the email actually goes to, on every manual path.
   const reasons: GuardReason[] = await checkRecipient(db, to);
   if (reasons.length && input.override !== true) throw new SendBlocked(to, reasons);
   // Real (non-test) one-offs also need the account allowed for one-off emails (checked after the guard so a blocked person is always flagged first).
@@ -56,7 +56,7 @@ export async function sendEmail(db: Database, input: { accountId: string; contac
   await activity(db, error ? "error" : "send", `${input.test ? "Test email" : "Email"} ${error ? "failed" : "sent"} from ${acc.email} to ${to}`, { message_id: m.id, error });
   if (overridden) {
     await logOverride(db, { actor: input.actor || "admin", email: to, contactId, accountId: acc.id, messageId: m.id, test: input.test, reasons, outcome: error ? "failed" : "sent" });
-    await activity(db, "warning", `Do-not-send override by ${input.actor || "admin"}: ${input.test ? "test email" : "email"} to ${to} (${reasons.map((r) => r.label).join("; ")})`, { message_id: m.id, reasons: reasons.map((r) => r.kind) });
+    await activity(db, "warning", `DND override by ${input.actor || "admin"}: ${input.test ? "test email" : "email"} to ${to} (${reasons.map((r) => r.label).join("; ")})`, { message_id: m.id, reasons: reasons.map((r) => r.kind) });
   }
   if (error) throw new SendRefused(502, `Send failed: ${error}`);
   return { ok: true, message_id: m.id, to, test: input.test, overridden };

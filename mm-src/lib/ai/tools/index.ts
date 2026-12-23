@@ -73,7 +73,7 @@ export function buildAgentTools(db: Database, collector: { actions: string[]; pe
     }),
 
     getBouncesAndDoNotSend: tool({
-      description: "Get do-not-send (suppression) entries and recent email bounces.",
+      description: "Get DND (suppression) entries and recent email bounces.",
       inputSchema: z.object({
         query: z.string().optional(),
         limit: z.number().int().min(1).max(50).optional().default(20),
@@ -91,7 +91,7 @@ export function buildAgentTools(db: Database, collector: { actions: string[]; pe
            where e.type = 'bounce' and ($1::text is null or c.email::text ilike $1) order by e.occurred_at desc limit $2`,
           [q, limit],
         );
-        collector.actions.push(`Checked ${suppressed.length} do-not-send & ${bounces.length} bounces`);
+        collector.actions.push(`Checked ${suppressed.length} DND & ${bounces.length} bounces`);
         return { suppressed, bounces };
       },
     }),
@@ -317,7 +317,7 @@ export function buildAgentTools(db: Database, collector: { actions: string[]; pe
     }),
 
     searchContacts: tool({
-      description: "Search contacts by tag name, city, company, name, or email. Also reports how many are suppressed (do-not-send).",
+      description: "Search contacts by tag name, city, company, name, or email. Also reports how many are suppressed (DND).",
       inputSchema: z.object({
         tag: z.string().optional(),
         city: z.string().optional(),
@@ -600,7 +600,7 @@ export function buildAgentTools(db: Database, collector: { actions: string[]; pe
 
 /**
  * Executes a Tier B action ONLY after explicit user confirmation.
- * All email sends go strictly through lib/send.ts (gated by allow_send, LIVE_SEND_APPROVED, and do-not-send guard).
+ * All email sends go strictly through lib/send.ts (gated by allow_send, LIVE_SEND_APPROVED, and DND guard).
  */
 export async function executeConfirmedAction(
   db: Database,

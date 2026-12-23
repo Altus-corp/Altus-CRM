@@ -28,7 +28,7 @@ export function InboxCheckPanel() {
   return <>
     <div className="card stack">
       <div className="row between"><h3 style={{ margin: 0 }}>Inbox checking (online)</h3><span className="pill pill-gold">shadow mode</span></div>
-      <p className="small muted" style={{ margin: 0 }}>Every 10 minutes the online copy reads the four campaign inboxes (read-only, nothing is marked read and nothing is sent) and looks for replies, “no” replies and bounces with the same rules Kartik uses. Out-of-office and auto-replies are ignored. Replies from a different address are matched back to the original email through the email thread. For now it only records what it finds here. Kartik still updates the do-not-send list and stops follow-ups.</p>
+      <p className="small muted" style={{ margin: 0 }}>Every 10 minutes the online copy reads the four campaign inboxes (read-only, nothing is marked read and nothing is sent) and looks for replies, “no” replies and bounces with the same rules Kartik uses. Out-of-office and auto-replies are ignored. Replies from a different address are matched back to the original email through the email thread. For now it only records what it finds here. Kartik still updates the DND list and stops follow-ups.</p>
       {s && <table className="list-table"><thead><tr><th>Account</th><th>Last check</th><th>Status</th><th>Found online</th><th>Recent runs</th></tr></thead><tbody>
         {s.accounts.map((a) => <tr key={a.key}>
           <td><b>{ACC[a.key] ?? a.key}</b><br /><span className="small muted">{a.email}</span>{!a.has_password && <><br /><span className="pill pill-red">no app password stored</span></>}</td>

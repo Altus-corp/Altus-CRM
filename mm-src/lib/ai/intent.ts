@@ -42,7 +42,7 @@ const PAGE_NAMES: Array<[string, string, string, string[]]> = [
   ["batches", "", "Kartik batches", ["kartik batches", "batches", "batch list", "kartik sender batches"]],
   ["email-log", "", "Email log", ["email log", "mail log", "sent email log", "emails sent log", "email history"]],
   ["reports", "", "Daily reports", ["daily reports", "daily report", "day report", "everyday report"]],
-  ["do-not-send", "", "Do-not-send list", ["do not send", "do not send list", "suppression list", "unsubscribe list", "blocked list", "dns list"]],
+  ["do-not-send", "", "DND list", ["dnd", "dnd list", "do not send", "do not send list", "suppression list", "unsubscribe list", "blocked list", "dns list"]],
   ["alerts", "", "Alerts", ["alerts", "alert list", "warnings", "problems list"]],
   ["settings", "account", "My account settings", ["my account", "account settings", "my profile", "profile settings"]],
   ["settings", "users", "Users", ["users", "user management", "team users", "manage users"]],
@@ -92,7 +92,7 @@ const ACTIONS: Intent[] = [
     "who replied this week", "show recent replies", "any new replies today", "did anyone reply to the campaign", "replies dikhao", "which leads replied yesterday", "check replies and draft follow ups", "latest replies", "newest replies from leads", "kisne reply kiya aaj"] },
   { id: "logs.email", kind: "action", label: "Check sent emails and bounces", tools: ["getEmailLogs", "getBouncesAndDoNotSend", "openPage"], say: [
     "how many emails went out today", "show today's email log", "how many bounces this week", "check bounces and the do not send list", "was the email to rahul delivered", "emails sent yesterday kitne the"] },
-  { id: "suppression.add", kind: "action", label: "Add someone to do-not-send", tools: ["callApp"], say: [
+  { id: "suppression.add", kind: "action", label: "Add someone to DND", tools: ["callApp"], say: [
     "add rahul to do not send", "stop emailing hiren", "unsubscribe this person", "put this email on the suppression list", "never email amit again", "do not send list me daalo", "add vinita to the do not send list", "unsubscribe amit", "put rahul on do not send"] },
   { id: "social.post", kind: "action", label: "Draft or publish a social post", tools: ["publishOrScheduleSocialPost", "callApp", "openPage"], say: [
     "draft a linkedin post about altus os", "write an instagram post for the workshop", "schedule a post for tomorrow 10 am", "publish the post on linkedin", "post banao productivity shastra ke liye",

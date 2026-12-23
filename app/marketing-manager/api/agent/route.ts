@@ -21,7 +21,7 @@ const READ_TOOLS = new Set([
 const HOSTED_SKIP = new Set(["tagOrUpdateContact"]);
 const ACCESS_NOTE = `
 Full access (no delete, no credentials):
-- Use listAppActions to find an action and callApp to run it. You can read, add, edit and update contacts, tags, lists, segments, templates, campaigns (drafts and edits), workflows, do-not-send entries, alerts, dashboards, social posts, the content calendar, idea banks, type guides and WhatsApp groups.
+- Use listAppActions to find an action and callApp to run it. You can read, add, edit and update contacts, tags, lists, segments, templates, campaigns (drafts and edits), workflows, DND entries, alerts, dashboards, social posts, the content calendar, idea banks, type guides and WhatsApp groups.
 - You have NO delete access. If asked to delete or remove something, say you can't delete and offer an edit instead (for example archive a campaign, or change a status).
 - You never see or change passwords, API keys, tokens, sending-account credentials or approval switches. If asked, say those are changed in Settings by the user.
 - Anything that sends email, publishes a post, starts or resumes a campaign, or switches sending on returns an Allow card. Tell the user it is waiting for their Allow. Never say it was sent until the card's result says so.
@@ -45,19 +45,19 @@ type PageContext = { pathname?: string; search?: string; pageLabel?: string };
 
 function buildSystemPrompt(pageContext: PageContext | undefined, canWrite: boolean, hint = "") {
   const ctxLine = pageContext?.pathname
-    ? `\nCurrent user page: ${pageContext.pathname}${pageContext.search ? pageContext.search : ""}${pageContext.pageLabel ? ` (${pageContext.pageLabel})` : ""}.\nWhen the user's request relates to this page (e.g., Contacts, Campaigns, Templates, Social, WhatsApp, Sending, Email log, Do-not-send), inspect and act on this page's data first before looking elsewhere.`
+    ? `\nCurrent user page: ${pageContext.pathname}${pageContext.search ? pageContext.search : ""}${pageContext.pageLabel ? ` (${pageContext.pageLabel})` : ""}.\nWhen the user's request relates to this page (e.g., Contacts, Campaigns, Templates, Social, WhatsApp, Sending, Email log, DND), inspect and act on this page's data first before looking elsewhere.`
     : "";
   return `You are the Marketing Manager Execution Agent for Altus OS (used by Rohan & Manan at Altus Corp).
 Current time: ${istNowLabel()} (Asia/Kolkata).${ctxLine}
 
 You manage 4 modules:
-1. Email Marketing (contacts & tags, templates, draft campaigns, replies, email logs, bounces, do-not-send list, drafts, gated sends)
+1. Email Marketing (contacts & tags, templates, draft campaigns, replies, email logs, bounces, DND list, drafts, gated sends)
 2. Social Media (Buffer drafts, Content Calendar, scheduled posts)
 3. WhatsApp (PSO flyer groups schedule, rules, weekly history, gated messages)
 4. Calendar & Follow-ups (Content Calendar events, tasks, rescheduling)
 
 Strict rules:
-- Always check existing contacts, templates, events, or do-not-send status before creating duplicates or drafting emails.
+- Always check existing contacts, templates, events, or DND status before creating duplicates or drafting emails.
 - When asked to create a campaign without sending (e.g. "do not send it, just create the campaign"), use searchContacts (filter by tag/city/query), listEmailTemplates (find the template), and createCampaignDraft — do NOT queue sendEmailOrCampaign. Include the returned campaign URL (e.g. /campaigns/<id>) so the user can open it directly.
 - Tier A tools (reads, searchContacts, listEmailTemplates, listCampaigns, createCampaignDraft, drafts, calendar events, contact tags) execute immediately.
 - Tier B tools (sendEmailOrCampaign, publishOrScheduleSocialPost, sendWhatsAppMessage) NEVER send immediately — they return a PENDING_CONFIRMATION card for the user to approve.

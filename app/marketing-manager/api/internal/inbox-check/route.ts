@@ -1,7 +1,7 @@
 import { guarded } from "@mm/lib/guard";
 // Internal: online inbox check (replies, opt-outs, bounces) for the campaign accounts. Called by the free Cloudflare
 // cron worker "mm-inbox-cron" every 10 minutes. Protected by a shared secret header (INBOX_CHECK_TOKEN). Shadow mode:
-// it only writes inbox_detections / inbox_cursors / inbox_runs. It never sends mail and never changes the do-not-send list.
+// it only writes inbox_detections / inbox_cursors / inbox_runs. It never sends mail and never changes the DND list.
 import { timingSafeEqual, createHash } from "node:crypto";
 import { database } from "@mm/lib/db";
 import { checkInboxes, compareInbox, inboxStatus } from "@mm/lib/inbox-check";

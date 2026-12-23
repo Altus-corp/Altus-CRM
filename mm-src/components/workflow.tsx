@@ -123,7 +123,7 @@ function KartikCampaign({ c }: { c: Campaign & { steps: { step_no: number; sent:
       <div className="card"><h3>Sequence (as run on Kartik)</h3>
         <div className="timeline-v">{c.steps.map((s) => <div key={s.step_no} className="tl-item"><span className="dot" /><div><b>{names[s.step_no] ?? "Step " + s.step_no}</b><br /><span className="muted small"><DrillNum spec={{ metric: "sent", unit: "events", campaign: c.id, step: s.step_no }} opts={{ title: (names[s.step_no] ?? "Step " + s.step_no) + " · emails sent", expected: s.sent }}>{fmt(s.sent)} sent</DrillNum> · last {ist(s.last_sent)}</span></div></div>)}
           {!c.steps.length && <div className="empty">No steps recorded.</div>}</div>
-        <p className="small muted" style={{ marginTop: 8 }}>Rules on Kartik: same sender for follow-ups, stop on reply, do-not-send checked before every email.</p>
+        <p className="small muted" style={{ marginTop: 8 }}>Rules on Kartik: same sender for follow-ups, stop on reply, DND checked before every email.</p>
       </div>
       <div className="card"><h3>Latest sends</h3>
         {sends.data?.length ? <table className="list-table"><tbody>{sends.data.map((s) => <tr key={s.id}><td>{s.email}</td><td><span className="pill">{["", "First", "FU1", "FU2"][s.step_no] ?? s.step_no}</span></td><td><span className={"pill " + (s.status === "sent" ? "pill-green" : "pill-red")}>{s.status}</span></td><td className="small">{ist(s.sent_at)}</td></tr>)}</tbody></table>
@@ -334,8 +334,8 @@ function AudienceInspector({ d, patch, lists, sources }: { d: NodeData; patch: (
     {m === "segment" && <label className="field">Saved segment<select value={String(d.segmentId ?? "")} onChange={(e) => patch({ ...clear, segmentId: e.target.value || null, segmentName: segments.find((x) => x.id === e.target.value)?.name ?? null })}><option value="">—</option>{segments.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
     {m === "segment" && segments.length === 0 && <small className="muted">No saved segments yet. Build one in Contacts → Save as segment, or use the filter builder.</small>}
     {m === "filter" && <FilterBuilder compact value={(d.filter as ContactFilter) ?? {}} onChange={(f) => patch({ filter: f })} />}
-    {count && <div className="notice green" style={{ marginTop: 8 }}><b>{fmt(count.total - count.blocked)}</b> contacts will enter · {fmt(count.blocked)} skipped (do-not-send)</div>}
-    <small className="muted">Addresses on the do-not-send list are always skipped.</small>
+    {count && <div className="notice green" style={{ marginTop: 8 }}><b>{fmt(count.total - count.blocked)}</b> contacts will enter · {fmt(count.blocked)} skipped (DND)</div>}
+    <small className="muted">Addresses on the DND list are always skipped.</small>
   </>;
 }
 

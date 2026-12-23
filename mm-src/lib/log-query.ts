@@ -6,7 +6,7 @@ import { asUtc, dateIsValid, nextDay } from "@mm/lib/time";
 import type { EmailRow, PageResult, SuppressionListRow } from "@mm/lib/tracker-types";
 
 const emailStatuses = new Set(["sent", "failed", "ambiguous", "suppressed", "skipped"]);
-const categories = new Set(["hard_bounce", "soft_bounce_final", "opt_out", "not_interested", "manual", "complaint"]);
+const categories = new Set(["hard_bounce", "soft_bounce_final", "opt_out", "not_interested", "manual", "complaint", "crm_dnd"]);
 const dateParams = (value: string | null) => value && dateIsValid(value) ? value : null;
 const queryText = (raw: string | null) => raw?.trim().slice(0, 320) || null;
 const integer = (raw: string | null, limit: number) => {

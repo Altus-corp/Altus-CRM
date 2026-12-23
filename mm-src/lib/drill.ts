@@ -8,7 +8,7 @@ import type { Sql } from "@mm/lib/db";
  */
 export const METRICS = ["sent", "delivered", "open", "click", "reply", "bounce", "opt_out", "enrolled", "dns"] as const;
 export type Metric = (typeof METRICS)[number];
-export const DNS_CATEGORIES = ["hard_bounce", "soft_bounce_final", "opt_out", "not_interested", "complaint", "manual"] as const;
+export const DNS_CATEGORIES = ["hard_bounce", "soft_bounce_final", "opt_out", "not_interested", "complaint", "manual", "crm_dnd"] as const;
 const SORTS = ["at", "name", "email", "company", "campaign", "account", "n"] as const;
 
 export type DrillSpec = {
@@ -23,7 +23,7 @@ export type DrillSpec = {
   step?: number;                 // 1 = first email, 2 = follow-up 1, 3 = follow-up 2
   sentFrom?: string; sentTo?: string; // only events answering emails SENT in [sentFrom, sentTo)
   minCount?: number;             // people with at least N matching events
-  category?: string;             // do-not-send category
+  category?: string;             // DND category
   bots?: boolean;                // include likely scanner opens/clicks
   q?: string; sort?: string; dir?: "asc" | "desc"; page?: number; size?: number;
 };
@@ -69,7 +69,7 @@ export function specToQuery(s: DrillSpec): string {
 }
 
 const LABEL: Record<Metric, [string, string]> = { sent: ["emailed", "emails sent"], delivered: ["delivered", "delivered"], open: ["opened", "opens"], click: ["clicked", "clicks"],
-  reply: ["replied", "replies"], bounce: ["bounced", "bounces"], opt_out: ["opted out", "opt-outs"], enrolled: ["in the campaign", "enrolled"], dns: ["on do-not-send", "do-not-send entries"] };
+  reply: ["replied", "replies"], bounce: ["bounced", "bounces"], opt_out: ["opted out", "opt-outs"], enrolled: ["in the campaign", "enrolled"], dns: ["on DND", "DND entries"] };
 export function specTitle(s: DrillSpec) {
   const [ppl, ev] = LABEL[s.metric];
   return s.unit === "people" ? "People who " + (s.metric === "enrolled" || s.metric === "dns" ? "are " : s.metric === "sent" ? "were " : s.metric === "delivered" ? "were " : "") + ppl + (s.minCount && s.minCount > 1 ? " " + s.minCount + "+ times" : "") : ev[0].toUpperCase() + ev.slice(1);

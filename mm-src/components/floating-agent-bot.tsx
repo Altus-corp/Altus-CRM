@@ -97,14 +97,14 @@ function describePage(pathname: string, tab: string | null): { label: string; su
       label: pathname.startsWith("/accounts") ? "Sending Accounts" : "Sending Engine",
       suggestions: [
         "Show recent email logs",
-        "Check bounces and do-not-send list",
+        "Check bounces and DND list",
       ],
     };
   }
   if (pathname.startsWith("/do-not-send")) {
     return {
-      label: "Do-not-send",
-      suggestions: ["Show recent bounces and do-not-send entries"],
+      label: "DND",
+      suggestions: ["Show recent bounces and DND entries"],
     };
   }
   if (pathname.startsWith("/email-log") || pathname.startsWith("/activity")) {

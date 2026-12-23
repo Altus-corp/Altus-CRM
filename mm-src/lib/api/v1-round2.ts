@@ -68,7 +68,7 @@ export function registerRound2() {
     const clean = list.filter((a) => /^[A-Z0-9_]{1,40}$/i.test(a.key)).map((a) => ({ key: a.key.toUpperCase(), type: (["text", "number", "date", "boolean", "category"].includes(a.type) ? a.type : "text") as AttrDef["type"], options: a.type === "category" ? (a.options ?? []).map(String).slice(0, 100) : undefined }));
     await setSetting(db, "contact_attributes", clean); return clean;
   });
-  route("POST", "contacts/count", "Count contacts matching a filter {filter} (and how many are on do-not-send)", async ({ db, body }) => {
+  route("POST", "contacts/count", "Count contacts matching a filter {filter} (and how many are on DND)", async ({ db, body }) => {
     const v: unknown[] = []; const w = filterWhere(parseFilter(body.filter), v);
     const [r] = await db.query<{ total: number; blocked: number }>(`select count(*)::int total, count(*) filter (where exists(select 1 from suppression s where s.email=c.email))::int blocked from contacts c where ${w}`, v);
     return r;
@@ -141,7 +141,7 @@ export function registerRound2() {
     if (action === "suppress") {
       const remark = String(need(body.remark, "remark")).slice(0, 500);
       const ins = await db.query(`insert into suppression(email,category,reason_raw,remarks,added_at,added_by) select c.email,'manual','bulk action',$2,now(),'user:app' from contacts c where c.id = any($1::uuid[]) on conflict do nothing returning email`, [ids, remark]);
-      await activity(db, "note", `${ins.length} contacts added to do-not-send`, { remark }); return { added: ins.length };
+      await activity(db, "note", `${ins.length} contacts added to DND`, { remark }); return { added: ins.length };
     }
     if (action === "export") {
       const defs = await attrDefs(db);
@@ -157,7 +157,7 @@ export function registerRound2() {
   });
 
   // ---------- one-off email (compose) ----------
-  route("POST", "contacts/:id/send", "Send one email to a contact, or a test {account_id, subject, html|template_id, test_to?, approve:true, override?}. Gated; logged. 409 {blocked, reasons} if the recipient is on do-not-send / opted out unless override:true (logged).", async ({ db, params, body, caller, request }) => {
+  route("POST", "contacts/:id/send", "Send one email to a contact, or a test {account_id, subject, html|template_id, test_to?, approve:true, override?}. Gated; logged. 409 {blocked, reasons} if the recipient is on DND / opted out unless override:true (logged).", async ({ db, params, body, caller, request }) => {
     if (!privileged(caller)) throw new HttpError(403, "Only an admin can send emails.");
     const id = uuid(params.id);
     const [c] = await db.query<Record<string, unknown>>("select c.*, co.name company from contacts c left join companies co on co.id=c.company_id where c.id=$1", [id]);
@@ -176,7 +176,7 @@ export function registerRound2() {
       if (e instanceof SendRefused) throw new HttpError(e.status, e.message); throw e;
     }
   });
-  route("GET", "send/guard", "Do-not-send check for one address (?email=): reasons it would be blocked for a manual send (read-only)", async ({ db, query }) => {
+  route("GET", "send/guard", "DND check for one address (?email=): reasons it would be blocked for a manual send (read-only)", async ({ db, query }) => {
     const email = String(need(query.get("email"), "email")).trim().toLowerCase();
     const reasons = await checkRecipient(db, email); return { email, blocked: reasons.length > 0, reasons };
   });
@@ -205,7 +205,7 @@ export function registerRound2() {
   // ---------- alerts ----------
   route("GET", "alerts", "Open alerts (?all=1 includes resolved)", async ({ db, query }) => db.query(`select x.id::int,x.kind,x.severity,a.key account,x.message,x.detail,x.opened_at,x.resolved_at
     from alerts x left join sender_accounts a on a.id=x.sender_account_id ${query.get("all") ? "" : "where x.resolved_at is null"} order by x.opened_at desc limit 200`));
-  route("GET", "alerts/:id", "One alert with the underlying records (sends, errors, bounces, do-not-send entries)", async ({ db, params }) => {
+  route("GET", "alerts/:id", "One alert with the underlying records (sends, errors, bounces, DND entries)", async ({ db, params }) => {
     const [al] = await db.query<{ id: number; kind: string; severity: string; account: string | null; account_id: string | null; message: string; detail: Record<string, unknown>; opened_at: string; resolved_at: string | null; external_key: string | null }>(
       `select x.id::int,x.kind,x.severity,a.key account,a.id account_id,x.message,x.detail,x.opened_at,x.resolved_at,x.external_key from alerts x left join sender_accounts a on a.id=x.sender_account_id where x.id=$1`, [Number(params.id) || 0]);
     if (!al) throw new HttpError(404, "Alert not found");
@@ -271,10 +271,10 @@ export function registerRound2() {
     const { body_html: _h, body_text: _t, ...rest } = m;
     return { ...rest, html, text, body_source: bodySource, thread, suppression: sup ?? null, replies };
   });
-  route("GET", "suppression/:email/detail", "One do-not-send entry with the contact and emails sent to it", async ({ db, params }) => {
+  route("GET", "suppression/:email/detail", "One DND entry with the contact and emails sent to it", async ({ db, params }) => {
     const email = decodeURIComponent(params.email).toLowerCase();
     const [s] = await db.query("select email::text,category,reason_raw,remarks,added_at,added_by,remark_missing,source_message_id::text from suppression where email=$1", [email]);
-    if (!s) throw new HttpError(404, "Not on the do-not-send list");
+    if (!s) throw new HttpError(404, "Not on the DND list");
     const [c] = await db.query("select c.id,c.full_name,c.phone,c.city,c.source,co.name company from contacts c left join companies co on co.id=c.company_id where c.email=$1", [email]);
     const msgs = await db.query("select m.id::text,m.subject,m.status,m.step_no step,m.logged_at,a.key account from messages m left join sender_accounts a on a.id=m.sender_account_id where m.recipient_email=$1 order by m.logged_at", [email]);
     return { ...s, contact: c ?? null, messages: msgs };

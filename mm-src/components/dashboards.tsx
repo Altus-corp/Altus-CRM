@@ -25,12 +25,12 @@ const defaults: { w: Omit<Widget, "id">; l: Omit<Layout, "i"> }[] = [
   { w: { type: "kpi", title: "Emails sent (30 days)", metric: "sent_total", days: 30 }, l: { x: 0, y: 0, w: 3, h: 2 } },
   { w: { type: "kpi", title: "Replies (30 days)", metric: "replies_total", days: 30 }, l: { x: 3, y: 0, w: 3, h: 2 } },
   { w: { type: "kpi", title: "Bounce rate (30 days)", metric: "bounce_rate", days: 30 }, l: { x: 6, y: 0, w: 3, h: 2 } },
-  { w: { type: "kpi", title: "Do-not-send size", metric: "suppression_total" }, l: { x: 9, y: 0, w: 3, h: 2 } },
+  { w: { type: "kpi", title: "DND size", metric: "suppression_total" }, l: { x: 9, y: 0, w: 3, h: 2 } },
   { w: { type: "area", title: "Sent per day", metric: "sent_by_day", days: 30 }, l: { x: 0, y: 2, w: 8, h: 4 } },
   { w: { type: "progress", title: "Daily cap used today", metric: "cap_today" }, l: { x: 8, y: 2, w: 4, h: 4 } },
   { w: { type: "bar", title: "Sent by account", metric: "sent_by_account" }, l: { x: 0, y: 6, w: 4, h: 4 } },
   { w: { type: "funnel", title: "Funnel (all time)", metric: "funnel" }, l: { x: 4, y: 6, w: 4, h: 4 } },
-  { w: { type: "pie", title: "Do-not-send by reason", metric: "suppression_by_category" }, l: { x: 8, y: 6, w: 4, h: 4 } },
+  { w: { type: "pie", title: "DND by reason", metric: "suppression_by_category" }, l: { x: 8, y: 6, w: 4, h: 4 } },
   { w: { type: "table", title: "Campaign performance", metric: "campaign_table" }, l: { x: 0, y: 10, w: 12, h: 5 } },
 ];
 

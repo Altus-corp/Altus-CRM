@@ -16,7 +16,7 @@ const DN = ({ m, k, d, v, t }: { m: "sent" | "bounce" | "reply" | "opt_out"; k: 
 
 const categories: Record<string, string> = {
   hard_bounce: "Hard bounce", soft_bounce_final: "Final soft bounce", opt_out: "Opt-out",
-  not_interested: "Not interested", manual: "Manual", complaint: "Complaint",
+  not_interested: "Not interested", manual: "Manual", complaint: "Complaint", crm_dnd: "DND in the CRM",
 };
 const suppressionSource = "data/suppression/suppression.csv, merged with box_suppression.csv. Existing entries with blank remarks are marked.";
 const additionalSource = "daily_report.json → suppression.today_additions and opt_outs_found_by_sync_today, plus suppress_sync_last.json.";
@@ -195,7 +195,7 @@ export function Suppression({ refresh, summary }: { refresh: number; summary?: T
     </div>}
     <section className="panel wide-panel">
       <SectionTitle title="Suppressed addresses" source={suppressionSource}>
-        {summary && <DrillNum spec={{ metric: "dns", unit: "events" }} opts={{ title: "Do-not-send list", expected: summary.total }}><Badge>{number(summary.total)} addresses</Badge></DrillNum>}
+        {summary && <DrillNum spec={{ metric: "dns", unit: "events" }} opts={{ title: "DND list", expected: summary.total }}><Badge>{number(summary.total)} addresses</Badge></DrillNum>}
         {summary && <Badge tone={summary.missing ? "warn" : "neutral"}>{number(summary.missing)} missing an original remark</Badge>}
       </SectionTitle>
       <div className="filter-bar">

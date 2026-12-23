@@ -422,7 +422,7 @@ export async function loadSnapshot(input: string) {
     : { result: [], unmatched: 0 };
   const originalKit = basename(kartik) === "kartik_2026-11-24_1230";
   if (originalKit && (rawSent !== 9947 || suppression.length !== 161 || replies.length !== 32)) {
-    throw new Error(`Snapshot counts differ from the kit: ${rawSent} sent, ${suppression.length} do-not-send, ${replies.length} replies`);
+    throw new Error(`Snapshot counts differ from the kit: ${rawSent} sent, ${suppression.length} DND, ${replies.length} replies`);
   }
 
   return {

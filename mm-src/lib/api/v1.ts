@@ -61,7 +61,7 @@ route("GET", "overview", "Home overview board: funnel, sends by account, weekday
 route("GET", "drill", "Drill-down (read-only): who is behind a number. ?metric=sent|delivered|open|click|reply|bounce|opt_out|enrolled|dns&unit=people|events&from=&to=&date=&week=&dow=&account=&campaign=&step=&sentFrom=&sentTo=&minCount=&category=&q=&sort=&dir=&page=&size=", async ({ db, query }) => {
   try { return await drill(db, parseSpec(Object.fromEntries(query.entries()))); } catch (e) { if (e instanceof DrillError) throw new HttpError(400, e.message); throw e; }
 });
-route("GET", "drill/contact/:id", "Contact timeline for the drill-down drawer (read-only): emails, opens, clicks, replies, bounces, do-not-send, tags, campaigns", async ({ db, params }) => {
+route("GET", "drill/contact/:id", "Contact timeline for the drill-down drawer (read-only): emails, opens, clicks, replies, bounces, DND, tags, campaigns", async ({ db, params }) => {
   try { return await contactTimeline(db, params.id); } catch (e) { if (e instanceof DrillError) throw new HttpError(404, e.message); throw e; }
 });
 route("GET", "metrics/:id", "Run a metric (?account=&campaign=&days=)", async ({ db, params, query }) =>
@@ -316,7 +316,7 @@ route("GET", "lists", "Lists with member counts", async ({ db }) =>
 route("POST", "lists", "Create a static list {name}", async ({ db, body }) => {
   const [row] = await db.query<{ id: string }>("insert into lists(name,kind) values ($1,'static') returning id", [str(need(body.name, "name"), 200)]); return { id: row.id };
 });
-route("POST", "lists/:id/members", "Add contacts to a list {contacts:[{email,first_name,...}]} — do-not-send addresses are skipped", async ({ db, params, body }) => {
+route("POST", "lists/:id/members", "Add contacts to a list {contacts:[{email,first_name,...}]} — DND addresses are skipped", async ({ db, params, body }) => {
   const id = uuid(params.id);
   const rows = (Array.isArray(body.contacts) ? body.contacts : []) as Record<string, unknown>[];
   if (rows.length > 20000) throw new HttpError(413, "Max 20,000 contacts per call");
@@ -329,7 +329,7 @@ route("POST", "lists/:id/members", "Add contacts to a list {contacts:[{email,fir
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { if (email) skipped.push({ email, reason: "invalid email" }); continue; }
     if (seen.has(email)) { skipped.push({ email, reason: "duplicate in file" }); continue; }
     seen.add(email);
-    if (suppressed.has(email)) { skipped.push({ email, reason: "on do-not-send list" }); continue; }
+    if (suppressed.has(email)) { skipped.push({ email, reason: "on DND list" }); continue; }
     let companyId: string | null = null;
     if (r.company) { const [co] = await db.query<{ id: string | null }>("select marketing.company_id($1) id", [String(r.company).slice(0, 200)]); companyId = co?.id ?? null; }
     // People are CRM leads: an email already on a lead uses that lead; a new one is added to the CRM (unassigned).
@@ -444,17 +444,17 @@ for (const [path, type] of [["bounces", "bounce"], ["replies", "reply"], ["opens
       left join sender_accounts a on a.id=e.sender_account_id where ${w.join(" and ")} order by e.occurred_at desc limit $${v.length - 1} offset $${v.length}`, v);
   });
 }
-route("GET", "suppression", "Do-not-send list (?q=&limit=&offset=)", async ({ db, query }) => {
+route("GET", "suppression", "DND list (?q=&limit=&offset=)", async ({ db, query }) => {
   const { limit, offset } = page(query); const q = query.get("q");
   return db.query(`select email,category,reason_raw,remarks,added_at,added_by from suppression where ($1::text is null or email ilike '%'||$1||'%') order by added_at desc limit $2 offset $3`, [q, limit, offset]);
 });
-route("POST", "suppression", "Add to do-not-send {email, category, remarks} (remark required)", async ({ db, body }) => {
+route("POST", "suppression", "Add to DND {email, category, remarks} (remark required)", async ({ db, body }) => {
   const email = String(need(body.email, "email")).trim().toLowerCase();
   const remarks = String(need(body.remarks, "remarks")).trim();
   const category = String(body.category ?? "manual");
   if (!["hard_bounce", "soft_bounce_final", "opt_out", "not_interested", "complaint", "manual"].includes(category)) throw new HttpError(400, "Invalid category");
   await db.query(`insert into suppression(email,category,remarks,added_at,added_by) values ($1,$2,$3,now(),'user:app') on conflict(email) do update set remarks=suppression.remarks || ' | ' || excluded.remarks`, [email, category, remarks]);
-  await activity(db, "note", `Added ${email} to do-not-send`, { category });
+  await activity(db, "note", `Added ${email} to DND`, { category });
   return { ok: true, note: "Added here. The Kartik sender keeps its own list on Kartik; sync it there separately." };
 });
 

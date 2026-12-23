@@ -21,7 +21,7 @@ export function HomeExtras() {
       </div>
       <div className="card">
         <h3>Data freshness</h3>
-        <p className="small" style={{ marginBottom: 8 }}><b>{fmt(a?.contacts_total)}</b> contacts · <b>{fmt(a?.suppression_total)}</b> on do-not-send · <b>{fmt(a?.sent_total)}</b> emails sent all time</p>
+        <p className="small" style={{ marginBottom: 8 }}><b>{fmt(a?.contacts_total)}</b> contacts · <b>{fmt(a?.suppression_total)}</b> on DND · <b>{fmt(a?.sent_total)}</b> emails sent all time</p>
         {a?.reimport?.at ? <p>Last Kartik re-import: <b>{ist(a.reimport.at)}</b> {a.reimport.ok ? <span className="pill pill-green">OK</span> : <span className="pill pill-red">Failed</span>}
           {a.reimport.captured && <><br />Source captured: {ist(a.reimport.captured)}</>}{a.reimport.error && <><br /><span className="small">{a.reimport.error}</span></>}</p>
           : <p>No re-import has run yet. It runs automatically every few minutes once enabled, or from Settings.</p>}

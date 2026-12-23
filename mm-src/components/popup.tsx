@@ -39,7 +39,7 @@ function EmailFull({ id, open }: { id: string; open: (id: string) => void }) {
   return <>
     <h2 style={{ marginTop: 0 }}>{data.subject ?? "(no subject)"}</h2>
     <table className="list-table small"><tbody>{hdr.filter(([, v]) => v).map(([k, v]) => <tr key={k}><td className="muted" style={{ width: 140 }}>{k}</td><td className="mono">{v}</td></tr>)}</tbody></table>
-    {data.suppression && <div className="notice red">On do-not-send: {data.suppression.category} — {data.suppression.remarks}</div>}
+    {data.suppression && <div className="notice red">On DND: {data.suppression.category} — {data.suppression.remarks}</div>}
     <div className="section-h">Body {data.body_source ? <span className="small muted">· {data.body_source}</span> : null}</div>
     {data.html ? <iframe title="Email body" sandbox="" srcDoc={data.html} style={{ width: "100%", height: 420, border: "1px solid #ECE5D3", borderRadius: 8, background: "#fff" }} />
       : data.text ? <pre style={{ whiteSpace: "pre-wrap", background: "#fff", padding: 12, borderRadius: 8, border: "1px solid #ECE5D3" }}>{data.text}</pre> : <div className="empty">The body for this email isn’t stored.</div>}
@@ -56,7 +56,7 @@ function DnsFull({ email, open }: { email: string; open: (id: string) => void })
   const rows: [string, unknown][] = [["Email", data.email], ["Category", data.category], ["Original reason", data.reason_raw], ["Remark", data.remarks], ["Added (IST)", data.added_at ? ist(String(data.added_at)) : ""], ["Added by", data.added_by],
     ["Name", data.contact?.full_name], ["Company", data.contact?.company], ["Phone", data.contact?.phone], ["City", data.contact?.city], ["Source", data.contact?.source]];
   return <>
-    <h2 style={{ marginTop: 0 }}>Do-not-send · {String(data.email)}</h2>
+    <h2 style={{ marginTop: 0 }}>DND · {String(data.email)}</h2>
     <table className="list-table small"><tbody>{rows.filter(([, v]) => v).map(([k, v]) => <tr key={k}><td className="muted" style={{ width: 160 }}>{k}</td><td>{String(v)}</td></tr>)}</tbody></table>
     <div className="section-h">Emails sent to this address ({data.messages.length})</div>
     <Thread rows={data.messages} open={open} />
