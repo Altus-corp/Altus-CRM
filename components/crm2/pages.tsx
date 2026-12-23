@@ -128,7 +128,9 @@ function ServerLeadList({ list, pid, filters, kpis, table, trail }: { list: Lead
   const [dq, setDq] = useState("");
   useEffect(() => { const t = setTimeout(() => setDq(q), 350); return () => clearTimeout(t); }, [q]);
   const wire = useMemo(() => { const o: Record<string, ListFilterValue> = {}; for (const [key, v] of Object.entries(f)) if (key !== "hyg") o[key] = v instanceof Set ? [...v] : v; return o; }, [f]);
-  const serverKpi = k && k !== "hyg" ? k : null;
+  // A kanban page's stage chips (st0, st1, ...) go to the database by stage name.
+  const stageLabel = k && /^st\d+$/.test(k) ? (kpis ? kpis([]) : []).find((x) => x.k === k)?.label ?? "" : null;
+  const serverKpi = k && k !== "hyg" ? (stageLabel != null ? "stage:" + stageLabel : k) : null;
   const key = JSON.stringify([ws.generatedAt, list, wire, serverKpi, dq.trim()]);
   const [state, setState] = useState<{ key: string; rows: LeadRow[]; counts: LeadListCounts | null; done: boolean; failed: boolean }>({ key: "", rows: [], counts: null, done: false, failed: false });
   const [shownCounts, setShownCounts] = useState<LeadListCounts | null>(null);
@@ -161,7 +163,7 @@ function ServerLeadList({ list, pid, filters, kpis, table, trail }: { list: Lead
   const c = shownCounts;
   const kp = (kpis ? kpis(hyg) : []).map((x) => {
     if (!c || x.k === "hyg") return { ...x, test: undefined };
-    const n = x.k === "all" ? c.rows : x.k === "overdue" ? c.overdue : x.k === "uncalled" ? c.uncalled : c.buckets[x.k] ?? 0;
+    const n = x.k === "all" ? c.rows : x.k === "overdue" ? c.overdue : x.k === "uncalled" ? c.uncalled : /^st\d+$/.test(x.k) ? c.stages[x.label] ?? 0 : c.buckets[x.k] ?? 0;
     return { ...x, n, test: undefined };
   });
   const kk = kp.find((x) => x.k === k);
@@ -338,9 +340,13 @@ export function PageBody({ mod, page }: { mod: string; page: string }) {
   const ctx = useCrm(); const { ws } = ctx; const live = ws.rows.filter(M.isLive);
   if (CLASSIC[page]) { const [href, label] = CLASSIC[page]; return <Center tone="slate" icon="ext" title={label} text="This screen is unchanged and keeps working in the classic CRM (same login, same data)."><a className="btn red" href={href}><Icon n="ext" s="s" /> Open {label}</a></Center>; }
   if (mod === "sales") {
-    if (page === "leads") return <LeadPage pid="sales-leads" rows={live.filter((r) => r.product !== "UNCATEGORIZED")} sort={{ k: "score", dir: -1 }} />;
-    if (page === "focus-leads") return <LeadPage pid="sales-focus" rows={live.filter((r) => r.focusedOn === indiaToday())} sort={{ k: "score", dir: -1 }} />;
-    if (page === "team") return <LeadPage pid="sales-team" rows={live.filter((r) => r.owner)} group="owner" />;
+    const isAmbassadorView = ws.roles.includes("ambassador") && !ws.roles.some((r) => r === "admin" || r === "sales_executive" || r === "sales_manager" || r === "consultant");
+    // Lead lists ask the database for the leads they show (plan step 3). An Ambassador's own few leads still
+    // come with the workspace, as before.
+    const srv = (list: string) => (isAmbassadorView ? undefined : list);
+    if (page === "leads") return <LeadPage pid="sales-leads" rows={isAmbassadorView ? live.filter((r) => r.product !== "UNCATEGORIZED") : []} sort={{ k: "score", dir: -1 }} server={srv("leads")} />;
+    if (page === "focus-leads") return <LeadPage pid="sales-focus" rows={isAmbassadorView ? live.filter((r) => r.focusedOn === indiaToday()) : []} sort={{ k: "score", dir: -1 }} server={srv("focus")} />;
+    if (page === "team") return <LeadPage pid="sales-team" rows={isAmbassadorView ? live.filter((r) => r.owner) : []} group="owner" server={srv("team")} />;
     if (page === "custom-leads") return <CustomLeadsPage />;
     if (page === "unassigned") {
       const isAmbassadorOnly = ws.roles.includes("ambassador") && !ws.roles.some((r) => r === "admin" || r === "sales_executive" || r === "sales_manager" || r === "consultant");
@@ -348,11 +354,11 @@ export function PageBody({ mod, page }: { mod: string; page: string }) {
     }
     if (page === "uncategorized") {
       const isAmbassadorOnly = ws.roles.includes("ambassador") && !ws.roles.some((r) => r === "admin" || r === "sales_executive" || r === "sales_manager" || r === "consultant");
-      return isAmbassadorOnly ? <LeadPage pid="sales-leads" rows={live.filter((r) => r.product !== "UNCATEGORIZED")} sort={{ k: "score", dir: -1 }} /> : <LeadPage pid="sales-uncat" rows={ws.rows.filter((r) => r.product === "UNCATEGORIZED")} />;
+      return isAmbassadorOnly ? <LeadPage pid="sales-leads" rows={live.filter((r) => r.product !== "UNCATEGORIZED")} sort={{ k: "score", dir: -1 }} /> : <LeadPage pid="sales-uncat" rows={[]} server="uncategorized" />;
     }
-    if (page === "follow-ups") return <LeadPage pid="sales-fu" rows={live.filter((r) => r.nextFollowUp)} group="nextFollowUp" sort={{ k: "nextFollowUp", dir: 1 }} />;
-    if (page.startsWith("product-")) { const code = page.slice(8); const p = ws.products.find((x) => x.code === code); return <LeadPage key={page} pid={"sales-" + page} rows={code === "ALL" ? live : live.filter((r) => r.product === code)} kanbanStages={p?.stages.map((s) => s.name)} />; }
-    if (page === "dnd") return <LeadPage pid="sales-dnd" rows={ws.rows.filter((r) => !M.isLive(r))} group="resolution" />;
+    if (page === "follow-ups") return <LeadPage pid="sales-fu" rows={isAmbassadorView ? live.filter((r) => r.nextFollowUp) : []} group="nextFollowUp" sort={{ k: "nextFollowUp", dir: 1 }} server={srv("follow-ups")} />;
+    if (page.startsWith("product-")) { const code = page.slice(8); const p = ws.products.find((x) => x.code === code); return <LeadPage key={page} pid={"sales-" + page} rows={isAmbassadorView ? (code === "ALL" ? live : live.filter((r) => r.product === code)) : []} server={srv("product:" + code)} kanbanStages={p?.stages.map((s) => s.name)} />; }
+    if (page === "dnd") return <LeadPage pid="sales-dnd" rows={isAmbassadorView ? ws.rows.filter((r) => !M.isLive(r)) : []} group="resolution" server={srv("dnd")} />;
     if (page === "calls") return <CallLog />;
     if (page === "activity") return null; // rendered as the Activity Resolution dashboard by the shell
   }
