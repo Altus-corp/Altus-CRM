@@ -17,6 +17,6 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const { id } = await params;
   // Only this lead goes to the browser (see lead-data.ts), not the whole CRM workspace.
   const { ws, nav } = forLead(await loadWorkspace(user), id);
-  const emails = ws.rows.length ? await leadEngagement(ws.rows.flatMap((r) => [r.email, ...(r.extraRows ?? []).map((c) => c.email)])) : [];
+  const emails = ws.rows.length ? await leadEngagement(ws.rows.flatMap((r) => [r.email, ...(r.extraRows ?? []).map((c) => c.email)]), [id]) : [];
   return <LeadScreenHost initial={ws} leadId={id} nav={nav} emails={emails} />;
 }

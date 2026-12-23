@@ -6,7 +6,7 @@ import { displayProductCode } from "@/app/lib/product-display";
 import { isChannelPartnerColumn } from "@/app/lib/channel-partner";
 import { ChannelPartnerSelect } from "@/components/leads/channel-partner-select";
 import { AgreementDocUpload } from "@/components/ambassadors/agreement-doc-upload";
-import { LeadScreen } from "@/components/crm2/LeadScreen";
+import { LeadScreen, type LeadEmail } from "@/components/crm2/LeadScreen";
 import { PhysicalInviteButton } from "@/components/leads/physical-invite-modal";
 import { ZoomMeetingModal } from "@/components/leads/zoom-meeting-modal";
 import { GoogleMeetModal } from "@/components/leads/google-meet-modal";
@@ -20,7 +20,7 @@ import { BantConfirm } from "./BantConfirm";
 import { LEAD_ADDRESS_COUNTRIES, leadAddressFieldKeyForColumn, locationCities, locationStates } from "@/app/lib/lead-address-fields";
 import { computedFieldValue, daysSince, missingFields, personName } from "@/app/lib/crm2/metrics";
 import type { LeadRow, ResolutionDef } from "@/app/lib/crm2/types";
-import { v2AddAttachment, v2AddDecisionMakerContact, v2AddNote, v2AddProduct, v2ChangeLeadType, v2CreateProposal, v2GrantActivityHistoryAccess, v2LeadChannelPartners, v2LeadProductAssignments, v2RemoveProduct, v2LogProposalWhatsAppShare, v2RequestActivityHistoryAccess, v2ResyncMergedLeadHistory, v2SetLeadPhoto, v2SetProposalApproval, v2SyncLeadCalls, v2UpdateBant, v2UpdateField, v2UpdateNote } from "@/app/crm/actions";
+import { v2AddAttachment, v2AddDecisionMakerContact, v2AddNote, v2AddProduct, v2ChangeLeadType, v2CreateProposal, v2GrantActivityHistoryAccess, v2LeadChannelPartners, v2LeadEmails, v2LeadProductAssignments, v2RemoveProduct, v2LogProposalWhatsAppShare, v2RequestActivityHistoryAccess, v2ResyncMergedLeadHistory, v2SetLeadPhoto, v2SetProposalApproval, v2SyncLeadCalls, v2UpdateBant, v2UpdateField, v2UpdateNote } from "@/app/crm/actions";
 import { addNatureOfBusinessOption } from "@/app/dashboard/leads/actions";
 import { useCrm } from "./context";
 import { assignableOpts, canAssignOwner, dialLead } from "./leads";
@@ -86,9 +86,18 @@ export function LeadWindow(props: LeadWindowProps) {
   const [full, setFull] = useState(() => { try { return typeof window !== "undefined" && localStorage.getItem(key) === "full"; } catch { return false; } });
   const pickFull = (next: boolean) => { try { localStorage.setItem(key, next ? "full" : "page"); } catch { /* ignore */ } setFull(next); };
   const { row, list, onClose, onNav, draft } = props;
+  // Marketing Manager's emails to this lead (sent, opened, clicked, replied, bounced), in the lead's timeline and
+  // engagement, as on Marketing Manager's lead page.
+  const [mail, setMail] = useState<{ id: string; list: LeadEmail[] }>({ id: "", list: [] });
+  useEffect(() => {
+    if (draft) return;
+    let live = true;
+    v2LeadEmails(row.id).then((list) => { if (live) setMail({ id: row.id, list }); }).catch(() => { /* the screen works without them */ });
+    return () => { live = false; };
+  }, [row.id, draft]);
   if (draft) return <LeadWindowLayouts {...props} v2={false} toggleV2={() => {}} />;
   const index = list.findIndex((x) => x.id === row.id);
-  const screen = (close: () => void) => <LeadScreen row={row} list={list} position={index >= 0 ? { index, total: list.length } : undefined} onClose={close} onNav={onNav} emails={[]}
+  const screen = (close: () => void) => <LeadScreen row={row} list={list} position={index >= 0 ? { index, total: list.length } : undefined} onClose={close} onNav={onNav} emails={mail.id === row.id ? mail.list : []}
     crm={{ full, toggleFull: () => pickFull(!full), close }} />;
   if (!full) return <div className="mml-crm mml-inline">{screen(onClose)}</div>;
   return <Win onClose={onClose} headerless defaultFull title={<></>}>{(chrome) => <div className="mml-crm">{screen(chrome.close)}</div>}</Win>;

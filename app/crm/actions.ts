@@ -36,6 +36,7 @@ import {
   updateLeadStageInline,
 } from "@/app/dashboard/leads/actions";
 import type { MergeLeadCandidate } from "@/app/dashboard/leads/actions";
+import { leadEngagement, type LeadEmail } from "@mm/lib/lead-engagement";
 export type { MergeLeadCandidate };
 import type { ManagedUser } from "@/app/dashboard/users/users-table";
 import { saveTeam } from "@/app/dashboard/team/actions";
@@ -94,6 +95,28 @@ export async function v2LeadProductAssignments(leadId: string, presetUser?: Awai
     const x = raw as unknown as { id: string; product_id: string; assigned_to: string | null; is_ambassador: boolean; product: { code: string; name: string } | null; stage: { name: string } | null; resolution: { name: string } | null };
     return { id: x.id, productId: x.product_id, code: x.product?.code ?? "", name: x.product?.name ?? "", stage: x.stage?.name ?? "", resolution: x.resolution?.name ?? "", owner: x.assigned_to, canRemove: admin || !!x.assigned_to && owners.includes(x.assigned_to), isAmbassador: x.is_ambassador };
   });
+}
+
+/** Marketing Manager's email history for one lead (emails sent, opens, clicks, replies, bounces), for the lead
+ *  screen inside the CRM. Same access rule as the lead's products: admins, or the people the lead is assigned to
+ *  (and their sales manager), or a channel partner the CRM lets read it. Read-only. */
+export async function v2LeadEmails(leadId: string): Promise<LeadEmail[]> {
+  if (!/^[0-9a-f-]{36}$/i.test(leadId)) return [];
+  const { admin, owners } = await productScope();
+  const db = createAdminClient();
+  if (!admin) {
+    const { data } = await db.from("lead_product_assignments").select("id").eq("lead_id", leadId).eq("is_active", true).in("assigned_to", owners).limit(1);
+    if (!data?.length) {
+      const { data: own } = await (await createClient()).from("leads").select("id").eq("id", leadId).maybeSingle();
+      if (!own) return [];
+    }
+  }
+  const [{ data: lead }, { data: contacts }] = await Promise.all([
+    db.from("leads").select("email").eq("id", leadId).maybeSingle(),
+    db.from("lead_contacts").select("email").eq("lead_id", leadId),
+  ]);
+  const emails = [lead?.email, ...(contacts ?? []).map((c) => c.email)].filter((e): e is string => typeof e === "string" && e.includes("@"));
+  return leadEngagement(emails, [leadId]);
 }
 
 export async function v2RemoveProduct(leadId: string, assignmentId: string): Promise<ActionResult> {
