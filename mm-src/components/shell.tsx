@@ -10,6 +10,7 @@ import { Icon, type IconName } from "@mm/components/ui";
 import { authPost } from "@mm/lib/auth-client";
 import { DrillProvider } from "@mm/components/drill";
 import { FloatingAgentBot } from "@mm/components/floating-agent-bot";
+import { useSideMini } from "@/components/crm2/side-pref";
 
 export type Me = { id: string; username: string; full_name: string | null; role: string; totp_enabled: boolean };
 const MeContext = createContext<Me | null>(null);
@@ -78,6 +79,11 @@ function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => { setDark(document.documentElement.dataset.theme === "dark"); }, []);
   const toggleTheme = () => { const next = !dark; setDark(next); if (next) document.documentElement.dataset.theme = "dark"; else delete document.documentElement.dataset.theme; try { localStorage.setItem(THEME_KEY, next ? "dark" : "light"); } catch { /* private mode */ } };
   const [search, setSearch] = useState(false); const [term, setTerm] = useState("");
+  // Side menu open (icons with names) or closed (icons only). One choice for Marketing Manager and the CRM, kept in
+  // this browser; closed until the person opens it.
+  const [sideMini, setSideMini] = useSideMini(true);
+  const sideOpen = !sideMini;
+  const toggleSide = () => setSideMini(!sideMini);
   useEffect(() => { setLastRead(Number(localStorage.getItem(LAST_READ) ?? 0)); setLastAlert(Number(localStorage.getItem(LAST_ALERT) ?? 0)); }, []);
   useEffect(() => {
     let stop = false;
@@ -114,55 +120,51 @@ function AppShell({ children }: { children: ReactNode }) {
   // "Mark all read" clears the badge for both live events and alerts already seen; open alerts stay listed until resolved.
   const markRead = () => { const top = Math.max(lastRead, items[0]?.id ?? 0); const topA = Math.max(lastAlert, ...alerts.map((a) => a.id)); localStorage.setItem(LAST_READ, String(top)); localStorage.setItem(LAST_ALERT, String(topA)); setLastRead(top); setLastAlert(topA); };
   return <MeContext.Provider value={me}><LiveContext.Provider value={{ items }}>
-    <div className="top-layout" style={{ ["--mm-green" as string]: cfg.brand_accent, ["--mm-gold" as string]: cfg.brand_gold } as React.CSSProperties}>
+    <div className={"top-layout" + (sideOpen ? " side-open" : "")} style={{ ["--mm-green" as string]: cfg.brand_accent, ["--mm-gold" as string]: cfg.brand_gold } as React.CSSProperties}>
       <DrillProvider>
-      <nav className="rd-rail" aria-label="Quick access">
-        {rail.map((r) => <Link key={r.href} href={r.href} data-tip={r.label} aria-label={r.label} className={r.match(path) ? "on" : ""} aria-current={r.match(path) ? "page" : undefined}><Icon name={r.icon} size={19} /></Link>)}
-        <button type="button" className="rd-theme" data-tip={dark ? "Switch to light mode" : "Switch to dark mode"} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} aria-pressed={dark} onClick={toggleTheme}><Icon name={dark ? "sun" : "moon"} size={19} /></button>
-        <button type="button" className="rd-theme rd-logout" data-tip={me ? "Sign out " + (me.full_name || me.username) : "Sign out"} aria-label="Sign out" onClick={logout}><Icon name="logout" size={19} /></button>
-      </nav>
-      <header className="topnav rd-top">
-        {/* Back sits with the logo, in the bar's first column (the bar is three columns: logo, modules, tools). */}
-        <div className="mm-brandcell">
-          <button type="button" className="mm-back" title="Back" aria-label="Back" onClick={goBack}><Icon name="chevronLeft" size={16} /></button>
-          <Link className="brand" href="/">
+      {/* The side menu holds everything: open/close, back, every page, quick post, live, search, notifications,
+          theme, settings and sign out. There is no top bar; each module's own pages are in the row above the page. */}
+      <nav className={"rd-rail" + (sideOpen ? " open" : "")} aria-label="Main">
+        <div className="rd-head">
+          <button type="button" className="rd-it rd-railtg" data-tip={sideOpen ? undefined : "Expand menu"} aria-label={sideOpen ? "Collapse menu" : "Expand menu"} aria-expanded={sideOpen} onClick={toggleSide}><Icon name={sideOpen ? "chevronLeft" : "menu"} size={18} /></button>
+          {sideOpen && <Link className="rd-brand" href="/" title={cfg.company_name}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className="brand-logo" src="/marketing-manager/altus-logo.png" alt={cfg.company_name} />
-            <span><strong>Marketing Manager</strong></span>
-          </Link>
+            <strong>Marketing Manager</strong>
+          </Link>}
         </div>
-        <nav className="modules" aria-label="Main">
-          {modules.map((m) => <Link key={m.key} href={m.href} className={m.key === mod.key ? "on" : ""} aria-current={m.key === mod.key ? "page" : undefined}><Icon name={m.icon} size={15} /><span>{m.label}</span></Link>)}
-        </nav>
-        <div className="topnav-tools">
-          <Link href="/social?tab=compose" className="btn btn-sm quick-post" title="Post to any Buffer channel"><Icon name="plus" size={13} /> Quick post</Link>
-          <Link href="/activity" className="live-chip" title={items[0]?.title}><span className="live-dot" /> Live</Link>
-          <div className="bell-wrap" ref={searchRef}>
-            <button type="button" className="bell" aria-label="Search contacts" title="Search contacts" onClick={() => setSearch((v) => !v)}><Icon name="search" size={17} /></button>
-            {search && <form className="search-pop" onSubmit={(e) => { e.preventDefault(); const q = term.trim(); setSearch(false); window.location.assign(mmHref(q ? "/leads?q=" + encodeURIComponent(q) : "/leads")); }}>
-              <Icon name="search" size={15} /><input autoFocus value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Search contacts by name, email or company…" aria-label="Search contacts" />
-              <button className="btn btn-sm btn-dark" type="submit">Search</button>
-            </form>}
-          </div>
-          <div className="bell-wrap" ref={panel}>
-            <button type="button" className="bell" aria-label={`Notifications, ${badge} unread`} onClick={() => setBell((b) => !b)}>
-              <Icon name="bell" size={17} />{badge > 0 && <span className="bell-count">{badge > 99 ? "99+" : badge}</span>}
-            </button>
-            {bell && <div className="bell-panel" role="dialog" aria-label="Notifications">
-              <div className="bell-head"><b>Notifications</b><button className="btn btn-sm" onClick={markRead} disabled={!badge}>Mark all read</button></div>
-              {alerts.length > 0 && <><div className="bell-section">Open alerts · {alerts.length}</div>
-                {alerts.slice(0, 5).map((a) => <Link key={"a" + a.id} href={`/alerts/${a.id}`} className="bell-item" onClick={(e) => { e.preventDefault(); setBell(false); openPopup("alert", String(a.id)); }}>
-                  <span className={"dot " + (a.severity === "critical" ? "error" : "bounce")} /><div><div>{a.message}{a.account ? ` · ${a.account}` : ""}</div><small>{fmtIst(a.opened_at)}</small></div></Link>)}</>}
-              <div className="bell-section">Live events{unread ? ` · ${unread} new` : ""}</div>
-              {items.length === 0 && <div className="bell-empty">No events yet. They appear here after each Kartik sync or API event.</div>}
-              {items.slice(0, 12).map((i) => <Link key={i.id} href="/activity" className={"bell-item" + (i.id > lastRead ? " unread" : "")} onClick={() => setBell(false)}>
-                <span className={"dot " + i.kind} /><div><div>{i.title}</div><small>{fmtIst(i.created_at)} · {i.source}</small></div></Link>)}
-              <div className="bell-foot"><Link href="/activity" onClick={() => setBell(false)}>All activity</Link><Link href="/alerts" onClick={() => setBell(false)}>All alerts</Link></div>
-            </div>}
-          </div>
-          <Link href="/settings" className="avatar" title={me ? (me.full_name || me.username) + " · Settings" : "Settings"}>{(me?.full_name || me?.username || "R").slice(0, 1).toUpperCase()}</Link>
+        <button type="button" className="rd-it" data-tip={sideOpen ? undefined : "Back"} aria-label="Back" onClick={goBack}><Icon name="chevronLeft" size={18} /><span className="rd-rl">Back</span></button>
+        {rail.map((r) => <Link key={r.href} href={r.href} data-tip={sideOpen ? undefined : r.label} aria-label={r.label} className={"rd-it" + (r.match(path) ? " on" : "")} aria-current={r.match(path) ? "page" : undefined}><Icon name={r.icon} size={18} /><span className="rd-rl">{r.label}</span></Link>)}
+        <Link href="/social?tab=compose" className="rd-it" data-tip={sideOpen ? undefined : "Quick post"} aria-label="Quick post" title="Post to any Buffer channel"><Icon name="plus" size={18} /><span className="rd-rl">Quick post</span></Link>
+        <Link href="/activity" className="rd-it rd-live" data-tip={sideOpen ? undefined : "Live" + (items[0] ? ": " + items[0].title : "")} aria-label="Live activity"><span className="live-dot" /><span className="rd-rl">Live</span></Link>
+        <span className="rd-sp" />
+        <div className="bell-wrap" ref={searchRef}>
+          <button type="button" className="rd-it" data-tip={sideOpen ? undefined : "Search contacts"} aria-label="Search contacts" onClick={() => setSearch((v) => !v)}><Icon name="search" size={18} /><span className="rd-rl">Search</span></button>
+          {search && <form className="search-pop" onSubmit={(e) => { e.preventDefault(); const q = term.trim(); setSearch(false); window.location.assign(mmHref(q ? "/leads?q=" + encodeURIComponent(q) : "/leads")); }}>
+            <Icon name="search" size={15} /><input autoFocus value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Search contacts by name, email or company…" aria-label="Search contacts" />
+            <button className="btn btn-sm btn-dark" type="submit">Search</button>
+          </form>}
         </div>
-      </header>
+        <div className="bell-wrap" ref={panel}>
+          <button type="button" className="rd-it" data-tip={sideOpen ? undefined : "Notifications"} aria-label={`Notifications, ${badge} unread`} onClick={() => setBell((b) => !b)}>
+            <Icon name="bell" size={18} /><span className="rd-rl">Notifications</span>{badge > 0 && <span className="bell-count">{badge > 99 ? "99+" : badge}</span>}
+          </button>
+          {bell && <div className="bell-panel" role="dialog" aria-label="Notifications">
+            <div className="bell-head"><b>Notifications</b><button className="btn btn-sm" onClick={markRead} disabled={!badge}>Mark all read</button></div>
+            {alerts.length > 0 && <><div className="bell-section">Open alerts · {alerts.length}</div>
+              {alerts.slice(0, 5).map((a) => <Link key={"a" + a.id} href={`/alerts/${a.id}`} className="bell-item" onClick={(e) => { e.preventDefault(); setBell(false); openPopup("alert", String(a.id)); }}>
+                <span className={"dot " + (a.severity === "critical" ? "error" : "bounce")} /><div><div>{a.message}{a.account ? ` · ${a.account}` : ""}</div><small>{fmtIst(a.opened_at)}</small></div></Link>)}</>}
+            <div className="bell-section">Live events{unread ? ` · ${unread} new` : ""}</div>
+            {items.length === 0 && <div className="bell-empty">No events yet. They appear here after each Kartik sync or API event.</div>}
+            {items.slice(0, 12).map((i) => <Link key={i.id} href="/activity" className={"bell-item" + (i.id > lastRead ? " unread" : "")} onClick={() => setBell(false)}>
+              <span className={"dot " + i.kind} /><div><div>{i.title}</div><small>{fmtIst(i.created_at)} · {i.source}</small></div></Link>)}
+            <div className="bell-foot"><Link href="/activity" onClick={() => setBell(false)}>All activity</Link><Link href="/alerts" onClick={() => setBell(false)}>All alerts</Link></div>
+          </div>}
+        </div>
+        <button type="button" className="rd-it" data-tip={sideOpen ? undefined : dark ? "Switch to light mode" : "Switch to dark mode"} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} aria-pressed={dark} onClick={toggleTheme}><Icon name={dark ? "sun" : "moon"} size={18} /><span className="rd-rl">{dark ? "Light mode" : "Dark mode"}</span></button>
+        <Link href="/settings" className="rd-it rd-me" data-tip={sideOpen ? undefined : me ? (me.full_name || me.username) + " · Settings" : "Settings"} aria-label="Your settings"><span className="avatar">{(me?.full_name || me?.username || "R").slice(0, 1).toUpperCase()}</span><span className="rd-rl">{me ? (me.full_name || me.username) : "Settings"}</span></Link>
+        <button type="button" className="rd-it rd-logout" data-tip={sideOpen ? undefined : me ? "Sign out " + (me.full_name || me.username) : "Sign out"} aria-label="Sign out" onClick={logout}><Icon name="logout" size={18} /><span className="rd-rl">Sign out</span></button>
+      </nav>
       <div className="rd-frame">
         {mod.sub && <Suspense fallback={<nav className="subnav" />}><SubNav mod={mod} path={path} /></Suspense>}
         <main id="main-content" className="main-content">{children}</main>

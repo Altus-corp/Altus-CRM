@@ -138,7 +138,7 @@
     z-index: 45;
   }
   .rd-rail::-webkit-scrollbar { display: none; }
-  .rd-rail a, .rd-rail .rd-theme { flex: none; width: 42px; height: 42px; }
+  .rd-rail > a, .rd-rail .rd-it { flex: none; width: 42px; height: 42px; }
   .rd-rail .rd-theme, .rd-rail .rd-theme.rd-logout { margin-top: 0; }
   .rd-rail .rd-theme:not(.rd-logout) { margin-left: auto; }
   .rd-rail [data-tip]::after { display: none; }

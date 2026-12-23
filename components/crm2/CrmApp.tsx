@@ -14,6 +14,7 @@ import { DashboardBody, ListWin, type DX } from "./dashboards";
 import { FilterBar } from "./bars";
 import { LeadWindow } from "./LeadWindow";
 import { PageBody, sidebar } from "./pages";
+import { useSideMini } from "./side-pref";
 import { applyFilters, assignableOpts, canAssignOwner, leadFilters, ownerOpts, type FilterDef, type FilterState, type Kpi } from "./leads";
 import { BulkImportLeadsDialog } from "@/components/leads/admin-lead-import";
 import { displayProductCode } from "@/app/lib/product-display";
@@ -32,7 +33,10 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
   const [ws, setWs] = useState(initial); const role = primaryRole(ws.roles);
   const [route, setRoute] = useState<Route>(initialRoute); const [product, setProduct] = useState("ALL"); const [period, setPeriod] = useState("today");
   const [lead, setLead] = useState<{ row: LeadRow; list: LeadRow[] } | null>(null); const [listWin, setListWin] = useState<{ title: string; rows: LeadRow[] } | null>(null);
-  const [focus, setFocus] = useState(false); const [sideMini, setSideMini] = useState(false); const [sheet, setSheet] = useState<null | "modules" | "sections">(null);
+  const [focus, setFocus] = useState(false); const [sheet, setSheet] = useState<null | "modules" | "sections">(null);
+  // Side menu closed to icons ("1") or open ("0"), shared with Marketing Manager (mm-src/components/shell.tsx).
+  const [sideMini, setSideMini] = useSideMini(false);
+  const toggleSide = () => setSideMini(!sideMini);
   const [addMode, setAddMode] = useState<null | "choose" | "scan" | "manual" | "details">(null);
   const [addPrefill, setAddPrefill] = useState<ScannedFields | null>(null);
   const [addDraft, setAddDraft] = useState<AddLeadDraft | null>(null);
@@ -77,9 +81,11 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
     <ModuleBar mods={mods} cur={mod.id} onPick={(id) => { const m = mods.find((x) => x.id === id)!; if (m.ext) window.open(m.ext, "_blank", "noopener"); else go({ module: id }); }} />
     <div className="m-top"><button className="mmod" onClick={() => setSheet("modules")}><Icon n={mod.icon} />{mod.label}<Icon n="chevd" s="s" /></button><span style={{ flex: 1 }} /><button className="btn sm" onClick={() => setSheet("sections")}><Icon n="list" s="s" /> {items.length} sections</button><AccountMenu /></div>
     <div className="body">
-      <aside className={`side ${sideMini ? "mini" : ""}`}><div className="side-h"><span className="mark"><Icon n={mod.icon} /></span><b>{mod.label.toUpperCase()}</b></div>
+      {/* The open/close button sits at the menu's top left; the choice is kept in this browser and shared with
+          Marketing Manager's side menu. */}
+      <aside className={`side ${sideMini ? "mini" : ""}`}><div className="side-h"><button type="button" className="side-tg" title={sideMini ? "Expand menu" : "Collapse menu"} aria-label={sideMini ? "Expand menu" : "Collapse menu"} aria-expanded={!sideMini} onClick={toggleSide}><Icon n={sideMini ? "menu" : "chevl"} /></button><span className="mark"><Icon n={mod.icon} /></span><b>{mod.label.toUpperCase()}</b></div>
         <nav className="nav"><Nav items={items} cur={route.page} pick={(id) => go({ module: mod.id, page: id })} /></nav>
-        <div className="side-f"><button className="ni" onClick={() => setSideMini((x) => !x)}><Icon n={sideMini ? "chevr" : "chevl"} /><span className="nl">Collapse menu</span></button><Link className="ni" href="/dashboard"><Icon n="ext" /><span className="nl">Classic CRM</span></Link></div></aside>
+        <div className="side-f"><Link className="ni" href="/dashboard"><Icon n="ext" /><span className="nl">Classic CRM</span></Link></div></aside>
       <main className="main">
         <TitleBar title={title} module={mod.label} focus={focus} setFocus={setFocus} onAdd={canAddLead && mod.id !== "admin" && mod.id !== "control" ? () => setAddMode("choose") : undefined} />
         {ws.warnings.length > 0 && <div className="sample" style={{ flex: "none" }}>{ws.warnings.join(" · ")}</div>}

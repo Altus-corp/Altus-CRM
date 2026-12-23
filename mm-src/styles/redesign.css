@@ -278,9 +278,9 @@ tbody tr:hover td { background: var(--rd-accent-tint); }
 .top-layout { display: grid; grid-template-columns: 78px minmax(0, 1fr); grid-template-rows: auto 1fr; }
 .top-layout > .topnav, .top-layout > .rd-frame { grid-column: 2; }
 .rd-rail { grid-column: 1; grid-row: 1 / span 2; position: sticky; top: 14px; align-self: start; height: calc(100vh - 28px); display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 86px 0 22px; z-index: 45; }
-.rd-rail a, .rd-rail .rd-theme { position: relative; width: 46px; height: 46px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--rd-card); color: var(--rd-ink-2); box-shadow: var(--rd-shadow); transition: transform .15s, background .15s, color .15s; }
-.rd-rail a:hover, .rd-rail .rd-theme:hover { transform: translateY(-1px) scale(1.04); color: var(--rd-ink); }
-.rd-rail a.on { background: var(--rd-active); color: var(--rd-active-ink); box-shadow: 0 8px 20px rgba(20,20,20,.22); }
+.rd-rail > a, .rd-rail .rd-theme { position: relative; width: 46px; height: 46px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--rd-card); color: var(--rd-ink-2); box-shadow: var(--rd-shadow); transition: transform .15s, background .15s, color .15s; }
+.rd-rail > a:hover, .rd-rail .rd-theme:hover { transform: translateY(-1px) scale(1.04); color: var(--rd-ink); }
+.rd-rail > a.on { background: var(--rd-active); color: var(--rd-active-ink); box-shadow: 0 8px 20px rgba(20,20,20,.22); }
 .rd-rail .rd-theme { margin-top: auto; cursor: pointer; }
 .rd-rail .rd-theme.rd-logout { margin-top: 10px; }
 .rd-rail .rd-theme.rd-logout:hover { color: var(--mm-red); }

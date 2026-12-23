@@ -221,3 +221,9 @@
 .crm2.crm-u .win-h { padding: 12px 16px; }
 .crm2.crm-u .tab { padding: 10px 4px; }
 .crm2.crm-u .fld { padding: 8px 11px; border-radius: 12px; }
+
+/* ---------- side menu open/close button, top left of the menu ---------- */
+.crm2.crm-u .side-tg { width: 30px; height: 30px; flex: none; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--rd-card); color: var(--rd-ink); box-shadow: var(--rd-shadow); cursor: pointer; }
+.crm2.crm-u .side-tg:hover { transform: translateY(-1px); }
+.crm2.crm-u .side.mini .side-h { padding-left: 13px; padding-right: 13px; }
+.crm2.crm-u .side.mini .side-h .mark { display: none; }
