@@ -8,11 +8,12 @@ import { PortalCtx, ToastHost } from "@/components/crm2/ui";
 import { primaryRole } from "@/app/lib/crm2/config";
 import type { LeadRow, Workspace } from "@/app/lib/crm2/types";
 import type { LeadEmail } from "@mm/lib/lead-engagement";
+import type { LeadNav } from "@mm/lib/lead-data";
 import { useRouter } from "@mm/lib/nav";
 import { PageHeader } from "@mm/components/shell";
 import { LeadScreen } from "@mm/components/lead-screen";
 
-export function LeadScreenHost({ initial, leadId, emails }: { initial: Workspace; leadId: string; emails: LeadEmail[] }) {
+export function LeadScreenHost({ initial, leadId, nav, emails }: { initial: Workspace; leadId: string; nav: LeadNav; emails: LeadEmail[] }) {
   const router = useRouter();
   const [ws, setWs] = useState(initial);
   const [seen, setSeen] = useState(initial);
@@ -33,12 +34,14 @@ export function LeadScreenHost({ initial, leadId, emails }: { initial: Workspace
     openLead: (r) => router.push(`/leads/${r.leadId}`),
     patchRows, refresh: async () => { router.refresh(); },
   };
-  // Previous / next move through the lead list one lead at a time (one entry per lead, its first product).
-  const list = ws.rows.filter((r, i, all) => all.findIndex((x) => x.leadId === r.leadId) === i);
+  // Previous / next come from the server (only this lead is sent to the browser): a stand-in row for each,
+  // which opens that lead's own page.
+  const stub = (id: string | null, tag: string) => (id ? [{ ...row, id: `${tag}:${id}`, leadId: id }] : []);
+  const list = [...stub(nav.prevId, "prev"), row, ...stub(nav.nextId, "next")];
   const onNav = (r: LeadRow) => { if (r.leadId === leadId) setAssignmentId(r.id); else router.push(`/leads/${r.leadId}`); };
   return <div className="crm2 mml-host">
     <PortalCtx.Provider value={portal}><ToastHost><CrmCtx.Provider value={ctx}>
-      <LeadScreen row={row} list={list.map((r) => (r.leadId === leadId ? row : r))} onNav={onNav} onClose={() => router.push("/leads")} emails={emails} />
+      <LeadScreen row={row} list={list} position={nav.index >= 0 ? { index: nav.index, total: nav.total } : undefined} onNav={onNav} onClose={() => router.push("/leads")} emails={emails} />
     </CrmCtx.Provider></ToastHost></PortalCtx.Provider>
     <div ref={setPortal} />
   </div>;

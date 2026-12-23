@@ -78,7 +78,7 @@ function ClampedText({ text, words = 50 }: { text: string; words?: number }) {
  * shows a Save button (the only place this screen ever does) that hands the fully-filled-in row back to
  * `onSave`, which actually creates the lead. */
 type LeadDraft = { productIds: string[]; saving: boolean; onBack: () => void; onSave: (lead: LeadRow) => void };
-export function LeadScreen({ row, list, onClose, onNav, emails }: { row: LeadRow; list: LeadRow[]; onClose: () => void; onNav: (r: LeadRow) => void; emails: LeadEmail[] }) {
+export function LeadScreen({ row, list, position, onClose, onNav, emails }: { row: LeadRow; list: LeadRow[]; position?: { index: number; total: number }; onClose: () => void; onNav: (r: LeadRow) => void; emails: LeadEmail[] }) {
   // Marketing Manager only opens saved leads, so the CRM's "new lead" draft mode never applies here.
   const draft = undefined as LeadDraft | undefined;
   const ctx = useCrm(); const { ws } = ctx; const toast = useToast();
@@ -488,7 +488,7 @@ export function LeadScreen({ row, list, onClose, onNav, emails }: { row: LeadRow
   const tabLabel: Partial<Record<Tab, string>> = { contacts: "Contacts", attachments: "Attachments", proposals: "Proposals" };
   const tabCount: Partial<Record<Tab, number | null>> = { products: productList?.length ?? null, activity: acts ? acts.length + emailItems.length : null, calls: tab === "calls" && acts ? calls.length : null, meetings: meetingDetails?.length ?? null, notes: noteCount, proposals: proposals?.length ?? null };
   const tabs = TABS.map(([k, t]) => [k, tabLabel[k] ?? t, tabCount[k] ?? null] as const);
-  const idxLabel = list.length > 1 && idx >= 0 ? `${idx + 1} of ${list.length}` : "";
+  const idxLabel = position && position.total > 1 ? `${(position.index + 1).toLocaleString("en-IN")} of ${position.total.toLocaleString("en-IN")}` : "";
 
   return <div className="mml">
     <div className="mml-crumbs">
