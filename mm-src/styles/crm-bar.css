@@ -1,11 +1,22 @@
-/* The CRM's top bar on Marketing Manager pages (mm-src/components/crm-top-bar.tsx). The bar itself is styled by
-   app/crm/crm.css inside .crm2; these unlayered rules only undo .crm2's full-page box and follow the light and
-   dark themes. */
-.crm2.mm-crmbar { height: auto; overflow: visible; background: transparent; max-width: none; position: relative; z-index: 60; }
-.crm2.mm-crmbar .modbar, .crm2.mm-crmbar .modtab { background: var(--mm-paper); }
-.crm2.mm-crmbar .modbar.open { border-bottom-color: var(--mm-line); }
-.crm2.mm-crmbar .modtab { border-color: var(--mm-line); color: var(--mm-muted); }
+/* The CRM's top bar on Marketing Manager pages (mm-src/components/crm-top-bar.tsx), drawn in Marketing Manager's
+   look: a centred row of pill buttons with the open module in a black pill, like Marketing Manager's own modules.
+   The bar's markup and behaviour are the CRM's (app/crm/crm.css, inside .crm2); these unlayered rules restyle it. */
+.crm2.mm-crmbar { height: auto; overflow: visible; background: transparent; max-width: none; position: relative; z-index: 60; font-family: inherit; }
+.crm2.mm-crmbar .modbar-wrap { margin: 0 14px; }
+.crm2.mm-crmbar .modbar { justify-content: safe center; gap: 4px; padding: 0 14px; background: var(--rd-frame); border: 0; border-radius: 0 0 22px 22px; }
+.crm2.mm-crmbar .modbar.open { height: 58px; border: 0; box-shadow: var(--rd-shadow); }
+.crm2.mm-crmbar .modbar .logo { color: var(--rd-ink); font-weight: 650; font-size: 14px; letter-spacing: 0; margin-right: 12px; }
+.crm2.mm-crmbar .modbar .logo svg { color: var(--rd-accent); }
+.crm2.mm-crmbar .mod { height: 38px; padding: 0 15px; border: 0; border-radius: 999px; background: var(--rd-card); box-shadow: var(--rd-shadow); color: var(--rd-ink-2); font-size: 13.5px; font-weight: 550; gap: 7px; }
+.crm2.mm-crmbar .mod:hover { background: var(--rd-card); color: var(--rd-ink); transform: translateY(-1px); }
+.crm2.mm-crmbar .mod.on { background: var(--rd-active); color: var(--rd-active-ink); }
+.crm2.mm-crmbar .mod .soon { background: transparent; border: 1px solid var(--rd-line, var(--mm-line)); color: var(--rd-ink-2); border-radius: 999px; }
+.crm2.mm-crmbar .mod.on .soon { color: var(--rd-active-ink); border-color: currentColor; }
+.crm2.mm-crmbar .modtimer { display: none; }
+.crm2.mm-crmbar .modtab { width: 46px; height: 16px; border: 0; border-radius: 0 0 10px 10px; background: var(--rd-card); box-shadow: var(--rd-shadow); color: var(--rd-ink-2); }
+.crm2.mm-crmbar .modbar.open + .modtab { top: 58px; }
 
-/* Back button at the start of Marketing Manager's top bar. */
-.mm-back { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px 0 6px; border-radius: 999px; border: 1px solid var(--mm-line); background: var(--mm-paper); color: var(--mm-ink-2); font-size: 12.5px; font-weight: 600; margin-right: 10px; flex: none; cursor: pointer; }
-.mm-back:hover { background: var(--mm-cream); color: var(--mm-ink); }
+/* Back button, beside the logo in Marketing Manager's top bar. */
+.mm-brandcell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mm-back { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; flex: none; border-radius: 999px; border: 0; background: var(--rd-card); box-shadow: var(--rd-shadow); color: var(--rd-ink); cursor: pointer; }
+.mm-back:hover { transform: translateY(-1px); }

@@ -122,12 +122,15 @@ function AppShell({ children }: { children: ReactNode }) {
         <button type="button" className="rd-theme rd-logout" data-tip={me ? "Sign out " + (me.full_name || me.username) : "Sign out"} aria-label="Sign out" onClick={logout}><Icon name="logout" size={19} /></button>
       </nav>
       <header className="topnav rd-top">
-        <button type="button" className="mm-back" title="Back" aria-label="Back" onClick={goBack}><Icon name="chevronLeft" size={16} /> Back</button>
-        <Link className="brand" href="/">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="brand-logo" src="/marketing-manager/altus-logo.png" alt={cfg.company_name} />
-          <span><strong>Marketing Manager</strong></span>
-        </Link>
+        {/* Back sits with the logo, in the bar's first column (the bar is three columns: logo, modules, tools). */}
+        <div className="mm-brandcell">
+          <button type="button" className="mm-back" title="Back" aria-label="Back" onClick={goBack}><Icon name="chevronLeft" size={16} /></button>
+          <Link className="brand" href="/">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className="brand-logo" src="/marketing-manager/altus-logo.png" alt={cfg.company_name} />
+            <span><strong>Marketing Manager</strong></span>
+          </Link>
+        </div>
         <nav className="modules" aria-label="Main">
           {modules.map((m) => <Link key={m.key} href={m.href} className={m.key === mod.key ? "on" : ""} aria-current={m.key === mod.key ? "page" : undefined}><Icon name={m.icon} size={15} /><span>{m.label}</span></Link>)}
         </nav>
