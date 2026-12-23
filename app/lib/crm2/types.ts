@@ -78,8 +78,11 @@ export type Workspace = {
    * the specific lead/product is currently assigned to someone else — used only by Ambassador Leads, not elsewhere. */
   ambassadorManagedRows: LeadRow[];
   /** Every active product assignment with no owner yet, visible to every role — used only by Sales →
-   * Unassigned Leads, never merged into `rows` so it can't inflate other tabs/dashboards/KPIs. */
+   * Unassigned Leads, never merged into `rows` so it can't inflate other tabs/dashboards/KPIs. Empty in the
+   * workspace itself: that page loads them page by page (v2UnassignedLeadsPage / useUnassignedRows). */
   unassignedRows: LeadRow[];
+  /** How many active product assignments have no owner yet (the Unassigned Leads count in the sidebar). */
+  unassignedCount: number;
   /** The CRM Sales Person managing this Ambassador's relationship — only populated for a pure Ambassador
    * viewer (classic CRM shows this as a persistent "Sales Person: X" badge in the header; see getAmbassadorOwner()). */
   ambassadorOwner: { label: string; phone: string | null } | null;

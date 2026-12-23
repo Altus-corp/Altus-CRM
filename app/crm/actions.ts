@@ -55,6 +55,16 @@ export async function refreshWorkspace() {
   return loadWorkspace(user);
 }
 
+/** One page of Unassigned Leads, newest first in a stable order, for the Unassigned Leads page — loaded when
+ * the page is opened instead of with the workspace. `next` is where the following page starts, or null. */
+export async function v2UnassignedLeadsPage(from: number, size = 1000) {
+  const user = await requireUser();
+  const n = Math.min(Math.max(Math.floor(Number(size)) || 1000, 1), 1000);
+  const start = Math.max(Math.floor(Number(from)) || 0, 0);
+  const ws = await loadWorkspace(user, { unassignedPage: { from: start, size: n } });
+  return { rows: ws.rows, next: ws.rows.length === n ? start + n : null };
+}
+
 export async function v2ChangeLeadType(leadId: string, leadType: string, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<ActionResult> {
   const user = verifiedMobileUser(presetUser) ?? await requireUser(); // presetUser: mobile only
   if (!user.roles.includes("admin")) return { ok: false, message: "Only an admin can change the lead type." };
