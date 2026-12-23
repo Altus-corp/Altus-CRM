@@ -72,6 +72,59 @@ function CrmImport() {
   </div>;
 }
 
+type LegacyPreview = { people: { source: number; byCopy: number; byEmail: number; noLead: number }; companies: number; tables: { name: string; source: number; here: number; missingHere?: boolean }[]; sizeMb: number; databaseMb: number };
+type LegacyStep = { next: { step: number; offset: number } | null; done: string; copied: number; skipped: number; error?: string };
+
+/** Brings the rest of the old Marketing Manager data (emails, opens, replies, lists, campaigns, the WhatsApp tracker…)
+ * onto the CRM leads, a slice at a time, with a check of the counts first. */
+function LegacyImport() {
+  const [plan, setPlan] = useState<LegacyPreview>();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string>();
+  const [progress, setProgress] = useState<{ copied: number; skipped: number; at: string }>();
+  const check = async () => {
+    setBusy(true); setMsg(undefined);
+    try {
+      const r = await fetch(mmHref("/api/legacy-import"), { cache: "no-store" });
+      const j = await r.json() as LegacyPreview & { error?: string };
+      if (!r.ok) throw new Error(j.error ?? "Request failed (" + r.status + ")");
+      setPlan(j);
+    } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
+  };
+  const run = async () => {
+    setBusy(true); setMsg(undefined);
+    let cursor: { step: number; offset: number } | null = { step: 0, offset: 0 };
+    let copied = 0, skipped = 0;
+    try {
+      while (cursor) {
+        const r = await fetch(mmHref("/api/legacy-import"), { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cursor) });
+        const j = await r.json() as LegacyStep;
+        if (!r.ok) throw new Error((j.error ?? "Request failed (" + r.status + ")") + " It's safe to press the button again: rows already copied are skipped.");
+        copied += j.copied; skipped += j.skipped;
+        setProgress({ copied, skipped, at: j.done });
+        cursor = j.next;
+      }
+      setMsg(`Done: ${fmt(copied)} rows copied${skipped ? `, ${fmt(skipped)} left out because their person isn't a CRM lead` : ""}.`);
+      await check();
+    } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
+  };
+  const total = plan?.tables.reduce((n, t) => n + Math.max(0, t.source), 0) ?? 0;
+  return <div className="card" style={{ marginBottom: 12 }}>
+    <div className="row" style={{ justifyContent: "space-between", gap: 10 }}>
+      <div><strong>Bring in the rest of Marketing Manager</strong><br /><span className="small muted">Emails, opens, replies, lists, campaigns, templates and the WhatsApp tracker from marketing.altuscorp.in, moved onto the same CRM leads.</span></div>
+      {!plan && <button className="btn" disabled={busy} onClick={check}>{busy ? "Checking…" : "Check what would come in"}</button>}
+    </div>
+    {plan && <div className="small" style={{ marginTop: 10 }}>
+      <div>{fmt(plan.people.source)} people: {fmt(plan.people.byCopy)} matched by the Dec 23 copy, {fmt(plan.people.byEmail)} by email{plan.people.noLead ? <>, <b>{fmt(plan.people.noLead)} not a CRM lead</b> (their rows are left out)</> : null}. {fmt(plan.companies)} companies. About {fmt(plan.sizeMb)} MB (the CRM database is {fmt(plan.databaseMb)} MB of 500 MB).</div>
+      <div style={{ marginTop: 6, columns: 3, columnGap: 18 }}>
+        {plan.tables.filter((t) => t.source > 0).map((t) => <div key={t.name}>{t.name.replace(/_/g, " ")}: {fmt(t.source)}{t.here ? <span className="muted"> ({fmt(t.here)} here)</span> : null}{t.missingHere ? <span className="muted"> (no table here, left out)</span> : null}</div>)}
+      </div>
+      <div style={{ marginTop: 8 }}><button className="btn btn-primary" disabled={busy} onClick={run}>{busy ? `Copying… ${progress ? `${fmt(progress.copied)} rows, now ${progress.at}` : ""}` : `Copy ${fmt(total)} rows`}</button></div>
+    </div>}
+    {msg && <div className="notice" style={{ marginTop: 8 }}>{msg}</div>}
+  </div>;
+}
+
 export function LeadsPage({ ws }: { ws: Workspace }) {
   const router = useRouter();
   const defs = useMemo(() => leadFilters(ws), [ws]);
@@ -95,6 +148,7 @@ export function LeadsPage({ ws }: { ws: Workspace }) {
   return <>
     <PageHeader title="Leads" description="Your Altus CRM leads, with every detail from the CRM. Filters work the same way as in the CRM." />
     {ws.roles.includes("admin") && <CrmImport />}
+    {ws.roles.includes("admin") && <LegacyImport />}
     <div className="row" style={{ marginBottom: 10, gap: 8 }}>
       <input className="input" style={{ maxWidth: 280 }} placeholder="Search name, email, phone, company" value={q} onChange={(e) => setQ(e.target.value)} />
       {defs.map((d) => d.period
