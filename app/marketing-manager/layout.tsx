@@ -8,7 +8,8 @@ import { marketingRole } from "@mm/lib/crm-user";
 import { Shell } from "@mm/components/shell";
 import { CrmTopBar } from "@mm/components/crm-top-bar";
 import { modulesFor } from "@/app/lib/crm2/config";
-import { createAdminClient } from "@/app/lib/supabase/admin";
+import { lmsPages, lmsRoleOf, sanitizeLmsSettings } from "@/app/lib/lms/config";
+import { loadLmsSettings } from "@/app/lib/lms/settings";
 // The CRM's own top bar (behind its arrow) is shown here too; its styles are the CRM's, scoped to .crm2.
 import "@/app/crm/crm.css";
 import "@mm/styles/tokens.css";
@@ -46,9 +47,10 @@ export default async function MarketingManagerLayout({ children }: { children: R
   const user = await requireUser();
   if (!marketingRole(user.roles)) redirect("/crm");
   // Same modules, for the same roles, as the CRM's own top bar (LMS shows only where the CRM shows it).
-  const { data: lmsSettings } = await createAdminClient().from("lms_module_settings").select("enabled_roles, url").eq("id", 1).maybeSingle();
-  const lmsRoles = (lmsSettings?.enabled_roles ?? []) as string[];
-  const mods = modulesFor(user.roles, { visible: Boolean(lmsSettings?.url) && user.roles.some((r) => lmsRoles.includes(r)), url: lmsSettings?.url ?? "" });
+  const lmsRole = lmsRoleOf(user.roles);
+  const lmsState = await loadLmsSettings().catch(() => ({ ready: false, settings: sanitizeLmsSettings({}) }));
+  const lmsNav = lmsPages(lmsRole, lmsState.settings.access);
+  const mods = modulesFor(user.roles, { visible: lmsState.ready ? lmsNav.length > 0 : lmsRole === "admin" });
   return <>
     <style>{`:root{--mm-inter:${inter.style.fontFamily}}`}</style>
     <script dangerouslySetInnerHTML={{ __html: themeScript }} />
