@@ -104,10 +104,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const userId = user?.userId ?? null;
   const roles = user?.roles.join(',') ?? '';
   // An ambassador's leads are the ones they sent in or are tagged on, not the ones assigned to them;
-  // an admin's are every lead in the CRM.
+  // an admin's are every lead in the CRM; a sales manager's are their own and their team's.
   const who = workspaceOf(user?.roles ?? []);
   const asAmbassador = who === 'ambassador';
   const asAdmin = who === 'admin';
+  const asManager = who === 'manager';
   const [store, setStore] = useState<Store>(EMPTY);
   const [refreshing, setRefreshing] = useState(false);
   const activeUser = useRef<string | null>(null);
@@ -139,8 +140,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       try {
         return { ok: true as const, complete: true, read: true, ...(await fetchLeads(userId, settings, full ? null : before.leads, undefined, who)) };
       } catch {
-        // The API's list holds only leads assigned to the person, which for an ambassador or an admin would be the wrong ones.
-        if (asAmbassador || asAdmin) return { ok: false as const, error: "Couldn't load your leads. Pull down to try again." };
+        // The API's list holds only leads assigned to the person, which for an ambassador, an admin or a manager would be the wrong ones.
+        if (asAmbassador || asAdmin || asManager) return { ok: false as const, error: "Couldn't load your leads. Pull down to try again." };
         const result = await fetchAllLeads();
         return result.ok ? { ok: true as const, read: false, names: settings.names, ...fillFromKnown(result.leads, before.leads) } : result;
       }
@@ -151,9 +152,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       api.get<{ calls: CallLogRow[] }>('/api/mobile/calls'),
       api.get<{ meetings: MeetingRow[] }>('/api/mobile/meetings'),
       fetchTargets(userId),
-      fetchEvents(userId, before.dash, full, asAdmin),
+      fetchEvents(userId, before.dash, full, asAdmin, asManager),
       fetchNotifications(userId),
-      asAdmin ? fetchAllTargets() : Promise.resolve(undefined),
+      asAdmin || asManager ? fetchAllTargets(asManager) : Promise.resolve(undefined),
     ]);
     if (gone()) return;
     if ([leadsResult, callsResult, meetingsResult].some((result) => !result.ok && result.unauthorized)) {
@@ -161,8 +162,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
       if (!(await checkSession()) || gone()) return;
     }
     const failed = [...(leadsResult.ok && !leadsResult.complete ? ['lead details'] : []), ...settings.failed, ...events.failed, ...(targetsBy === null ? ['targets'] : [])];
-    // An admin also gets everyone in the CRM and their targets, for the per-person dashboards.
-    const team = asAdmin ? { people: settings.people, targetsBy: targetsBy ?? before.dash?.targetsBy ?? {} } : {};
+    // An admin also gets everyone in the CRM and their targets, for the per-person dashboards; a manager too, with
+    // who their dashboards cover.
+    const team = asAdmin || asManager
+      ? { people: settings.people, targetsBy: targetsBy ?? before.dash?.targetsBy ?? {}, ...(asManager ? { scope: settings.scope ?? [] } : {}) }
+      : {};
     const base: DashboardData = { resolutions: settings.resolutions, products: settings.products, columns: settings.columns, hygiene: settings.hygiene, ...events, ...team, failed: [...new Set(failed)] };
     const leads = leadsResult.ok ? describe(leadsResult.leads, base) : before.leads;
     lastLoadedAt.current = Date.now();
@@ -179,7 +183,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       fullAt: !leadsResult.ok ? before.fullAt : !leadsResult.read ? 0 : full ? Date.now() : before.fullAt,
       error: leadsResult.ok ? null : leadsResult.error,
     });
-  }, [roles, who, asAmbassador, asAdmin, checkSession, commit]);
+  }, [roles, who, asAmbassador, asAdmin, asManager, checkSession, commit]);
 
   const load = useCallback((full: boolean): Promise<void> => {
     if (!userId) return Promise.resolve();

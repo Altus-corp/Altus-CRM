@@ -1,4 +1,5 @@
 import { isPlace, placeOptions } from './address';
+import { api } from './api-client';
 import { fdateFull, fdatetime } from './format';
 import { normResolution as norm } from './metrics';
 import type { CardDetails } from './new-leads';
@@ -7,7 +8,8 @@ import { productLabel } from './table';
 import type { DashboardData, MeetingRow, MyLeadRow } from '@/types/api';
 
 // Everything the web's lead window shows (components/crm2/LeadWindow.tsx) that /api/mobile/leads/[id] doesn't
-// return. Read-only, with the signed-in user's own session; saving always goes through the API.
+// return. Read-only, with the signed-in user's own session (a sales manager's through the API, which also covers their
+// team's leads); saving always goes through the API.
 
 type Metadata = {
   attachments?: { url: string; name: string }[];
@@ -55,11 +57,29 @@ async function read(query: Query): Promise<Row[] | null> {
   }
 }
 
-async function activityOf(assignmentId: string, leadId: string, me: { id: string; name: string }): Promise<Pick<LeadExtras, 'activity' | 'hidden'>> {
-  const [rows, grants] = await Promise.all([
+/** The rows behind the lead window; each null when it could not be read. */
+type Rows = { activity: Row[] | null; grants: Row[] | null; zoom: Row[] | null; meet: Row[] | null; proposals: Row[] | null; summaries: Row[] | null; photo: string | null };
+
+async function ownRows(assignmentId: string, leadId: string, me: { id: string }): Promise<Rows> {
+  const [activity, grants, zoom, meet, proposals, summaries, photo] = await Promise.all([
     read(supabase.from('lead_activities').select('id, activity_type, note, follow_up_at, created_at, metadata, created_by, created_by_name').eq('lead_product_assignment_id', assignmentId).order('created_at', { ascending: false }).limit(50)),
     read(supabase.from('lead_history_access_grants').select('restricted_before, access_level, range_start, range_end').eq('lead_id', leadId).eq('restricted_user_id', me.id)),
+    read(supabase.from('lead_zoom_meetings').select('id, topic, agenda, start_time, duration_minutes, join_url, zoom_meeting_id, password, recording_url, transcript_text, transcript_download_url').eq('lead_id', leadId)),
+    read(supabase.from('lead_google_meetings').select('id, topic, description, start_time, duration_minutes, meet_url, recording_url, transcript_url').eq('lead_id', leadId)),
+    read(supabase.from('lead_proposals').select('id, file_url, file_name, details, approved, created_at').eq('lead_id', leadId).eq('lead_product_assignment_id', assignmentId).order('created_at', { ascending: false })),
+    read(supabase.from('lead_call_transcripts').select('id, altus_call_id, transcript_text, summary, key_points, action_items, sentiment, disposition, language, updated_at').eq('lead_id', leadId).order('updated_at', { ascending: false })),
+    photoOf(assignmentId),
   ]);
+  return { activity, grants, zoom, meet, proposals, summaries, photo };
+}
+
+/** The same rows for a sales manager, read by the server (app/api/mobile/manager/lead/[id]). */
+async function teamRows(assignmentId: string): Promise<Rows> {
+  const result = await api.get<Rows>(`/api/mobile/manager/lead/${encodeURIComponent(assignmentId)}`);
+  return result.ok ? result : { activity: null, grants: null, zoom: null, meet: null, proposals: null, summaries: null, photo: null };
+}
+
+function activityOf(rows: Row[] | null, grants: Row[] | null, me: { id: string; name: string }): Pick<LeadExtras, 'activity' | 'hidden'> {
   // Without the grants we can't tell what this person may see, so show nothing rather than too much.
   if (!rows || !grants) return { activity: null, hidden: null };
   const activity = rows.map((r): LeadActivity => ({
@@ -91,15 +111,10 @@ async function photoOf(assignmentId: string) {
   return orNull(photos?.[0]?.photo_url);
 }
 
-export async function fetchLeadExtras(assignmentId: string, leadId: string, me: { id: string; name: string }): Promise<LeadExtras> {
-  const [activity, zoom, meet, proposals, summaries, photo] = await Promise.all([
-    activityOf(assignmentId, leadId, me),
-    read(supabase.from('lead_zoom_meetings').select('id, topic, agenda, start_time, duration_minutes, join_url, zoom_meeting_id, password, recording_url, transcript_text, transcript_download_url').eq('lead_id', leadId)),
-    read(supabase.from('lead_google_meetings').select('id, topic, description, start_time, duration_minutes, meet_url, recording_url, transcript_url').eq('lead_id', leadId)),
-    read(supabase.from('lead_proposals').select('id, file_url, file_name, details, approved, created_at').eq('lead_id', leadId).eq('lead_product_assignment_id', assignmentId).order('created_at', { ascending: false })),
-    read(supabase.from('lead_call_transcripts').select('id, altus_call_id, transcript_text, summary, key_points, action_items, sentiment, disposition, language, updated_at').eq('lead_id', leadId).order('updated_at', { ascending: false })),
-    photoOf(assignmentId),
-  ]);
+/** `team`: a sales manager, whose own session can't read their team's leads. */
+export async function fetchLeadExtras(assignmentId: string, leadId: string, me: { id: string; name: string }, team = false): Promise<LeadExtras> {
+  const { activity: rows, grants, zoom, meet, proposals, summaries, photo } = team ? await teamRows(assignmentId) : await ownRows(assignmentId, leadId, me);
+  const activity = activityOf(rows, grants, me);
   const meetings = zoom && meet && [
     ...zoom.map((m): LeadMeeting => ({
       id: str(m.id), kind: 'Zoom', topic: str(m.topic), notes: orNull(m.agenda), at: str(m.start_time), minutes: Number(m.duration_minutes) || 0, joinUrl: str(m.join_url),

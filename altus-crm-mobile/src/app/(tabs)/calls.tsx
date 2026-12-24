@@ -16,7 +16,7 @@ import { dayKey, dayLabel } from '@/lib/metrics';
 import { applyFilters, productLabel, type FilterDef, type FilterState, type Kpi } from '@/lib/table';
 import { Tones } from '@/constants/theme';
 import { personName } from '@/lib/team-metrics';
-import { isAdmin, type CallEvent } from '@/types/api';
+import { seesTeam, type CallEvent } from '@/types/api';
 
 // The PWA's Call Log (CallLog in components/crm2/pages.tsx): filters, KPI chips, calls grouped by day.
 type CallRow = CallEvent & { leadName: string; company: string; product: string; person: string };
@@ -46,8 +46,9 @@ export default function CallsScreen() {
   const theme = useTheme();
   const router = useRouter();
   const { user } = useAuth();
-  const admin = isAdmin(user?.roles ?? []);
-  const defs = admin ? ADMIN_FILTERS : FILTERS;
+  // An admin sees everyone's calls and a sales manager their team's, each with whose it is, as on the web.
+  const team = seesTeam(user?.roles ?? []);
+  const defs = team ? ADMIN_FILTERS : FILTERS;
   const { loaded, leads, calls, dash, refreshing, refresh } = useData();
   const [filters, setFilters] = useState<FilterState>({});
   const [query, setQuery] = useState('');
@@ -59,7 +60,7 @@ export default function CallsScreen() {
   const named = new Map((calls ?? []).map((c) => [c.id, c]));
   const rows = (dash?.calls ?? []).map((c): CallRow => {
     const lead = byLead.get(c.assignmentId ?? '');
-    return { ...c, leadName: lead?.name || named.get(c.id)?.leadName || '—', company: lead?.company || named.get(c.id)?.company || '', product: lead?.product ?? '', person: admin ? personName(dash?.people ?? [], c.userId) : '' };
+    return { ...c, leadName: lead?.name || named.get(c.id)?.leadName || '—', company: lead?.company || named.get(c.id)?.company || '', product: lead?.product ?? '', person: team ? personName(dash?.people ?? [], c.userId) : '' };
   });
   const filtered = applyFilters(rows, defs, filters);
   const kpis = kpisFor(filtered);

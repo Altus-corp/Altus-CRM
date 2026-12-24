@@ -21,7 +21,7 @@ import { DEFAULT_FIELDS, leadFields } from '@/lib/lead-fields';
 import { useSavedFilters, useSavedList } from '@/lib/prefs';
 import { rememberList } from '@/lib/lead-nav';
 import { ADMIN_LEAD_FILTERS, LEAD_FILTERS, LEAD_GROUPS, LEAD_SORTS, applyFilters, duplicatesOf, groupLeads, leadKpis, matchesLead, sortLeads, stageKpis, type FilterDef, type FilterState, type IconName, type Kpi, type SortState } from '@/lib/table';
-import { isAdmin, type MyLeadRow } from '@/types/api';
+import { seesTeam, type MyLeadRow } from '@/types/api';
 
 type Props = {
   /** Names this page's saved column choice. */
@@ -70,10 +70,10 @@ export function LeadPage({ pid, rows, group: defaultGroup, sort: defaultSort = {
   const router = useRouter();
   const { user } = useAuth();
   const { loaded, error, refreshing, refresh, reload, reloadLead, dash } = useData();
-  // An admin sees everyone's leads, so they can also filter and group them by sales person.
-  const admin = isAdmin(user?.roles ?? []);
-  const defs = ownFilters ?? (admin ? ADMIN_LEAD_FILTERS : LEAD_FILTERS);
-  const groups = admin ? LEAD_GROUPS : LEAD_GROUPS.filter((g) => g.key !== 'owner');
+  // An admin sees everyone's leads, and a sales manager their team's, so they can also filter and group them by sales person.
+  const team = seesTeam(user?.roles ?? []);
+  const defs = ownFilters ?? (team ? ADMIN_LEAD_FILTERS : LEAD_FILTERS);
+  const groups = team ? LEAD_GROUPS : LEAD_GROUPS.filter((g) => g.key !== 'owner');
   const [visitFilters, setVisitFilters] = useState<FilterState>({});
   const [savedFilters, setSavedFilters] = useSavedFilters(`altus:filters:${pid}`);
   const [columns, setColumns] = useSavedList(`altus:columns:${pid}`, defaultFields);

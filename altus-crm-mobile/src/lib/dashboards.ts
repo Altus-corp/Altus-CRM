@@ -49,5 +49,9 @@ export const ADMIN_DASHBOARDS: DashboardDef[] = [
   sales('custom'),
 ];
 
+// A sales manager's (the web's DASHES for "sales_manager"): the admin's, with My Day first. Hot Pipeline is still their
+// landing page (DEFAULT_DASH), as on the web.
+export const MANAGER_DASHBOARDS: DashboardDef[] = [sales('my-day'), ...ADMIN_DASHBOARDS];
+
 /** A dashboard by id, from any of the lists. */
 export const dashboardById = (id: string) => DASHBOARDS.find((d) => d.id === id) ?? AMBASSADOR_DASHBOARDS.find((d) => d.id === id) ?? ADMIN_DASHBOARDS.find((d) => d.id === id);

@@ -7,12 +7,13 @@ const UNASSIGNED_POOL_VALUE = "__unassigned_pool__";
 const MAX = 500;
 const failure = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Try again.");
 
-/** Admin only. { action: "reassign", assignmentIds, assigneeId } moves leads to another sales person,
- * { action: "pool", assignmentIds } returns them to the unassigned pool, and { action: "assign", assignmentIds, assigneeId }
- * gives unassigned leads to someone. These are the web's own actions, so the checks and activity log are the same. */
+/** Admin, or a sales manager for their own team. { action: "reassign", assignmentIds, assigneeId } moves leads to another
+ * sales person, { action: "pool", assignmentIds } returns them to the unassigned pool (admin only), and
+ * { action: "assign", assignmentIds, assigneeId } gives unassigned leads to someone. These are the web's own actions, so
+ * the checks (a manager only within their team) and the activity log are the same. */
 export async function POST(request: NextRequest) {
   return runAction(request, async (user, body) => {
-    if (!user.roles.includes("admin")) return mobileError("Only an admin can do this.", 403);
+    if (!user.roles.includes("admin") && !user.roles.includes("sales_manager")) return mobileError("Only an admin or a sales manager can do this.", 403);
     const ids = [...new Set(texts(body.assignmentIds))];
     const assigneeId = text(body.assigneeId);
     if (!ids.length || ids.length > MAX) return mobileError(`Choose between 1 and ${MAX} leads.`);
