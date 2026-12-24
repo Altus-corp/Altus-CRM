@@ -15,7 +15,7 @@ export const bucketPill = (r: LeadRow) => <span className={"pill " + (TONE_PILL[
 type ImportPlan = { source: number; alreadyInCrm: number; alreadyCopied: number; toAdd: number; phoneMovedToNote: number; ruleInPlace: boolean; added?: number };
 
 /** Admin-only, one-time: copies Marketing Manager's people from the old app into the CRM as unassigned leads. */
-function CrmImport() {
+export function CrmImport() {
   const [plan, setPlan] = useState<ImportPlan>();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string>();
@@ -48,7 +48,7 @@ type LegacyStep = { next: { step: number; offset: number } | null; done: string;
 
 /** Brings the rest of the old Marketing Manager data (emails, opens, replies, lists, campaigns, the WhatsApp tracker…)
  * onto the CRM leads, a slice at a time, with a check of the counts first. */
-function LegacyImport() {
+export function LegacyImport() {
   const [plan, setPlan] = useState<LegacyPreview>();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string>();
@@ -97,10 +97,9 @@ function LegacyImport() {
 }
 
 export function LeadsPage({ ws }: { ws: Workspace }) {
+  // The one-time copies from marketing.altuscorp.in moved to Settings → Data sync (admins only).
   return <>
-    <PageHeader title="Leads" description="Your Altus CRM leads, in the CRM's own leads table: the same filters, counts, views, columns and actions." />
-    {ws.roles.includes("admin") && <CrmImport />}
-    {ws.roles.includes("admin") && <LegacyImport />}
+    <PageHeader title="Leads" />
     <CrmLeadsHost initial={ws} />
   </>;
 }

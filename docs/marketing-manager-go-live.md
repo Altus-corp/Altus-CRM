@@ -77,7 +77,7 @@ builds send real email and create real meetings. Say if you want them on Preview
    production by itself.
 5. Right after: sign in on crm.altuscorp.in and repeat the checks in step 2.
 6. Switch-over for Marketing Manager: bring over what Kartik's updates added since Dec 23. On
-   Marketing Manager → Leads (admin only), first "Bring in Marketing Manager's people" (Check, then
+   Marketing Manager → Settings → Data sync (admin only), first "Bring in Marketing Manager's people" (Check, then
    Add), then "Bring in the rest of Marketing Manager" (Check, then Copy). Both skip what is already
    copied, so pressing them again is safe. Then stop Kartik's updates and point marketing.altuscorp.in at
    `crm.altuscorp.in/marketing-manager` (or leave it running read-only for a while).

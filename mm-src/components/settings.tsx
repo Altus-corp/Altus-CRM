@@ -4,10 +4,11 @@ import { api, ist, useApi } from "@mm/lib/client";
 import { PageHeader, useLive } from "@mm/components/shell";
 import { EngineCard } from "@mm/components/sending";
 import { InboxCheckPanel } from "@mm/components/inbox-check";
+import { CrmImport, LegacyImport } from "@mm/components/leads";
 
 type Appr = { allow_send: boolean; allow_publish: boolean; allow_delete: boolean };
 
-export function SettingsPage() {
+export function SettingsPage({ isAdmin = false }: { isAdmin?: boolean }) {
   const appr = useApi<Appr>("settings/approvals");
   const integ = useApi<{ name: string; stored: boolean; source: string | null; updated_at: string | null }[]>("settings/integrations");
   const ts = useApi<{ configured: boolean; url_set: boolean; token_stored: boolean; last: { ok: boolean; at: string; added: number; error?: string; skipped?: string } | null; latest_open_ist: string | null; latest_click_ist: string | null; tracker_events: number }>("admin/tracker-sync", [], 30000);
@@ -48,6 +49,7 @@ export function SettingsPage() {
         </div>
         </>}
         {sec === "sync" && <>
+          {isAdmin && <><CrmImport /><LegacyImport /></>}
           <div className="card stack"><h3>Kartik data sync</h3>
           <p className="small">Copies the campaign files from the Kartik sender folder (read-only) and imports them on a timer, so numbers stay live.</p>
           {re.data?.at ? <p className="small">Last run {ist(re.data.at)} ({re.data.reason}) {re.data.ok ? <span className="pill pill-green">OK</span> : <span className="pill pill-red">Failed</span>}{re.data.captured && <> · source captured {ist(re.data.captured)}</>}{re.data.error && <><br />{re.data.error}</>}</p> : <p className="small">Not run yet.</p>}
