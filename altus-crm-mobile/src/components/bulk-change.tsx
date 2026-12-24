@@ -21,7 +21,7 @@ import { normResolution } from '@/lib/metrics';
 import { deployed, NOT_ON_SERVER } from '@/lib/new-leads';
 import { productLabel } from '@/lib/table';
 import { personName } from '@/lib/team-metrics';
-import { isAdmin, type MyLeadRow } from '@/types/api';
+import { isAdmin, seesTeam, type MyLeadRow } from '@/types/api';
 
 // The web's "Change field" for selected leads. Each lead is saved by itself through the same endpoints as a single
 // edit, so the server's checks and the activity log are the same, and one refused lead doesn't hold up the rest.
@@ -82,6 +82,8 @@ export function BulkChange({ leads: selected, onClose, onDone }: Props) {
   const [adding, setAdding] = useState<'product' | 'partners' | null>(null);
   const { user } = useAuth();
   const admin = isAdmin(user?.roles ?? []);
+  // An admin, or a sales manager within their team, can change the sales person (the web's canAssignOwner).
+  const owners = seesTeam(user?.roles ?? []);
   const team = dash?.people ?? [];
   const [job, setJob] = useState<Job | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -221,7 +223,8 @@ export function BulkChange({ leads: selected, onClose, onDone }: Props) {
     );
   }
 
-  // Admin: the web's "Sales person" change — reassign, give unassigned leads to someone, or return them to the pool.
+  // Admin and sales manager: the web's "Sales person" change — reassign, give unassigned leads to someone, or (admin)
+  // return them to the pool.
   const giveTo = (id: string | null) => {
     setOwner(false);
     setJob({
@@ -308,7 +311,7 @@ export function BulkChange({ leads: selected, onClose, onDone }: Props) {
           {oneProduct ? `${leads[0].product ? `${productLabel(leads[0].product)} leads. ` : ''}Choose what to change.` : 'Life cycle and activity resolution differ per product. To change those, select leads of one product.'}
         </ThemedText>
       </View>
-      {admin && 'sales person'.includes(term) && <SheetRow label="Sales person" trailing={<Now text={now((l) => l.owner ?? 'Unassigned')} />} onPress={() => setOwner(true)} />}
+      {owners && 'sales person'.includes(term) && <SheetRow label="Sales person" trailing={<Now text={now((l) => l.owner ?? 'Unassigned')} />} onPress={() => setOwner(true)} />}
       {admin && 'add product'.includes(term) && <SheetRow label="Add product" trailing={<Now text="Keeps existing" />} onPress={() => setAdding('product')} />}
       {admin && 'add ambassadors channel partner'.includes(term) && <SheetRow label="Add Ambassadors" trailing={<Now text="Channel Partner" />} onPress={() => setAdding('partners')} />}
       {showOutcome && <SheetRow label="Activity resolution" trailing={<Now text={now((l) => l.resolution ?? '')} />} onPress={() => setOutcome(true)} />}
@@ -318,7 +321,7 @@ export function BulkChange({ leads: selected, onClose, onDone }: Props) {
           {s.fields.map((f) => <SheetRow key={f.key} label={f.label} trailing={<Now text={now((l) => valueOf(l, f.key))} />} onPress={() => open(f)} />)}
         </View>
       ))}
-      {!sections.length && !showOutcome && !admin && <EmptyNotice text={term ? 'No field has this name.' : 'The fields could not be loaded. Pull the list down to refresh.'} />}
+      {!sections.length && !showOutcome && !owners && <EmptyNotice text={term ? 'No field has this name.' : 'The fields could not be loaded. Pull the list down to refresh.'} />}
     </Sheet>
   );
 }

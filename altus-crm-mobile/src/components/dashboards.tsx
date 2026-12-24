@@ -12,7 +12,7 @@ import { EmptyNotice } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth-context';
-import { ADMIN_DASHBOARDS, DASHBOARDS, type DashboardDef, type DashboardId } from '@/lib/dashboards';
+import { ADMIN_DASHBOARDS, DASHBOARDS, MANAGER_DASHBOARDS, type DashboardDef, type DashboardId } from '@/lib/dashboards';
 import { useData } from '@/lib/data-context';
 import { attempt, printSections, whatsappText, type Section } from '@/lib/export';
 import { fdatetime } from '@/lib/format';
@@ -25,7 +25,7 @@ import { isLive, productLabel } from '@/lib/table';
 import { personName, salesIds, teamCalling } from '@/lib/team-metrics';
 import { TEAM_BODY } from '@/components/team-dashboards';
 import { BucketTone, Tones, type ToneName } from '@/constants/theme';
-import { isAdmin, isAmbassador, type BucketKey, type DashboardData, type MyLeadRow, type MyTargets } from '@/types/api';
+import { isAdmin, isAmbassador, seesTeam, type BucketKey, type DashboardData, type MyLeadRow, type MyTargets } from '@/types/api';
 
 const BUCKET_TONE: Record<BucketKey, ToneName> = { closing: 'mint', negotiation: 'butter', followup: 'peach', approach: 'sky', new: 'lav', lost: 'rose' };
 const NO_TARGETS: MyTargets = { demos: 3, references: 15, ambassadors: 3, callsPerDay: 60, meetings: 3, focusedCalls: 20, activity: {}, leads: 10 };
@@ -133,11 +133,14 @@ function shareText(def: DashboardDef, period: string, leads: MyLeadRow[], all: M
 export function Dashboard({ def, leads, period = 'today', listButton, people }: { def: DashboardDef; leads: MyLeadRow[]; period?: string; listButton?: boolean; people?: string[] }) {
   const { leads: all, dash, targets } = useData();
   const { user } = useAuth();
-  // An admin sees every sales person's numbers side by side, as on the web; the scope is everyone with a sales role.
+  // An admin sees every sales person's numbers side by side, as on the web: the scope is everyone with a sales role.
+  // A sales manager sees their own and their team's (the web's scope); just their own if the team couldn't be read.
   const admin = isAdmin(user?.roles ?? []);
-  const scope = admin ? salesIds(dash?.people ?? []) : [user?.userId ?? ''];
-  const users = admin && people?.length ? scope.filter((id) => people.includes(personName(dash?.people ?? [], id))) : scope;
-  const body = (admin && TEAM_BODY[def.id]) || BODY[def.id];
+  const team = seesTeam(user?.roles ?? []);
+  const me = user?.userId ?? '';
+  const scope = admin ? salesIds(dash?.people ?? []) : team && dash?.scope?.length ? dash.scope : [me];
+  const users = team && people?.length ? scope.filter((id) => people.includes(personName(dash?.people ?? [], id))) : scope;
+  const body = (team && TEAM_BODY[def.id]) || BODY[def.id];
   const [sheet, setSheet] = useState<{ title: string; leads: MyLeadRow[] } | null>(null);
   const [run, setRun] = useState(0);
   const parts = useRef<Section[]>([]);
@@ -153,7 +156,7 @@ export function Dashboard({ def, leads, period = 'today', listButton, people }: 
   const failed = [...dash.failed, ...(targets ? [] : ['targets'])];
   const actions = (
     <>
-      <PanelButton icon="logo-whatsapp" color="#1D6146" label={`Share ${def.label} on WhatsApp`} onPress={() => attempt(() => whatsappText(shareText(def, period, leads, all ?? [], dash, targets ?? NO_TARGETS, user?.userId, admin ? users : undefined)))} />
+      <PanelButton icon="logo-whatsapp" color="#1D6146" label={`Share ${def.label} on WhatsApp`} onPress={() => attempt(() => whatsappText(shareText(def, period, leads, all ?? [], dash, targets ?? NO_TARGETS, user?.userId, team ? users : undefined)))} />
       <PanelButton icon="print-outline" label={`Print ${def.label}`} onPress={() => { parts.current = []; setRun(run + 1); }} />
     </>
   );
@@ -696,6 +699,8 @@ function Meetings({ all, data, range }: DX) {
 export const CUSTOM_PALETTE = DASHBOARDS.filter((d) => d.id !== 'custom');
 /** What an admin can put on their own dashboard: their dashboards, not My Day. */
 export const ADMIN_PALETTE = ADMIN_DASHBOARDS.filter((d) => d.id !== 'custom');
+/** A sales manager's: theirs, My Day included. */
+export const MANAGER_PALETTE = MANAGER_DASHBOARDS.filter((d) => d.id !== 'custom');
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },

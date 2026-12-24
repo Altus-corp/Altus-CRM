@@ -1,5 +1,6 @@
+import { api } from './api-client';
 import { supabase } from './supabase-client';
-import type { AmbassadorLead, BucketKey, CallEvent, CrmNotification, DashboardData, MeetingEvent, MeetingRow, MessageTemplate, MyLeadRow, MyTargets, Person, Workspace } from '@/types/api';
+import { workspaceOf, type AmbassadorLead, type BucketKey, type CallEvent, type CrmNotification, type DashboardData, type MeetingEvent, type MeetingRow, type MessageTemplate, type MyLeadRow, type MyTargets, type Person, type Workspace } from '@/types/api';
 
 // Read-only details the web shows but /api/mobile/* doesn't return (activity dates, custom fields, targets,
 // call events, notifications…). Read with the signed-in user's own session, so the database's row-level
@@ -36,6 +37,13 @@ async function allRows<T>(page: (from: number, to: number) => Result): Promise<T
     if (rows.length < PAGE) return out;
   }
 }
+/** What row-level security keeps from a sales manager's own session — their team's leads, calls and the people in
+ * the CRM — read through the API in the same shape as the direct reads here (app/api/mobile/manager). */
+async function teamPart<T>(part: string, query = ''): Promise<T & { scope: string[] }> {
+  const result = await api.get<T & { scope: string[] }>(`/api/mobile/manager?part=${part}${query}`);
+  if (!result.ok) throw new Error(result.error);
+  return result;
+}
 const fullName = (r: { first_name: string | null; last_name: string | null }) => [r.first_name, r.last_name].filter(Boolean).join(' ') || 'Lead';
 
 type LeadJoin = {
@@ -60,8 +68,8 @@ const ROW_FIELDS =
 
 /** Which leads are "mine": a sales person's are assigned to them; an ambassador's are the ones they sent in or a
  * sales person tagged them on (the same two the web's ambassador workspace shows), with the focus date of that tag.
- * An admin's are all of them, assigned or not, as on the web. */
-type Scope = { userId: string } | { leadIds: string[]; focus: Map<string, string | null> } | { all: true };
+ * An admin's are all of them, assigned or not, as on the web; a sales manager's are their own and their team's. */
+type Scope = { userId: string } | { leadIds: string[]; focus: Map<string, string | null> } | { all: true } | { team: true };
 
 /** An ambassador's leads, as the web reads them: tagged as Channel Partner (lead_channel_partners), or sent in
  * through their own login (leads.ambassador_imported_by). Their own session may read both. */
@@ -85,6 +93,8 @@ async function leadRows(scope: Scope, withCustom: boolean, leadId?: string): Pro
     return out;
   }
   if ('all' in scope) return scopedRows({ leadId }, withCustom);
+  // Always with their custom fields: the manager's own session can't read them for the team afterwards.
+  if ('team' in scope) return (await teamPart<{ rows: AssignmentRow[] }>('leads', leadId ? `&leadId=${encodeURIComponent(leadId)}` : '')).rows;
   return scopedRows({ assignedTo: scope.userId, leadId }, withCustom);
 }
 
@@ -177,15 +187,19 @@ export function withCalls(leads: MyLeadRow[], calls: CallEvent[]): MyLeadRow[] {
  * without it everything is read. `leadId` reads just that lead, in every product I have it in. Throws when it can't be read.
  */
 export async function fetchLeads(userId: string, settings: Settings, known: MyLeadRow[] | null, leadId?: string, who: Workspace = 'sales'): Promise<{ leads: MyLeadRow[]; names: Record<string, string> }> {
-  const all = !known || !!leadId;
-  const scope: Scope = who === 'ambassador' ? await ambassadorScope(userId) : who === 'admin' ? { all: true } : { userId };
+  const manager = who === 'manager';
+  // A manager's leads always come with their custom fields (see leadRows).
+  const all = !known || !!leadId || manager;
+  const scope: Scope = who === 'ambassador' ? await ambassadorScope(userId) : who === 'admin' ? { all: true } : manager ? { team: true } : { userId };
   const personName = new Map(settings.people.map((p) => [p.id, p.name]));
+  const owners = who === 'admin' || manager;
   const rows = await leadRows(scope, all, leadId);
   // An ambassador's Focused Leads follow the date on their own tag, as on the web.
   const focusOf = (row: AssignmentRow) => ('focus' in scope && scope.focus.has(row.lead_id) ? (scope.focus.get(row.lead_id) ?? null) : row.focused_on);
   const [custom, names] = await Promise.all([
     all ? new Map(rows.map((row) => [row.lead_id, textValues(one(row.lead)?.custom_data)])) : customFields(rows, known),
-    ambassadorNames(rows, settings.names),
+    // A manager already has everyone's name, which their own session can't look up.
+    ambassadorNames(rows, manager ? { ...Object.fromEntries(personName), ...settings.names } : settings.names),
   ]);
   const leads = rows.map((row): MyLeadRow => {
     const lead = one(row.lead);
@@ -222,7 +236,7 @@ export async function fetchLeads(userId: string, settings: Settings, known: MyLe
       ambassadorId: ambassador,
       conversionAmount: row.conversion_amount != null && row.conversion_amount !== '' ? Number(row.conversion_amount) : null,
       // The web's personName(): "Unassigned" for nobody, and for anyone it can't name.
-      ...(who === 'admin' ? { ownerId: row.assigned_to, owner: (row.assigned_to && personName.get(row.assigned_to)) || 'Unassigned' } : {}),
+      ...(owners ? { ownerId: row.assigned_to, owner: (row.assigned_to && personName.get(row.assigned_to)) || 'Unassigned' } : {}),
       leadNumber: lead?.lead_number == null ? '' : String(lead.lead_number),
       firstName: lead?.first_name ?? '',
       lastName: lead?.last_name ?? '',
@@ -276,34 +290,46 @@ export type Settings = Pick<DashboardData, 'resolutions' | 'products' | 'columns
   lmsUrl: string | null;
   /** Ambassador names by account id, looked up as leads need them. */
   names: Record<string, string>;
-  /** Admin only: everyone in the CRM with their roles. Empty for everyone else. */
+  /** Admin and sales manager: everyone in the CRM with their roles. Empty for everyone else. */
   people: Person[];
+  /** Sales manager: themselves and their team (the web's `scope`). Empty for everyone else; missing in older copies. */
+  scope?: string[];
   failed: string[];
 };
-const NO_SETTINGS: Settings = { savedAt: 0, roles: '', resolutions: [], buckets: {}, products: [], columns: [], hygiene: [], lmsUrl: null, names: {}, people: [], failed: [] };
+const NO_SETTINGS: Settings = { savedAt: 0, roles: '', resolutions: [], buckets: {}, products: [], columns: [], hygiene: [], lmsUrl: null, names: {}, people: [], scope: [], failed: [] };
 
+type ProfileRow = { id: string; first_name: string | null; last_name: string | null; full_name: string | null; is_suspended: boolean | null };
+type RoleRow = { user_id: string; role: string };
 /** Everyone who isn't suspended, with their roles — the web's `people`. Only an admin may read them all. */
-async function fetchPeople(): Promise<Person[]> {
+async function fetchPeople(): Promise<{ people: Person[]; scope: string[] }> {
   const [profiles, roles] = await Promise.all([
-    allRows<{ id: string; first_name: string | null; last_name: string | null; full_name: string | null; is_suspended: boolean | null }>((from, to) =>
-      supabase.from('profiles').select('id, first_name, last_name, full_name, is_suspended').order('id').range(from, to)),
-    allRows<{ user_id: string; role: string }>((from, to) => supabase.from('user_roles').select('user_id, role').order('user_id').range(from, to)),
+    allRows<ProfileRow>((from, to) => supabase.from('profiles').select('id, first_name, last_name, full_name, is_suspended').order('id').range(from, to)),
+    allRows<RoleRow>((from, to) => supabase.from('user_roles').select('user_id, role').order('user_id').range(from, to)),
   ]);
+  return { people: peopleOf(profiles, roles), scope: [] };
+}
+/** The same for a sales manager, with who their dashboards cover. */
+async function fetchTeamPeople(): Promise<{ people: Person[]; scope: string[] }> {
+  const { profiles, roles, scope } = await teamPart<{ profiles: ProfileRow[]; roles: RoleRow[] }>('people');
+  return { people: peopleOf(profiles, roles), scope };
+}
+function peopleOf(profiles: ProfileRow[], roles: RoleRow[]): Person[] {
   const rolesOf = new Map<string, string[]>();
   for (const r of roles) rolesOf.set(r.user_id, [...(rolesOf.get(r.user_id) ?? []), r.role]);
   return profiles
     .filter((p) => !p.is_suspended)
     .map((p) => ({ id: p.id, name: [p.first_name, p.last_name].filter(Boolean).join(' ') || p.full_name || 'User', roles: rolesOf.get(p.id) ?? [] }));
 }
+// A copy saved before `scope` existed is read again once, so a sales manager gets their team straight away.
 export const settingsCurrent = (settings: Settings | null, roles: string): settings is Settings =>
-  !!settings && settings.roles === roles && Date.now() - settings.savedAt < DAY && settings.savedAt <= Date.now();
+  !!settings && settings.roles === roles && !!settings.scope && Date.now() - settings.savedAt < DAY && settings.savedAt <= Date.now();
 
 /** A part that can't be read keeps what `known` had. */
 export async function fetchSettings(roles: string, known: Settings | null): Promise<Settings> {
   const old = known ?? NO_SETTINGS;
   const { failed, part } = parts();
-  const admin = roles.split(',').includes('admin');
-  const [outcomes, products, columns, rules, lmsUrl, people] = await Promise.all([
+  const who = workspaceOf(roles.split(','));
+  const [outcomes, products, columns, rules, lmsUrl, team] = await Promise.all([
     part('outcomes', { resolutions: old.resolutions, buckets: old.buckets }, async () => {
       const [names, moved] = await Promise.all([
         rowsOf<{ id: string; name: string }>(supabase.from('lead_resolutions').select('id, name').eq('is_active', true).order('name')),
@@ -332,30 +358,42 @@ export async function fetchSettings(roles: string, known: Settings | null): Prom
       ).map((h) => ({ key: h.field_key, label: h.label, fromBucket: h.from_bucket ?? 'followup' })),
     ),
     fetchLmsUrl(roles.split(',')),
-    admin ? part('people', old.people, fetchPeople) : Promise.resolve([]),
+    who === 'admin' || who === 'manager'
+      ? part('people', { people: old.people, scope: old.scope ?? [] }, who === 'admin' ? fetchPeople : fetchTeamPeople)
+      : Promise.resolve({ people: [], scope: [] }),
   ]);
   // With no rules set up, the web checks Email plus the first 12 custom columns.
   const hygiene: DashboardData['hygiene'] = rules.length
     ? rules
     : [{ key: 'email', label: 'Email', fromBucket: 'followup' }, ...columns.filter((c) => c.source === 'custom').slice(0, 12).map((c) => ({ key: c.key, label: c.label, fromBucket: 'followup' as const }))];
   const complete = !failed.length && lmsUrl !== undefined;
-  return { savedAt: complete ? Date.now() : 0, roles, ...outcomes, products, columns, hygiene, lmsUrl: lmsUrl === undefined ? (old.roles === roles ? old.lmsUrl : null) : lmsUrl, names: complete ? {} : old.names, people, failed };
+  return { savedAt: complete ? Date.now() : 0, roles, ...outcomes, products, columns, hygiene, lmsUrl: lmsUrl === undefined ? (old.roles === roles ? old.lmsUrl : null) : lmsUrl, names: complete ? {} : old.names, people: team.people, scope: team.scope, failed };
 }
 
 type Events = Pick<DashboardData, 'calls' | 'meetings' | 'references' | 'ambassadorLeads' | 'failed'>;
+type CallDbRow = { id: string; called_at: string; is_connected: boolean | null; direction: string | null; duration_seconds: number | null; lead_product_assignment_id: string | null; user_id: string | null };
+type ReferenceDbRow = { id: string; created_at: string; created_by: string | null; first_name: string | null; last_name: string | null };
+type Named = { first_name: string | null; last_name: string | null };
+type SentDbRow = Named & { id: string; created_at: string; ambassador_imported_by: string };
+type TaggedDbRow = { lead_id: string; ambassador_id: string; assigned_at: string; lead: Named | Named[] | null };
+type TeamEvents = { calls: CallDbRow[]; zoom: (MeetingDbRow & { host_user_id: string | null })[]; meet: (MeetingDbRow & { host_user_id: string | null })[]; references: ReferenceDbRow[]; sent: SentDbRow[]; tagged: TaggedDbRow[] };
 /** My calls, meetings and references of the last 60 days. With `known`, only the newest calls are read again and a
  * part that can't be read keeps what it had. `everyone` (admin): the whole CRM's, each marked with whose it is,
- * plus the leads ambassadors brought in. */
-export async function fetchEvents(userId: string, known: Events | null, everyCall: boolean, everyone = false): Promise<Events> {
+ * plus the leads ambassadors brought in. `team` (sales manager): the same, but only their team's calls, as on the web. */
+export async function fetchEvents(userId: string, known: Events | null, everyCall: boolean, everyone = false, team = false): Promise<Events> {
   const since = new Date(Date.now() - 60 * DAY).toISOString();
   const recent = (at: string) => Date.parse(at) >= Date.parse(since);
   const oldCalls = known?.calls.filter((c) => recent(c.at)) ?? [];
   // The phone sync adds calls from up to a day before the latest one it has; the second day is to be safe.
   const callsFrom = everyCall || !oldCalls.length ? since : new Date(Math.max(Date.parse(since), Date.parse(oldCalls[0].at) - 2 * DAY)).toISOString();
   const { failed, part } = parts();
+  // A manager's come in one read through the API; each part below still fails on its own.
+  const remote = team ? teamPart<TeamEvents>('events', `&since=${encodeURIComponent(since)}&callsFrom=${encodeURIComponent(callsFrom)}`) : null;
+  remote?.catch(() => {});
+  everyone ||= team;
   const meetings = (table: string, kind: MeetingRow['kind']) =>
     part('meetings', known?.meetings.filter((m) => m.kind === kind && recent(m.at)) ?? [], async () => {
-      const read = await allRows<MeetingDbRow & { host_user_id: string | null }>((from, to) => {
+      const read = remote ? (await remote)[kind === 'Zoom' ? 'zoom' : 'meet'] : await allRows<MeetingDbRow & { host_user_id: string | null }>((from, to) => {
         const query = supabase.from(table).select('id, start_time, created_at, lead_id, host_user_id').gte('start_time', since);
         return (everyone ? query : query.eq('host_user_id', userId)).order('id').range(from, to);
       });
@@ -364,7 +402,7 @@ export async function fetchEvents(userId: string, known: Events | null, everyCal
 
   const [calls, zoom, meet, references, ambassadorLeads] = await Promise.all([
     part('calls', oldCalls, async () => {
-      const read = await allRows<{ id: string; called_at: string; is_connected: boolean | null; direction: string | null; duration_seconds: number | null; lead_product_assignment_id: string | null; user_id: string | null }>((from, to) => {
+      const read = remote ? (await remote).calls : await allRows<CallDbRow>((from, to) => {
         const query = supabase.from('lead_call_log').select('id, called_at, is_connected, direction, duration_seconds, lead_product_assignment_id, user_id').gte('called_at', callsFrom);
         return (everyone ? query : query.eq('user_id', userId)).order('called_at', { ascending: false }).order('id').range(from, to);
       });
@@ -377,13 +415,19 @@ export async function fetchEvents(userId: string, known: Events | null, everyCal
     meetings('lead_zoom_meetings', 'Zoom'),
     meetings('lead_google_meetings', 'Google Meet'),
     part('references', known?.references.filter((r) => recent(r.at)) ?? [], async () => {
-      const read = await allRows<{ id: string; created_at: string; created_by: string | null; first_name: string | null; last_name: string | null }>((from, to) => {
+      const read = remote ? (await remote).references : await allRows<ReferenceDbRow>((from, to) => {
         const query = supabase.from('leads').select('id, created_at, created_by, first_name, last_name').eq('lead_database', 'reference_leads').gte('created_at', since);
         return (everyone ? query : query.eq('created_by', userId)).order('id').range(from, to);
       });
       return read.map((r) => ({ name: fullName(r), at: r.created_at, ...(everyone ? { userId: r.created_by ?? '' } : {}) }));
     }),
-    everyone ? part('ambassador leads', known?.ambassadorLeads?.filter((l) => recent(l.at)) ?? [], () => fetchAmbassadorLeads(since)) : Promise.resolve(undefined),
+    everyone
+      ? part('ambassador leads', known?.ambassadorLeads?.filter((l) => recent(l.at)) ?? [], async () => {
+        if (!remote) return fetchAmbassadorLeads(since);
+        const { sent, tagged } = await remote;
+        return ambassadorLeadsOf(sent, tagged);
+      })
+      : Promise.resolve(undefined),
   ]);
   return { calls, meetings: [...zoom, ...meet], references, ...(ambassadorLeads ? { ambassadorLeads } : {}), failed };
 }
@@ -391,13 +435,15 @@ export async function fetchEvents(userId: string, known: Events | null, everyCal
 /** The web's `ambLeads`: leads an ambassador sent in themselves, then the ones a sales person tagged to them
  * (each pair once), from `since` on. Read by an admin only. */
 async function fetchAmbassadorLeads(since: string): Promise<AmbassadorLead[]> {
-  type Named = { first_name: string | null; last_name: string | null };
   const [sent, tagged] = await Promise.all([
-    allRows<Named & { id: string; created_at: string; ambassador_imported_by: string }>((from, to) =>
+    allRows<SentDbRow>((from, to) =>
       supabase.from('leads').select('id, created_at, ambassador_imported_by, first_name, last_name').not('ambassador_imported_by', 'is', null).gte('created_at', since).order('id').range(from, to)),
-    allRows<{ lead_id: string; ambassador_id: string; assigned_at: string; lead: Named | Named[] | null }>((from, to) =>
+    allRows<TaggedDbRow>((from, to) =>
       supabase.from('lead_channel_partners').select('lead_id, ambassador_id, assigned_at, lead:leads(first_name, last_name)').gte('assigned_at', since).order('lead_id').order('ambassador_id').range(from, to)),
   ]);
+  return ambassadorLeadsOf(sent, tagged);
+}
+function ambassadorLeadsOf(sent: SentDbRow[], tagged: TaggedDbRow[]): AmbassadorLead[] {
   const seen = new Set(sent.map((l) => `${l.ambassador_imported_by}:${l.id}`));
   return [
     ...sent.map((l) => ({ userId: l.ambassador_imported_by, at: l.created_at, leadId: l.id, name: fullName(l) })),
@@ -447,10 +493,12 @@ export async function fetchTargets(userId: string): Promise<MyTargets | null> {
   }
 }
 
-/** Everyone's saved targets by person (admin); null = could not be read. */
-export async function fetchAllTargets(): Promise<Record<string, MyTargets> | null> {
+/** Everyone's saved targets by person (admin; `team`: a sales manager, through the API); null = could not be read. */
+export async function fetchAllTargets(team = false): Promise<Record<string, MyTargets> | null> {
   try {
-    const rows = await allRows<TargetDbRow>((from, to) => supabase.from('crm_targets').select(TARGET_FIELDS).order('user_id').range(from, to));
+    const rows = team
+      ? (await teamPart<{ targets: TargetDbRow[] }>('targets')).targets
+      : await allRows<TargetDbRow>((from, to) => supabase.from('crm_targets').select(TARGET_FIELDS).order('user_id').range(from, to));
     return Object.fromEntries(rows.map((r) => [r.user_id, targetsOf(r)]));
   } catch {
     return null;

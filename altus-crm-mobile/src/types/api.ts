@@ -81,9 +81,13 @@ export type MeetingRow = {
 export const isAmbassador = (roles: string[]) => roles.includes('ambassador') && !roles.includes('admin');
 /** An admin sees the whole CRM: every lead, call and person (the web's loadWorkspace scope for admin). */
 export const isAdmin = (roles: string[]) => roles.includes('admin');
+/** A sales manager (not an admin) sees their own and their team's leads and calls, as on the web. */
+export const isManager = (roles: string[]) => roles.includes('sales_manager') && !isAdmin(roles) && !isAmbassador(roles);
 /** Which version of the app a person gets. */
-export type Workspace = 'sales' | 'ambassador' | 'admin';
-export const workspaceOf = (roles: string[]): Workspace => (isAdmin(roles) ? 'admin' : isAmbassador(roles) ? 'ambassador' : 'sales');
+export type Workspace = 'sales' | 'ambassador' | 'admin' | 'manager';
+export const workspaceOf = (roles: string[]): Workspace => (isAdmin(roles) ? 'admin' : isAmbassador(roles) ? 'ambassador' : isManager(roles) ? 'manager' : 'sales');
+/** Sees other sales people's leads, with whose each one is: an admin (everyone) or a sales manager (their team). */
+export const seesTeam = (roles: string[]) => isAdmin(roles) || isManager(roles);
 
 export type ActivityItem = {
   id: string;
@@ -130,8 +134,10 @@ export type DashboardData = {
   calls: CallEvent[];
   meetings: MeetingEvent[];
   references: { name: string; at: string; /** Who added it; admin only. */ userId?: string }[];
-  /** Admin only: everyone in the CRM, each person's targets, and the leads ambassadors brought in (60 days). */
+  /** Admin and sales manager: everyone in the CRM, each person's targets, and the leads ambassadors brought in (60 days). */
   people?: Person[];
+  /** Sales manager: themselves and their team, the people their dashboards cover (the web's `scope`). */
+  scope?: string[];
   targetsBy?: Record<string, MyTargets>;
   ambassadorLeads?: AmbassadorLead[];
   resolutions: { id: string; name: string; bucket: BucketKey }[];

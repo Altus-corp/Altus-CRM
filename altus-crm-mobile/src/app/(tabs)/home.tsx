@@ -44,8 +44,8 @@ export default function HomeScreen() {
       </View>
     );
   }
-  // An admin lands on Focus Now · Hot Pipeline over the whole CRM, as on the web.
-  if (who === 'admin') {
+  // An admin lands on Focus Now · Hot Pipeline over the whole CRM, and a sales manager over their team's, as on the web.
+  if (who === 'admin' || who === 'manager') {
     return (
       <View style={styles.flex}>
         <AppHeader module="dashboards" />

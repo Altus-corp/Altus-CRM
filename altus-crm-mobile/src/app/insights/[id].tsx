@@ -5,7 +5,7 @@ import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { ADD_LEAD_SPACE, AddLeadButton } from '@/components/add-lead';
 import { AppHeader } from '@/components/app-header';
 import { ArrangeList, DashPanel, SmallButton } from '@/components/dash-ui';
-import { ADMIN_PALETTE, CUSTOM_PALETTE, DASH_LISTS, Dashboard } from '@/components/dashboards';
+import { ADMIN_PALETTE, CUSTOM_PALETTE, DASH_LISTS, Dashboard, MANAGER_PALETTE } from '@/components/dashboards';
 import { FilterBar, PeriodChip } from '@/components/filter-bar';
 import { LeadPage } from '@/components/lead-page';
 import { SectionNav } from '@/components/section-nav';
@@ -19,7 +19,7 @@ import { useData } from '@/lib/data-context';
 import { useSavedList } from '@/lib/prefs';
 import type { ModuleId } from '@/lib/sections';
 import { ADMIN_LEAD_FILTERS, LEAD_FILTERS, OWNER_FILTER, applyFilters, type FilterState } from '@/lib/table';
-import { isAdmin } from '@/types/api';
+import { isAdmin, isManager, seesTeam } from '@/types/api';
 
 export default function DashboardScreen() {
   // Sales and Ambassadors each show one of the dashboards too, as a section of their own.
@@ -67,10 +67,11 @@ function NumbersPage({ def }: { def: DashboardDef }) {
   const theme = useTheme();
   const { user } = useAuth();
   const { loaded, leads, error, refreshing, refresh } = useData();
-  // An admin can narrow any dashboard to some sales people, as on the web.
-  const admin = isAdmin(user?.roles ?? []);
-  const allFilters = admin ? ADMIN_LEAD_FILTERS : LEAD_FILTERS;
-  const palette = admin ? ADMIN_PALETTE : CUSTOM_PALETTE;
+  // An admin, or a sales manager within their team, can narrow any dashboard to some sales people, as on the web.
+  const roles = user?.roles ?? [];
+  const team = seesTeam(roles);
+  const allFilters = team ? ADMIN_LEAD_FILTERS : LEAD_FILTERS;
+  const palette = isAdmin(roles) ? ADMIN_PALETTE : isManager(roles) ? MANAGER_PALETTE : CUSTOM_PALETTE;
   const [period, setPeriod] = useState('today');
   const [filters, setFilters] = useState<FilterState>({});
   const [picked, setPicked] = useSavedList('altus:custom-dash-sections');
@@ -79,7 +80,7 @@ function NumbersPage({ def }: { def: DashboardDef }) {
   const custom = def.id === 'custom';
 
   if (!loaded) return <LoadingView />;
-  const defs = custom ? allFilters.filter((f) => chips.includes(f.key)) : def.filters ? allFilters : admin ? [OWNER_FILTER] : [];
+  const defs = custom ? allFilters.filter((f) => chips.includes(f.key)) : def.filters ? allFilters : team ? [OWNER_FILTER] : [];
   const rows = applyFilters(leads ?? [], defs, filters);
   const sections = picked.map((id) => palette.find((d) => d.id === id)).filter((d) => !!d);
 

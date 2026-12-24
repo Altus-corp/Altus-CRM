@@ -26,7 +26,7 @@ import { fetchLeadExtras, type DetailField, type LeadExtras } from '@/lib/lead-d
 import { neighbours } from '@/lib/lead-nav';
 import { productLabel, type IconName } from '@/lib/table';
 import { BucketTone } from '@/constants/theme';
-import { isAdmin, type BantField, type MobileLeadDetail, type MyLeadRow } from '@/types/api';
+import { isManager, seesTeam, type BantField, type MobileLeadDetail, type MyLeadRow } from '@/types/api';
 
 const TABS = [
   ['overview', 'Overview'], ['products', 'Products & Life Cycle'], ['activity', 'Activity'], ['calls', 'Calls'], ['meetings', 'Meetings'],
@@ -63,7 +63,9 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
   const router = useRouter();
   const insets = useInsets();
   const { user } = useAuth();
-  const admin = isAdmin(user?.roles ?? []);
+  // An admin, or a sales manager for their team, can change the sales person, as on the web.
+  const team = seesTeam(user?.roles ?? []);
+  const manager = isManager(user?.roles ?? []);
   const { leads, reload, reloadLead } = useData();
   const [fresh, setFresh] = useState<MobileLeadDetail | null>(null);
   const [extras, setExtras] = useState<LeadExtras | null>(null);
@@ -84,8 +86,8 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
     }
     setError(null);
     setFresh(result.lead);
-    setExtras(await fetchLeadExtras(assignmentId, result.lead.leadId, { id: userId, name: userName }));
-  }, [assignmentId, userId, userName]);
+    setExtras(await fetchLeadExtras(assignmentId, result.lead.leadId, { id: userId, name: userName }, manager));
+  }, [assignmentId, userId, userName, manager]);
   // Also when coming back from another screen, where this lead may have been changed.
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
@@ -165,7 +167,7 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
             })}
             <Pill tone={lead.bucket} label={BucketTone[lead.bucket].label} />
           </View>
-          {admin && (
+          {team && (
             <Pressable onPress={() => setSheet('owner')} accessibilityLabel="Change the sales person" style={[styles.owner, { borderColor: theme.border }]}>
               <Ionicons name="person-outline" size={16} color={theme.ink2} />
               <ThemedText style={[styles.small, styles.flex]} themeColor="ink2" numberOfLines={1}>{`Sales person: ${lead.owner ?? 'Unassigned'}`}</ThemedText>

@@ -1,6 +1,6 @@
 import type { Href } from 'expo-router';
 
-import { ADMIN_DASHBOARDS, AMBASSADOR_DASHBOARDS, DASHBOARDS } from './dashboards';
+import { ADMIN_DASHBOARDS, AMBASSADOR_DASHBOARDS, DASHBOARDS, MANAGER_DASHBOARDS } from './dashboards';
 import { followUpWhen, isToday } from './format';
 import { canMarket } from './marketing';
 import { isLive, productLabel, type IconName } from './table';
@@ -45,6 +45,8 @@ const DASHBOARD_SECTIONS: Section[] = DASHBOARDS.map((d) => ({ id: d.id, label: 
 const AMBASSADOR_SECTIONS: Section[] = AMBASSADOR_DASHBOARDS.map((d) => ({ id: d.id, label: d.label, icon: d.icon, href: d.id === 'ambassador-overview' ? '/home' : dash(d.id) }));
 // An admin lands on Hot Pipeline.
 const ADMIN_SECTIONS: Section[] = ADMIN_DASHBOARDS.map((d) => ({ id: d.id, label: d.label, icon: d.icon, href: d.id === 'hot' ? '/home' : dash(d.id) }));
+// So does a sales manager; their My Day is a page of its own.
+const MANAGER_SECTIONS: Section[] = MANAGER_DASHBOARDS.map((d) => ({ id: d.id, label: d.label, icon: d.icon, href: d.id === 'hot' ? '/home' : dash(d.id) }));
 // Sales sections an ambassador doesn't get on the web (pages.tsx sidebar): nothing to claim, no uncategorized
 // queue, no personal column sets, and message templates are for the sales team.
 const NOT_FOR_AMBASSADORS = ['unassigned', 'custom-leads', 'uncategorized', 'templates'];
@@ -52,6 +54,7 @@ const NOT_FOR_AMBASSADORS = ['unassigned', 'custom-leads', 'uncategorized', 'tem
 export function sectionsFor(module: ModuleId, rows: MyLeadRow[], active: DashboardData['products'] = [], who: Workspace = 'sales'): Section[] {
   if (module === 'marketing') return MARKETING;
   if (who === 'admin') return adminSections(module, rows, active);
+  if (who === 'manager') return managerSections(module, rows, active);
   if (who === 'ambassador') {
     if (module === 'dashboards') return AMBASSADOR_SECTIONS;
     return [
@@ -143,6 +146,16 @@ function adminSections(module: ModuleId, rows: MyLeadRow[], active: DashboardDat
   }
   const team: Section = { id: 'team', label: 'Team Leads', icon: 'people-outline', href: sales('team') };
   // Same place as on the web: right after Focused Leads.
+  return base.flatMap((s) => (s.id === 'leads' ? [{ ...s, label: 'Leads Master' }] : s.id === 'focus-leads' ? [s, team] : [s]));
+}
+
+/** A sales manager's menus (the web's sidebar for sales_manager): their dashboards, "Leads Master" over their own and
+ * their team's leads, and Team Leads. No All Ambassadors, Admin Panel or Control Panel: those are the admin's. */
+function managerSections(module: ModuleId, rows: MyLeadRow[], active: DashboardData['products']): Section[] {
+  if (module === 'dashboards') return MANAGER_SECTIONS;
+  const base = sectionsFor(module, rows, active);
+  if (module !== 'sales') return base;
+  const team: Section = { id: 'team', label: 'Team Leads', icon: 'people-outline', href: sales('team') };
   return base.flatMap((s) => (s.id === 'leads' ? [{ ...s, label: 'Leads Master' }] : s.id === 'focus-leads' ? [s, team] : [s]));
 }
 

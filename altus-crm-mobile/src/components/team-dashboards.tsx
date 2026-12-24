@@ -10,23 +10,47 @@ import { TargetEditor } from '@/components/target-editor';
 import { EmptyNotice } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
+import { useAuth } from '@/lib/auth-context';
 import type { DashboardId } from '@/lib/dashboards';
 import { fdatetime } from '@/lib/format';
-import { AGE_BANDS, dailyCalls, dayLabel, daysSince, inRange, isFuture, type TargetRow } from '@/lib/metrics';
+import { AGE_BANDS, dailyCalls, dayLabel, daysSince, demoProgress, followUps, inRange, isFuture, periodRange, type TargetRow } from '@/lib/metrics';
 import { productLabel } from '@/lib/table';
 import {
-  INFLOW_DAYS, ambassadorIds, ambassadorPerformance, funnel, inflow, lostReasons, onAllTargets, personName, sources, speedToLead, teamAgeing, teamCalling, teamFollowUps, teamRanking, teamTargets,
+  INFLOW_DAYS, ambassadorIds, ambassadorPerformance, funnel, inflow, lostReasons, onAllTargets, personName, sources, speedToLead, targetsFor, teamAgeing, teamCalling, teamFollowUps, teamRanking,
+  teamTargets,
 } from '@/lib/team-metrics';
 import type { ToneName } from '@/constants/theme';
-import type { MyLeadRow } from '@/types/api';
+import { isAdmin, type MyLeadRow } from '@/types/api';
 
-// An admin's dashboards (components/crm2/dashboards.tsx on the web): totals for the sales people in view, then
+// An admin's and a sales manager's dashboards (components/crm2/dashboards.tsx on the web): totals for the sales people in view, then
 // one row per person. On a phone the web's per-person table is a sheet with the names fixed on the left.
 
 /** A count that opens its leads. */
 const leadsCell = (x: DX, title: string, rows: MyLeadRow[]): Cell => ({ value: rows.length, onPress: rows.length ? () => x.list(title, rows) : undefined });
 const signed = (gap: number) => (gap >= 0 ? `+${gap} surplus` : `${gap} deficit`);
 const sum = <T,>(rows: T[], get: (r: T) => number) => rows.reduce((total, r) => total + get(r), 0);
+
+/** A sales manager's My Day (an admin has none): the same tiles, added up over the people in view, as on the web. */
+function MyDay(x: DX) {
+  const router = useRouter();
+  const today = teamCalling(x.all, x.data, x.users, periodRange('today'));
+  const calls = sum(today, (r) => r.calls);
+  const target = sum(today, (r) => r.target);
+  const theirs = x.leads.filter((l) => !!l.ownerId && x.users.includes(l.ownerId));
+  const due = followUps(theirs);
+  const hot = theirs.filter((l) => l.bucket === 'closing' || l.bucket === 'negotiation');
+  const demos = x.users.map((id) => demoProgress({ ...x.data, meetings: x.data.meetings.filter((m) => m.userId === id) }, targetsFor(x.data, id), periodRange('d7')));
+  return (
+    <Tiles items={[
+      { icon: 'call-outline', label: 'Calls today', value: `${calls} / ${target}`, sub: 'target', tone: calls >= target ? 'sage' : 'rose', onPress: () => router.dismissTo('/calls') },
+      { icon: 'checkmark', label: 'Connected', value: sum(today, (r) => r.connected), tone: 'mint', onPress: () => router.dismissTo('/calls') },
+      { icon: 'calendar-outline', label: 'Follow-ups due today', value: due.today.length, tone: 'peach', onPress: () => x.list('Due today', due.today) },
+      { icon: 'flag-outline', label: 'Overdue', value: due.overdue.length, tone: 'rose', onPress: () => x.list('Overdue follow-ups', due.overdue) },
+      { icon: 'flame-outline', label: 'Closing + negotiation', value: hot.length, tone: 'butter', onPress: () => x.list('Closing + negotiation', hot) },
+      { icon: 'videocam-outline', label: 'Demos this week', value: `${sum(demos, (d) => d.done)} / ${sum(demos, (d) => d.target)}`, tone: 'sky', onPress: () => router.navigate({ pathname: '/insights/[id]', params: { id: 'meetings' } }) },
+    ]} />
+  );
+}
 
 function Calling(x: DX) {
   const rows = teamCalling(x.all, x.data, x.users, x.range).sort((a, b) => b.calls - a.calls);
@@ -185,6 +209,9 @@ function Targets(x: DX) {
   const [tab, setTab] = useState<'sales' | 'amb'>('sales');
   const [open, setOpen] = useState<{ title: string; row: TargetRow } | null>(null);
   const [editing, setEditing] = useState(false);
+  // Setting targets is the admin's, as on the web; a sales manager only sees them.
+  const { user } = useAuth();
+  const admin = isAdmin(user?.roles ?? []);
   const people = teamTargets(x.all, x.data, x.users, x.range);
   const refs = people.map((p) => p.rows[0]);
   const choice = (
@@ -205,8 +232,8 @@ function Targets(x: DX) {
         <TonePill tone={onTarget >= people.length ? 'sage' : 'rose'} label={`People on all targets · ${onTarget}/${people.length} · ${signed(onTarget - people.length)}`} />
       </View>
       <Note>{`Weekly targets scaled to ${x.period}. Tap an Actual to see what was counted.`}</Note>
-      <View style={styles.row}><SmallButton icon="create-outline" label="Edit targets" onPress={() => setEditing(true)} /></View>
-      {editing && <TargetEditor users={x.users} onClose={() => setEditing(false)} />}
+      {admin && <View style={styles.row}><SmallButton icon="create-outline" label="Edit targets" onPress={() => setEditing(true)} /></View>}
+      {admin && editing && <TargetEditor users={x.users} onClose={() => setEditing(false)} />}
       <FrozenTable
         head="Person · target"
         labelWidth={170}
@@ -432,8 +459,9 @@ function Lost(x: DX) {
   );
 }
 
-/** The admin's version of each dashboard that differs from a sales executive's; the others are the same. */
+/** The admin's and sales manager's version of each dashboard that differs from a sales executive's; the others are the same. */
 export const TEAM_BODY: Partial<Record<DashboardId, (x: DX) => ReactNode>> = {
+  'my-day': (x) => <MyDay {...x} />,
   calling: (x) => <Calling {...x} />,
   ageing: (x) => <Ageing {...x} />,
   'follow-ups': (x) => <FollowUps {...x} />,
