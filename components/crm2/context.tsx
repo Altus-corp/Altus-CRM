@@ -14,6 +14,9 @@ export type Ctx = {
   openLead: (row: LeadRow, list?: LeadRow[]) => void;
   patchRows: (ids: string[], patch: Partial<LeadRow>) => void;
   refresh: () => Promise<void>;
+  /** Loads every lead row if the page opened without them (Workspace.full false); pages that work over every
+   * lead call it first and wait for ws.full. */
+  ensureFull: () => void;
 };
 export const CrmCtx = createContext<Ctx | null>(null);
 export const useCrm = () => { const c = useContext(CrmCtx); if (!c) throw new Error("CrmCtx missing"); return c; };

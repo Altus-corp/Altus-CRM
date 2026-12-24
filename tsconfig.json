@@ -20,7 +20,8 @@
     ],
     "paths": {
       "@/*": ["./*"],
-      "@lms/*": ["./lms-src/*"]
+      "@lms/*": ["./lms-src/*"],
+      "@mm/*": ["./mm-src/*"]
     }
   },
   "include": [
@@ -31,5 +32,5 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", "altus-crm-mobile"]
+  "exclude": ["node_modules", "altus-crm-mobile", "marketing-manager"]
 }

@@ -1,0 +1,15 @@
+/* The Marketing Manager design of the lead screen, inside the CRM's lead window (components/crm2/LeadScreen.tsx,
+   styled by mm-src/styles/lead-screen.css). Its colours come from the CRM's, which follow Marketing Manager's look (crm-unified.css). */
+.crm2 .mml-crm {
+  --mm-ink: var(--ink); --mm-ink-2: var(--ink-2); --mm-muted: var(--muted); --mm-line: var(--line); --mm-line-2: var(--line-2);
+  --mm-cream: var(--bg); --mm-paper: var(--card); --mm-green: var(--red); --mm-green-tint: var(--red-50); --mm-green-tint-2: var(--red-100);
+  --mm-shadow: 0 1px 2px rgb(0 0 0 / 6%); --mm-shadow-lg: 0 8px 24px rgb(0 0 0 / 12%);
+  flex: 1; min-height: 0; overflow: auto; padding: 18px 22px 26px; background: var(--rd-frame, var(--card));
+}
+.crm2 .mml-crm .mml-crumb-btn { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+.crm2 .mml-crm .mml-crumb-btn:hover { color: var(--ink); }
+
+/* Lead shown in the page, in place of the table (LeadWindow): the page stays loaded underneath, hidden. */
+.crm2 .crm-pagebody { display: contents; }
+.crm2 .main:has(> .mml-inline) > .crm-pagebody { display: none; }
+.crm2 .mml-crm.mml-inline { flex: none; overflow: visible; padding: 4px 4px 24px; background: transparent; }

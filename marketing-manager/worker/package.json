@@ -1,0 +1,6 @@
+{
+  "name": "@altus-os/worker",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node index.ts" }
+}

@@ -7,7 +7,8 @@ import { getDashboardNavigation } from "@/app/lib/navigation";
 import { createClient } from "@/app/lib/supabase/server";
 import { getLeadSharedConfig } from "@/app/lib/lead-shared-config";
 import { DashboardShell } from "./dashboard-shell";
-import { CrmAssistant } from "@/components/admin/crm-assistant";
+import { Suspense } from "react";
+import { FloatingAgentBot } from "@mm/components/floating-agent-bot";
 
 export const instant = false;
 
@@ -45,7 +46,7 @@ export default async function DashboardLayout({
       <DashboardShell navigation={getDashboardNavigation(roles)} roles={roles} displayName={displayName} email={email} roleLabel={roleLabel} ambassadorOwnerLabel={ambassadorOwner?.label} ambassadorOwnerPhone={ambassadorOwner?.phone} todayAssignedLeads={todayAssignedLeads} products={sharedConfig?.products ?? []}>
         {children}
       </DashboardShell>
-      <CrmAssistant />
+      <Suspense fallback={null}><FloatingAgentBot /></Suspense>
     </>
   );
 }

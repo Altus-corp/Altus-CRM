@@ -120,7 +120,7 @@ export const MODULES: ModuleDef[] = [
   { id: "lms", label: "LMS", icon: "cap" },
   { id: "billing", label: "Billing", icon: "receipt", ext: process.env.NEXT_PUBLIC_OS_BILLING_URL || "https://os.altuscorp.in/billing" },
   { id: "incentives", label: "Incentives", icon: "gift", soon: true },
-  { id: "marketing-kpi", label: "Marketing KPI", icon: "target", soon: true },
+  { id: "marketing-kpi", label: "Marketing Manager", icon: "target", roles: ["admin", "marketing_manager", "marketing_executive"] },
   { id: "sales-kpi", label: "Sales KPI", icon: "gauge", soon: true },
   { id: "admin", label: "Admin Panel", icon: "shield", roles: ["admin"] },
   { id: "control", label: "Control Panel", icon: "sliders", roles: ["admin"] },

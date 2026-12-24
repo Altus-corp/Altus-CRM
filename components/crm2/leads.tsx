@@ -80,7 +80,7 @@ function BantCell({ row, canEdit }: { row: LeadRow; canEdit: boolean }) {
       const decisionMakerName = [contact.firstName.trim(), contact.lastName.trim()].filter(Boolean).join(" ");
       const updated = await v2UpdateBant({ leadId: row.leadId, assignmentId: row.id }, "a", "Confirmed", decisionMakerName);
       toast(updated.ok ? result.message : updated.message);
-      if (updated.ok) ctx.patchRows(ctx.ws.rows.filter((r) => r.leadId === row.leadId).map((r) => r.id), { custom: { ...row.custom, [bantCustomKey("a")]: "Confirmed", bant_decision_maker_name: decisionMakerName } });
+      if (updated.ok) ctx.patchRows([...new Set([row.id, ...ctx.ws.rows.filter((r) => r.leadId === row.leadId).map((r) => r.id)])], { custom: { ...row.custom, [bantCustomKey("a")]: "Confirmed", bant_decision_maker_name: decisionMakerName } });
       setDecision(false);
     } catch { toast("Unable to add the decision maker."); } finally { setBusy(false); }
   };
@@ -143,7 +143,7 @@ export const hiddenWithCustom = (ws: Workspace) => [...LEAD_HIDDEN, ...ws.column
  * useLeadEditor's prompt) for a resolution like "Follow up"/"Verbal Yes" that requires them. */
 export function leadEditor(ctx: Ctx, toast: (m: string) => void) {
   return async (rows: LeadRow[], col: Col<LeadRow>, value: string, extra?: { followUpAt?: string; followUpNote?: string; conversionAmount?: string }) => {
-    if (col.k === "source") { for (const id of new Set(rows.map((r) => r.leadId))) { const result = await v2ChangeLeadType(id, value); toast(result.message); if (result.ok) ctx.patchRows(ctx.ws.rows.filter((r) => r.leadId === id).map((r) => r.id), { source: value.replace(/_/g, " ") }); } return; }
+    if (col.k === "source") { for (const id of new Set(rows.map((r) => r.leadId))) { const result = await v2ChangeLeadType(id, value); toast(result.message); if (result.ok) ctx.patchRows([...new Set([...rows, ...ctx.ws.rows].filter((r) => r.leadId === id).map((r) => r.id))], { source: value.replace(/_/g, " ") }); } return; }
     const field = col.k === "stage" ? "stageId" : col.k === "owner" ? "owner" : col.k === "resolution" ? "resolutionId" : col.k === "nextFollowUp" ? "nextFollowUp" : col.k === "company" ? "company_name" : col.k.startsWith("c:") ? col.k.slice(2) : col.k;
     const res = await v2UpdateField(rows.map((r) => ({ leadId: r.leadId, assignmentId: r.id })), field, field === "nextFollowUp" ? new Date(value).toISOString() : value, extra);
     toast(res.message);

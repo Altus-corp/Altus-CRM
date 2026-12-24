@@ -1,0 +1,74 @@
+/* Marketing Manager design tokens — Altus palette (cream, green, gold, near-black), Asana-inspired layout. */
+:root {
+  --mm-cream: #FAF6EC;
+  --mm-cream-2: #F3EDDD;
+  --mm-paper: #FFFFFF;
+  --mm-ink: #141414;
+  --mm-ink-2: #3D3B36;
+  --mm-muted: #6E6A60;
+  --mm-line: #E8E1CF;
+  --mm-line-2: #F0EBDD;
+  --mm-green: #1F6B45;
+  --mm-green-2: #2E8A5C;
+  --mm-green-tint: #E3F1E8;
+  --mm-green-tint-2: #CFE6D7;
+  --mm-gold: #C9A227;
+  --mm-gold-tint: #FBF1D3;
+  --mm-red: #B4233C;
+  --mm-red-tint: #FCE8EB;
+  --mm-amber: #A3620F;
+  --mm-amber-tint: #FDF0DC;
+  --mm-blue: #2F5FA8;
+  --mm-blue-tint: #E5EDF9;
+  --mm-purple: #6B4BA1;
+  --mm-purple-tint: #EFE8F8;
+  --mm-sidebar: #151714;
+  --mm-sidebar-ink: #CFCBBF;
+  --mm-radius: 14px;
+  --mm-radius-sm: 9px;
+  --mm-shadow: 0 1px 2px rgba(20,20,20,.04), 0 4px 14px rgba(20,20,20,.05);
+  --mm-shadow-lg: 0 10px 34px rgba(20,20,20,.12);
+  --mm-font: var(--mm-inter, "Inter Variable"), "Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif;
+  --mm-space-1: 4px; --mm-space-2: 8px; --mm-space-3: 12px; --mm-space-4: 16px; --mm-space-5: 24px; --mm-space-6: 32px;
+}
+
+/* ---- 2026-12 redesign tokens (zentra / SugarCRM / FlowAI language, Altus palette) ----
+   To flip the accent to blue later, change only --rd-accent* / --rd-grad-* below (or brand_accent in Settings). */
+:root {
+  --rd-canvas: #E7E5DF;          /* outer page behind the app frame */
+  --rd-frame: #F6F4EF;           /* big rounded app frame */
+  --rd-card: #FFFFFF;
+  --rd-card-2: #FFFFFF;
+  --rd-cream: #FAF6EC;
+  --rd-glass: rgba(255,255,255,.62);
+  --rd-ink: #141414;
+  --rd-ink-2: #3D3B36;
+  --rd-muted: #85827A;
+  --rd-line: rgba(20,20,20,.07);
+  --rd-line-2: rgba(20,20,20,.045);
+  --rd-active: #141414;          /* black active pill */
+  --rd-active-ink: #FFFFFF;
+  --rd-accent: var(--mm-green);  /* primary (Settings → brand accent overrides --mm-green) */
+  --rd-accent-2: #3E9A6B;
+  --rd-accent-soft: #E3F1E8;
+  --rd-accent-tint: #F1F8F3;
+  --rd-highlight: var(--mm-gold);
+  --rd-highlight-soft: #FBF1D3;
+  --rd-s1: var(--mm-green);      /* chart series */
+  --rd-s2: var(--mm-gold);
+  --rd-s3: #C2563F;
+  --rd-s4: #3D3B36;
+  --rd-good: #1F7A4A;
+  --rd-bad: #B4233C;
+  --rd-radius: 22px;
+  --rd-radius-md: 16px;
+  --rd-radius-sm: 12px;
+  --rd-shadow: 0 1px 2px rgba(20,20,20,.03), 0 10px 30px rgba(20,20,20,.045);
+  --rd-shadow-lg: 0 18px 50px rgba(20,20,20,.12);
+  --rd-stripe: repeating-linear-gradient(-45deg, rgba(255,255,255,.38) 0 4px, transparent 4px 9px);
+  --rd-grad-insight: radial-gradient(120% 90% at 0% 100%, #C9A227 0%, rgba(201,162,39,0) 55%),
+                     radial-gradient(90% 80% at 100% 0%, #2E8A5C 0%, rgba(46,138,92,0) 60%),
+                     linear-gradient(135deg, #123F29 0%, #1F6B45 45%, #B08A1C 100%);
+  --rd-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --rd-glass-bg: linear-gradient(160deg, #EEF0EA 0%, #F4F1E8 45%, #E9EDE6 100%);
+}

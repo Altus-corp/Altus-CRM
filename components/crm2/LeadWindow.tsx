@@ -6,6 +6,7 @@ import { displayProductCode } from "@/app/lib/product-display";
 import { isChannelPartnerColumn } from "@/app/lib/channel-partner";
 import { ChannelPartnerSelect } from "@/components/leads/channel-partner-select";
 import { AgreementDocUpload } from "@/components/ambassadors/agreement-doc-upload";
+import { LeadScreen, type LeadEmail } from "@/components/crm2/LeadScreen";
 import { PhysicalInviteButton } from "@/components/leads/physical-invite-modal";
 import { ZoomMeetingModal } from "@/components/leads/zoom-meeting-modal";
 import { GoogleMeetModal } from "@/components/leads/google-meet-modal";
@@ -19,9 +20,10 @@ import { BantConfirm } from "./BantConfirm";
 import { LEAD_ADDRESS_COUNTRIES, leadAddressFieldKeyForColumn, locationCities, locationStates } from "@/app/lib/lead-address-fields";
 import { computedFieldValue, daysSince, missingFields, personName } from "@/app/lib/crm2/metrics";
 import type { LeadRow, ResolutionDef } from "@/app/lib/crm2/types";
-import { v2AddAttachment, v2AddDecisionMakerContact, v2AddNote, v2AddProduct, v2ChangeLeadType, v2CreateProposal, v2GrantActivityHistoryAccess, v2LeadChannelPartners, v2LeadProductAssignments, v2RemoveProduct, v2LogProposalWhatsAppShare, v2RequestActivityHistoryAccess, v2ResyncMergedLeadHistory, v2SetLeadPhoto, v2SetProposalApproval, v2SyncLeadCalls, v2UpdateBant, v2UpdateField, v2UpdateNote } from "@/app/crm/actions";
+import { v2AddAttachment, v2AddDecisionMakerContact, v2AddNote, v2AddProduct, v2ChangeLeadType, v2CreateProposal, v2GrantActivityHistoryAccess, v2LeadChannelPartners, v2LeadEmails, v2LeadProductAssignments, v2RemoveProduct, v2LogProposalWhatsAppShare, v2RequestActivityHistoryAccess, v2ResyncMergedLeadHistory, v2SetLeadPhoto, v2SetProposalApproval, v2SyncLeadCalls, v2UpdateBant, v2UpdateField, v2UpdateNote } from "@/app/crm/actions";
 import { addNatureOfBusinessOption } from "@/app/dashboard/leads/actions";
 import { useCrm } from "./context";
+import { useSameLeadRows } from "@/components/crm2/lead-rows";
 import { assignableOpts, canAssignOwner, dialLead } from "./leads";
 import { ProposalEmailModal } from "./ProposalEmailModal";
 import { Avatar, Icon, Pill, Popover, Win, cap, fdate, fdt, toneStyle, usePop, useToast } from "./ui";
@@ -74,14 +76,42 @@ function ClampedText({ text, words = 50 }: { text: string; words?: number }) {
  * shows a Save button (the only place this screen ever does) that hands the fully-filled-in row back to
  * `onSave`, which actually creates the lead. */
 export type LeadDraft = { productIds: string[]; saving: boolean; onBack: () => void; onSave: (lead: LeadRow) => void };
-export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow; list: LeadRow[]; onClose: () => void; onNav: (r: LeadRow) => void; draft?: LeadDraft }) {
+type LeadWindowProps = { row: LeadRow; list: LeadRow[]; onClose: () => void; onNav: (r: LeadRow) => void; draft?: LeadDraft };
+const SIZE_KEY = "crm2-lead-size:";
+/** The lead screen, in the design shared with Marketing Manager (LeadScreen.tsx). It opens in the page itself, in
+ * place of the table (the side menu and top bar stay), or full screen; each person's choice is remembered (in this
+ * browser, per CRM user) and used every time. A new lead that isn't saved yet uses the add-lead form below. */
+export function LeadWindow(props: LeadWindowProps) {
+  const { ws } = useCrm();
+  const key = SIZE_KEY + ws.me;
+  const [full, setFull] = useState(() => { try { return typeof window !== "undefined" && localStorage.getItem(key) === "full"; } catch { return false; } });
+  const pickFull = (next: boolean) => { try { localStorage.setItem(key, next ? "full" : "page"); } catch { /* ignore */ } setFull(next); };
+  const { row, list, onClose, onNav, draft } = props;
+  // Marketing Manager's emails to this lead (sent, opened, clicked, replied, bounced), in the lead's timeline and
+  // engagement, as on Marketing Manager's lead page.
+  const [mail, setMail] = useState<{ id: string; list: LeadEmail[] }>({ id: "", list: [] });
+  useEffect(() => {
+    if (draft) return;
+    let live = true;
+    v2LeadEmails(row.id).then((list) => { if (live) setMail({ id: row.id, list }); }).catch(() => { /* the screen works without them */ });
+    return () => { live = false; };
+  }, [row.id, draft]);
+  if (draft) return <LeadWindowLayouts {...props} v2={false} toggleV2={() => {}} />;
+  const index = list.findIndex((x) => x.id === row.id);
+  const screen = (close: () => void) => <LeadScreen row={row} list={list} position={index >= 0 ? { index, total: list.length } : undefined} onClose={close} onNav={onNav} emails={mail.id === row.id ? mail.list : []}
+    crm={{ full, toggleFull: () => pickFull(!full), close }} />;
+  if (!full) return <div className="mml-crm mml-inline">{screen(onClose)}</div>;
+  return <Win onClose={onClose} headerless defaultFull title={<></>}>{(chrome) => <div className="mml-crm">{screen(chrome.close)}</div>}</Win>;
+}
+
+function LeadWindowLayouts({ row, list, onClose, onNav, draft, v2, toggleV2 }: LeadWindowProps & { v2: boolean; toggleV2: () => void }) {
   const ctx = useCrm(); const { ws } = ctx; const toast = useToast();
   const [draftPatch, setDraftPatch] = useState<Partial<LeadRow>>({});
   const l = draft ? { ...row, ...draftPatch } : (ws.rows.find((x) => x.id === row.id) ?? row); const b = BUCKET[l.bucket]; const miss = missingFields(ws, l);
+  const sameLead = useSameLeadRows(ws, l, draft);
   // New lead screen toggle — a pure visual skin (adds the "v2" class below), never changes what loads or
   // saves: same tabs, same server actions, same data for both looks. Remembered per browser via localStorage.
-  const [v2, setV2] = useState(() => { try { return typeof window !== "undefined" && localStorage.getItem("crm2-lead-v2") === "1"; } catch { return false; } });
-  const toggleV2 = () => setV2((cur) => { const next = !cur; try { localStorage.setItem("crm2-lead-v2", next ? "1" : "0"); } catch { /* ignore */ } return next; });
+  // v2 / toggleV2 come from LeadWindow above, which also offers the new design.
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("overview"); const [actsFor, setActsFor] = useState<{ key: string; data: Activity[]; restriction: HistoryRestriction } | null>(null); const actKey = `${l.id}:${tab}`; const acts = actsFor?.key === actKey ? actsFor.data : null; const historyRestriction = actsFor?.key === actKey ? actsFor.restriction : null; const [activitiesNonce, setActivitiesNonce] = useState(0); const [historyBusy, setHistoryBusy] = useState(false); const [grantRange, setGrantRange] = useState({ from: "", to: "" }); const [note, setNote] = useState(""); const [editingNoteId, setEditingNoteId] = useState<string | null>(null); const [editingNoteText, setEditingNoteText] = useState(""); const [calendarFor, setCalendarFor] = useState<{ title: string; note: string; when: string } | null>(null); const [dialling, setDialling] = useState(false); const [gmeetOpen, setGmeetOpen] = useState(false); const [zoomOpen, setZoomOpen] = useState(false); const [photoBusy, setPhotoBusy] = useState(false); const [mergeOpen, setMergeOpen] = useState(false); const [resyncing, setResyncing] = useState(false);
   const [syncingCalls, setSyncingCalls] = useState(false);
   const [showAllActs, setShowAllActs] = useState(false);
@@ -163,7 +193,7 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
       const uploaded = await uploadLeadAttachment(l.leadId, l.id, file);
       const r = await v2SetLeadPhoto(l.leadId, l.id, uploaded.url);
       toast(r.message);
-      if (r.ok) ctx.patchRows(ws.rows.filter((row) => row.phone === l.phone).map((row) => row.id), { photo: uploaded.url });
+      if (r.ok) ctx.patchRows([...new Set([...ws.rows.filter((row) => row.phone === l.phone), ...sameLead].map((row) => row.id))], { photo: uploaded.url });
     } catch (e) { toast(e instanceof Error ? e.message : "Unable to upload photo."); } finally { setPhotoBusy(false); }
   };
   // Confirmed authority defers the save until the decision-maker form is submitted — picking it just
@@ -198,7 +228,7 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
       if (dmForm.markPrimary) {
         Object.assign(patch, { name: decisionMakerName, first: dmForm.firstName.trim(), last: dmForm.lastName.trim(), phone: dmForm.phone.trim() || l.phone, email: dmForm.email.trim() || l.email });
       }
-      ctx.patchRows(ws.rows.filter((r) => r.leadId === l.leadId).map((r) => r.id), patch);
+      ctx.patchRows(sameLead.map((r) => r.id), patch);
       if (dmForm.markPrimary) ctx.refresh();
     }
     else { const el = bantRefs.current[dmPrompt.field]; if (el) el.value = dmPrompt.prevValue; }
@@ -285,7 +315,7 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
   const channelPartnerColumn = draft ? undefined : ws.columns.find((c) => isChannelPartnerColumn({ field_key: c.key, label: c.label }));
   const hasChannelPartnerColumn = !!channelPartnerColumn;
   useEffect(() => { if (draft || !hasChannelPartnerColumn) return; let live = true; v2LeadChannelPartners(l.leadId).then((r) => live && setCp(r)).catch(() => live && setCp({ ids: [], names: "" })); return () => { live = false; }; }, [draft, l.leadId, hasChannelPartnerColumn]);
-  const others = draft ? [l] : ws.rows.filter((x) => x.leadId === l.leadId);
+  const others = sameLead;
   const curProduct = ws.products.find((p) => p.code === l.product);
   // Resolutions scoped to this lead's product (lead_product_resolutions) — fails open to every
   // resolution when a product has no mapping configured yet, and always keeps the lead's current
@@ -403,7 +433,7 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
   // The new lead screen's sidebar card already shows the avatar/name/company/pills, so the title bar only
   // needs the multi-product switcher when it's actually useful (more than one product on this lead) — never
   // the plain repeat of info the sidebar already has.
-  const productSwitcher = productList && productList.length > 1 ? <span className="lead-product-pills" aria-label="Lead products">{productList.map((p) => { const target = ws.rows.find((r) => r.id === p.id); const selected = p.id === l.id; return <button type="button" key={p.id} className={`lead-product-pill ${selected ? "selected" : ""}`} aria-pressed={selected} disabled={!p.canRemove || !target} title={!p.canRemove ? "Assigned to another user" : !target ? "Assignment is not loaded" : `View ${displayProductCode(p.code)}`} onClick={() => { if (target) onNav(target); }}>{displayProductCode(p.code)}</button>; })}</span> : null;
+  const productSwitcher = productList && productList.length > 1 ? <span className="lead-product-pills" aria-label="Lead products">{productList.map((p) => { const target = sameLead.find((r) => r.id === p.id); const selected = p.id === l.id; return <button type="button" key={p.id} className={`lead-product-pill ${selected ? "selected" : ""}`} aria-pressed={selected} disabled={!p.canRemove || !target} title={!p.canRemove ? "Assigned to another user" : !target ? "Assignment is not loaded" : `View ${displayProductCode(p.code)}`} onClick={() => { if (target) onNav(target); }}>{displayProductCode(p.code)}</button>; })}</span> : null;
   return <Win onClose={onClose} drawer title={v2 ? (productSwitcher ?? <></>) : <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><label className={`lead-avatar-upload ${photoBusy ? "busy" : ""}`} title={draft ? "Not available until the lead is saved" : "Upload a photo for this contact"} onClick={(e) => e.stopPropagation()}><Avatar name={l.name} photo={l.photo} /><span className="lead-avatar-edit"><Icon n="upload" s="s" /></span><input type="file" accept="image/*" disabled={photoBusy || !!draft} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) uploadPhoto(file); }} /></label><span>{l.name}{l.isNew && <span className="newtag">NEW</span>}<div style={{ color: "var(--muted)", fontSize: 11, fontWeight: 400 }}>{l.company || "No company"} · {l.phone}</div><span className="lead-product-pills" aria-label="Lead products">{productList ? productList.map((p) => { const target = ws.rows.find((r) => r.id === p.id); const selected = p.id === l.id; return <button type="button" key={p.id} className={`lead-product-pill ${selected ? "selected" : ""}`} aria-pressed={selected} disabled={!p.canRemove || !target} title={!p.canRemove ? "Assigned to another user" : !target ? "Assignment is not loaded" : `View ${displayProductCode(p.code)}`} onClick={() => { if (target) onNav(target); }}>{displayProductCode(p.code)}</button>; }) : <Pill tone="slate">{displayProductCode(l.product)}</Pill>} <Pill tone={b.tone}>{b.label}</Pill></span></span></span>}
     extra={<>
       {/* The lead doesn't exist yet in draft mode, so Call/WhatsApp/Email/meetings, the Classic-CRM link and
@@ -412,7 +442,7 @@ export function LeadWindow({ row, list, onClose, onNav, draft }: { row: LeadRow;
         <button type="button" className="btn red" disabled={draft.saving || !l.first.trim() || !l.phone.trim()} onClick={() => draft.onSave(l)}><Icon n="check" s="s" /> {draft.saving ? "Saving…" : "Save lead"}</button></>}
       {!draft && !v2 && <><button className="btn" disabled={dialling} onClick={() => { setDialling(true); dialLead(l.leadId, l.id, l.phone).then((r) => { toast(r.message); setDialling(false); }); }}><Icon n="phone" s="s" /> {dialling ? "Calling…" : "Call"}</button><a className="btn" href={`https://wa.me/91${l.phone.replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noopener noreferrer"><Icon n="wa" s="s" /> WhatsApp</a>{l.email && <a className="btn" href={`mailto:${l.email}`}><Icon n="mail" s="s" /> Email</a>}<button className="btn" onClick={() => setGmeetOpen(true)} title="Schedule a Google Meet"><Icon n="video" s="s" /> Google Meet</button><button className="btn" onClick={() => setZoomOpen(true)} title="Schedule a Zoom meeting"><Icon n="video" s="s" /> Zoom</button></>}
       {!draft && !v2 && <a className="btn" href={`/dashboard/leads?lead=${l.leadId}`} title="Open in classic CRM (meetings, transcripts, attachments)"><Icon n="ext" s="s" /> Classic</a>}
-      <button type="button" className={`btn ${v2 ? "on" : ""}`} onClick={toggleV2} title="Switch between the classic lead screen and the new lead screen — same data either way"><Icon n="spark" s="s" /> {v2 ? "New lead screen" : "Classic lead screen"}</button>
+      {!draft && <button type="button" className={`btn ${v2 ? "on" : ""}`} onClick={toggleV2} title="Switch between the classic lead screen and the new lead screen — same data either way"><Icon n="spark" s="s" /> {v2 ? "New lead screen" : "Classic lead screen"}</button>}
       {/* In the new lead screen, Previous/Next move down to the top of the sidebar instead (see .lp-nav below) —
           this shared header keeps just Close/Maximise (from Win itself) and the screen toggle, top-right. */}
       {!draft && !v2 && <><button className="ib" onClick={() => nav(-1)} title="Previous lead"><Icon n="chevl" /></button><button className="ib" onClick={() => nav(1)} title="Next lead"><Icon n="chevr" /></button></>}</>}

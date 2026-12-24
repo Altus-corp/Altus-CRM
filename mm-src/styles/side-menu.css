@@ -1,0 +1,50 @@
+/* Marketing Manager's side menu (shell.tsx). There is no top bar any more: everything that was in it (back, logo,
+   quick post, live, search, notifications, settings) is in the side menu. The menu shows icons only, or opens to
+   show their names with the button at its top left; on a phone it is the bottom bar. */
+.top-layout { grid-template-rows: 1fr; }
+.top-layout > .rd-frame { grid-row: 1; }
+.top-layout .rt-bar { top: 0; }
+
+.rd-rail { gap: 4px; padding: 14px 0 16px; }
+.rd-rail .rd-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; min-width: 0; }
+/* Same sizes as the CRM's side menu (app/crm/crm-unified.css, "one side menu"): a 36px circle per item when
+   closed, a 36px pill when open, the open page in a black pill. Change both files together. */
+.rd-rail .rd-it { position: relative; width: 36px; height: 36px; flex: none; border-radius: 999px; border: 0; display: grid; place-items: center; background: transparent; color: var(--rd-ink-2); box-shadow: none; cursor: pointer; text-decoration: none; transition: background .15s, color .15s; }
+.rd-rail .rd-it:hover { background: rgba(20,20,20,.05); color: var(--rd-ink); }
+.rd-rail .rd-it.on { background: var(--rd-active); color: var(--rd-active-ink); font-weight: 600; }
+.rd-rail .rd-railtg { width: 32px; height: 32px; border-radius: 50%; background: var(--rd-card); box-shadow: var(--rd-shadow); color: var(--rd-ink); }
+.rd-rail .rd-railtg:hover { background: var(--rd-card); transform: translateY(-1px); }
+.rd-rail .rd-logout:hover { color: var(--mm-red); }
+.rd-rail .rd-sp { margin-top: auto; }
+.rd-rail .rd-rl { display: none; }
+.rd-rail .rd-live .live-dot { flex: none; }
+.rd-rail .rd-me .avatar { width: 30px; height: 30px; font-size: 12px; background: linear-gradient(135deg, var(--rd-accent), var(--rd-highlight)); color: #fff; }
+.rd-rail .bell-count { position: absolute; top: -3px; right: -4px; background: var(--rd-highlight); color: #1d1600; border: 2px solid var(--rd-frame); }
+.rd-rail .bell-wrap { position: relative; }
+/* Search and notifications open beside the menu, not under it. */
+.rd-rail .search-pop { left: calc(100% + 12px); right: auto; top: 0; }
+.rd-rail .bell-panel { left: calc(100% + 12px); right: auto; top: auto; bottom: 0; z-index: 60; }
+.rd-brand { display: flex; align-items: center; gap: 9px; min-width: 0; color: var(--rd-ink); text-decoration: none; }
+.rd-brand .brand-logo { width: 30px; height: 30px; flex: none; border-radius: 50%; border: 0; padding: 3px; background: var(--rd-card); box-shadow: var(--rd-shadow); object-fit: contain; }
+.rd-brand strong { font-size: 14.5px; font-weight: 650; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@media (min-width: 801px) {
+  .top-layout { transition: grid-template-columns .2s; }
+  .top-layout { grid-template-columns: 60px minmax(0, 1fr); }
+  .top-layout.side-open { grid-template-columns: 212px minmax(0, 1fr); }
+  .rd-rail.open { align-items: stretch; padding-left: 10px; padding-right: 10px; }
+  .rd-rail.open .rd-it { width: auto; height: 36px; border-radius: 999px; display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 0 12px; font: 500 13px/1 var(--mm-font); }
+  .rd-rail.open .rd-it.on { font-weight: 600; }
+  .rd-rail.open .rd-railtg { width: 32px; height: 32px; padding: 0; justify-content: center; }
+  .rd-rail.open .rd-me { padding-left: 6px; }
+  .rd-rail.open .rd-it:hover { transform: none; }
+  .rd-rail.open .rd-rl { display: inline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rd-rail.open svg { flex: none; }
+  .rd-rail.open .bell-count { position: static; margin-left: auto; border: 0; }
+  .rd-rail.open .bell-wrap > .rd-it { width: 100%; }
+}
+/* Phone: the bottom bar, scrolled sideways; no open/close button, and search/notifications open full width. */
+@media (max-width: 800px) {
+  .rd-rail .rd-head, .rd-rail .rd-sp { display: none; }
+  .rd-rail .search-pop, .rd-rail .bell-panel { position: fixed; left: 10px; right: 10px; top: auto; bottom: calc(70px + env(safe-area-inset-bottom, 0px)); width: auto; }
+}

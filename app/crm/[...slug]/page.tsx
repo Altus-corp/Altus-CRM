@@ -10,6 +10,8 @@ export default async function CrmPage({ params }: { params: Promise<{ slug: stri
   await connection();
   const user = await requireUser();
   const { slug } = await params;
-  const workspace = await loadWorkspace(user);
+  // Every page opens without the lead rows, so the menu and page frame show at once. A lead list asks the
+  // database for its own leads; dashboards and other pages then load the full rows in the browser (CrmApp).
+  const workspace = await loadWorkspace(user, { lite: true });
   return <CrmApp initial={workspace} initialRoute={{ module: slug[0] ?? "dashboards", page: slug[1] ?? "" }} />;
 }

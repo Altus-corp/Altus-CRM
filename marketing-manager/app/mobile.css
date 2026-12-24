@@ -1,0 +1,163 @@
+/* Phone layout for Marketing Manager. Loaded last so it wins over the desktop styles.
+   Everything here only applies to screens 800px wide or less. */
+
+@media (max-width: 800px) {
+  html, body { overflow-x: clip; }
+  body { -webkit-text-size-adjust: 100%; }
+  img, svg, video, canvas { max-width: 100%; }
+
+  /* Frame: edge to edge on a phone */
+  .top-layout { margin: 0; border-radius: 0; min-height: 100vh; box-shadow: none; }
+
+  /* Top bar: brand and tools on one row, the module switcher on a scrollable row below */
+  .topnav.rd-top {
+    height: auto;
+    padding: 8px 12px 8px;
+    gap: 6px 10px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+  }
+  .topnav.rd-top .brand { height: 44px; grid-column: 1; grid-row: 1; min-width: 0; }
+  .topnav.rd-top .brand > span { min-width: 0; overflow: hidden; }
+  .topnav.rd-top .brand strong { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topnav.rd-top .brand-logo { width: 32px; height: 32px; }
+  .rd-top .topnav-tools { grid-column: 2; grid-row: 1; gap: 6px; }
+  .rd-top .bell, .rd-top .avatar { width: 38px; height: 38px; }
+  .rd-top .modules {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: stretch;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding: 4px;
+  }
+  .rd-top .modules::-webkit-scrollbar { display: none; }
+  .rd-top .modules a { flex: none; height: 34px; padding: 0 12px; font-size: 13px; }
+  .rd-top .modules a span { display: inline; }
+
+  /* Pop-ups from the top bar fit the screen */
+  .search-pop { position: fixed; left: 10px; right: 10px; top: 60px; width: auto; }
+  .bell-panel { position: fixed; left: 10px; right: 10px; top: 60px; width: auto; max-height: 70vh; }
+
+  /* Second-level tabs scroll sideways instead of wrapping */
+  .subnav {
+    padding: 6px 12px 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .subnav::-webkit-scrollbar { display: none; }
+  .subnav a { flex: none; height: 32px; padding: 0 12px; font-size: 13px; }
+
+  /* Page body: tighter padding, room at the bottom for the nav bar and the agent */
+  .top-layout .main-content { padding: 14px 12px calc(96px + env(safe-area-inset-bottom, 0px)); gap: 14px; min-width: 0; }
+  .page-heading h1, .rd-title h1 { font-size: 26px; line-height: 1.15; }
+  .rd-heading { align-items: flex-start; gap: 10px; }
+  .rd-actions { width: 100%; gap: 6px; }
+  .rd-pill { height: 36px; padding: 0 12px; font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .rd-tabs { gap: 4px; }
+  .rd-ask-input input { min-width: 0; }
+
+  /* Cards and grids stack */
+  .rd-board { gap: 12px; }
+  .rd-board > * { grid-column: span 12 !important; }
+  .rd-card { padding: 16px 14px; }
+  .card, .panel, .widget, .rd-card { min-width: 0; max-width: 100%; }
+  .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  .grid-4, .metrics-grid, .senders-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rd-big strong { font-size: 34px; }
+  .rd-insight { min-height: 220px; }
+  .rd-insight-body strong { font-size: 40px; }
+
+  /* Funnel on the overview: five columns that fit, and the hover label inside the card */
+  .rd-funnel-cols { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .rd-fcol { padding: 4px 4px 0; min-width: 0; }
+  .rd-fcol span { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rd-fcol strong { font-size: 17px; letter-spacing: -.02em; }
+  .rd-funnel-chart { height: 200px; padding-top: 0; display: flex; flex-direction: column; }
+  .rd-funnel-chart svg { flex: 1; min-height: 0; }
+  .rd-tip {
+    position: static;
+    transform: none !important;
+    align-self: flex-start;
+    margin-bottom: 8px;
+    white-space: normal;
+    flex-wrap: wrap;
+    row-gap: 4px;
+    max-width: 100%;
+    font-size: 12px;
+    padding: 6px 12px;
+  }
+
+  /* Tables scroll inside their card instead of stretching the page */
+  .main-content table:not(.table-scroll table):not(.chart-scroll table) {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .table-scroll, .chart-scroll { max-width: 100%; -webkit-overflow-scrolling: touch; }
+  th, td { padding-left: 8px; padding-right: 8px; }
+
+  /* Boards and timelines keep their sideways scroll but use narrower columns */
+  .board { grid-auto-columns: minmax(78vw, 1fr); }
+
+  /* Dialogs and side drawers use the full screen width */
+  .modal-back { padding: 10px; align-items: end; }
+  .modal { width: 100%; max-height: 88vh; padding: 18px 16px; border-radius: 22px; }
+  .drawer { width: 100vw; padding: 16px 14px; }
+  .toasts { left: 12px; right: 12px; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); max-width: none; }
+
+  /* Forms: full-width inputs, 16px text so iPhone does not zoom in */
+  input, select, textarea { max-width: 100%; }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: 16px; }
+
+  /* The left rail becomes a bottom navigation bar */
+  .rd-rail {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    height: auto;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+    background: color-mix(in srgb, var(--rd-frame) 90%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 -6px 20px rgba(20, 20, 20, .08);
+    overflow-x: auto;
+    scrollbar-width: none;
+    z-index: 45;
+  }
+  .rd-rail::-webkit-scrollbar { display: none; }
+  .rd-rail a, .rd-rail .rd-theme { flex: none; width: 42px; height: 42px; }
+  .rd-rail .rd-theme, .rd-rail .rd-theme.rd-logout { margin-top: 0; }
+  .rd-rail .rd-theme:not(.rd-logout) { margin-left: auto; }
+  .rd-rail [data-tip]::after { display: none; }
+}
+
+@media (max-width: 380px) {
+  .topnav.rd-top .brand strong { display: none; }
+  .rd-fcol strong { font-size: 15px; }
+  .grid-4, .metrics-grid, .senders-grid { grid-template-columns: 1fr; }
+}
+
+/* Altus agent on phones: sit above the bottom nav bar, panel nearly full width */
+@media (max-width: 800px) {
+  div:has(> div > button[aria-label$="Altus Agent"]) {
+    right: 12px !important;
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .altus-panel {
+    width: calc(100vw - 24px) !important;
+    height: min(560px, calc(100dvh - 190px)) !important;
+  }
+}

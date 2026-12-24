@@ -6,7 +6,7 @@ import { ACTIVITY_TARGET_GROUPS, BUCKETS, BUCKET, TONES, dashesFor, primaryRole,
 import { indiaToday } from "@/app/lib/lead-event-schedule";
 import * as M from "@/app/lib/crm2/metrics";
 import type { LeadRow, Workspace } from "@/app/lib/crm2/types";
-import { v2ListMarketplace, v2ListUsers, v2LmsModuleSettings, v2SaveBucket, v2SaveHygieneRule, v2SaveLmsModuleSettings, v2SaveTarget } from "@/app/crm/actions";
+import { v2LeadList, v2ListMarketplace, v2ListUsers, v2LmsModuleSettings, v2SaveBucket, v2SaveHygieneRule, v2SaveLmsModuleSettings, v2SaveTarget, v2UnassignedLeadsPage, type LeadListCounts, type LeadListQuery, type ListFilterValue } from "@/app/crm/actions";
 import { LeadsManagementApi } from "@/components/marketplace/leads-management-api";
 import { AdminTeamsPage } from "./teams-board";
 import { ReportingSetupPage } from "./reporting-setup-board";
@@ -25,6 +25,7 @@ import { DeleteUserDialog } from "@/app/dashboard/users/delete-user-dialog";
 import { UserRolesEditor } from "@/app/dashboard/users/user-roles-editor";
 import type { V2ManagedUser } from "@/app/crm/actions";
 import { useCrm, type Ctx } from "./context";
+import { MarketingManagerFrame } from "./marketing-manager-frame";
 import { DataTable, ShareWhatsApp, type Col } from "./DataTable";
 import { UserWindow } from "./UserWindow";
 import { FilterBar, KpiBar } from "./bars";
@@ -71,7 +72,7 @@ export function sidebar(ctx: Ctx, mod: string): NavItem[] {
     { id: "focus-leads", label: "Focused Leads", icon: "fire", cnt: live.filter((r) => r.focusedOn === indiaToday()).length },
     ...(isMgr ? [{ id: "team", label: "Team Leads", icon: "users" }] : []),
     // Unassigned Leads is a sales/admin claim-work queue — an Ambassador has nothing to assign, so it never shows for them.
-    ...(isAmbassadorOnly ? [] : [{ id: "unassigned", label: "Unassigned Leads", icon: "user", cnt: ws.unassignedRows.length }]),
+    ...(isAmbassadorOnly ? [] : [{ id: "unassigned", label: "Unassigned Leads", icon: "user", cnt: ws.unassignedCount }]),
     // Admin / Sales Manager / Sales Executive only — their own personal columns + filter combination, saved
     // on this browser (same per-user display-preference idea as DataTable's own column customization).
     ...(canCustomize ? [{ id: "custom-leads", label: "My Customized Leads", icon: "sliders" }] : []),
@@ -97,27 +98,94 @@ const CLASSIC: Record<string, [string, string]> = {
 };
 
 /* ---------- generic table page ---------- */
-function TablePage<T extends { id: string }>({ pid, rows, filters, kpis, table, trail, persistFilters }: { pid: string; rows: T[]; filters: FilterDef<T>[]; kpis?: (rows: T[]) => Kpi<T>[]; table: (rows: T[], q: string) => ReactNode; trail?: ReactNode; persistFilters?: boolean }) {
+function TablePage<T extends { id: string }>({ pid, rows, filters, kpis, table, trail, persistFilters, initialQ }: { pid: string; rows: T[]; filters: FilterDef<T>[]; kpis?: (rows: T[]) => Kpi<T>[]; table: (rows: T[], q: string) => ReactNode; trail?: ReactNode; persistFilters?: boolean; initialQ?: string; list?: string }) {
   // Opt-in only (My Customized Leads) — every other table page keeps today's behaviour of starting unfiltered
   // on every visit, so this can't change anything for pages that don't ask for it.
   const [f, setF] = useState<FilterState>(() => { if (!persistFilters) return {}; try { return JSON.parse(localStorage.getItem("crm2:f:" + pid) || "null") ?? {}; } catch { return {}; } });
   useEffect(() => { if (!persistFilters) return; try { localStorage.setItem("crm2:f:" + pid, JSON.stringify(f)); } catch { /* ignore */ } }, [persistFilters, pid, f]);
-  const [q, setQ] = useState(""); const [k, setK] = useState<string | null>(null);
+  const [q, setQ] = useState(initialQ ?? ""); const [k, setK] = useState<string | null>(null);
   const after = useMemo(() => applyFilters(rows, filters, f), [rows, filters, f]); const kp = kpis ? kpis(after) : []; const kk = kp.find((x) => x.k === k);
   const shown = kk?.test ? after.filter(kk.test) : after;
   return <><FilterBar defs={filters} rows={rows} state={f} setState={setF} q={q} setQ={setQ} trail={trail} />{kp.length > 0 && <KpiBar kpis={kp} active={k} onPick={setK} />}<div key={pid} style={{ display: "contents" }}>{table(shown, q)}</div></>;
 }
-function LeadPage({ pid, rows, group, sort, kanbanStages, trail, persistFilters }: { pid: string; rows: LeadRow[]; group?: string; sort?: { k: string; dir: 1 | -1 }; kanbanStages?: string[]; trail?: ReactNode; persistFilters?: boolean }) {
+/** A leads table page: filters, counts, and the table with its views, columns, bulk actions and export. Also used
+ * by Marketing Manager's Leads page (mm-src/components/crm-leads-host.tsx), so both show the same table. */
+export function LeadPage({ pid, rows, group, sort, kanbanStages, trail, persistFilters, initialQ, server }: { pid: string; rows: LeadRow[]; group?: string; sort?: { k: string; dir: 1 | -1 }; kanbanStages?: string[]; trail?: ReactNode; persistFilters?: boolean; initialQ?: string; server?: LeadListQuery["list"] }) {
   const ctx = useCrm(); const toast = useToast(); const [wa, setWa] = useState<LeadRow[] | null>(null);
   const cols = useMemo(() => leadCols(ctx.ws, ctx.canEdit, toast), [ctx.ws, ctx.canEdit, toast]); const filters = useMemo(() => leadFilters(ctx.ws), [ctx.ws]);
   const kpis = kanbanStages ? (rs: LeadRow[]): Kpi<LeadRow>[] => [{ k: "all", n: rs.length, label: "Total", tone: "slate" }, ...kanbanStages.map((s, i) => ({ k: "st" + i, n: rs.filter((r) => r.stage === s).length, label: s, tone: (["lav", "sky", "peach", "butter", "mint"] as Tone[])[i % 5], test: (r: LeadRow) => r.stage === s })), { k: "overdue", n: rs.filter((r) => r.nextFollowUp && (M.daysSince(r.nextFollowUp) ?? 0) > 0).length, label: "Overdue follow-ups", tone: "rose", test: (r) => !!r.nextFollowUp && (M.daysSince(r.nextFollowUp) ?? 0) > 0 }] : (rs: LeadRow[]) => leadKpis(ctx.ws, rs);
   const stageCols = kanbanStages?.map((s, i) => ({ k: s, label: s, tone: (["lav", "sky", "peach", "butter", "mint"] as Tone[])[i % 5] }));
   const { onEdit, modal } = useLeadEditor(ctx, toast);
-  return <><TablePage pid={pid} rows={rows} filters={filters} kpis={kpis} trail={trail} persistFilters={persistFilters} table={(shown, q) => <DataTable<LeadRow> id={pid} rows={groupLeadsByProduct(shown)} q={q} cols={cols} hidden={hiddenWithCustom(ctx.ws)} group={group ?? null} sort={sort ?? null} frozen={2} views={["table", "kanban", "cards", "calendar"]}
+  const List = server ? ServerLeadList : TablePage<LeadRow>;
+  return <><List list={server ?? "unassigned"} pid={pid} rows={rows} filters={filters} kpis={kpis} trail={trail} persistFilters={persistFilters} initialQ={initialQ} table={(shown, q) => <DataTable<LeadRow> id={pid} rows={groupLeadsByProduct(shown)} q={q} cols={cols} hidden={hiddenWithCustom(ctx.ws)} group={group ?? null} sort={sort ?? null} frozen={2} views={["table", "kanban", "cards", "calendar"]}
     kanban={stageCols ? { key: (r) => r.stage, cols: stageCols, onMove: (r, s) => { const st = ctx.ws.products.find((p) => p.code === r.product)?.stages.find((x) => x.name === s); if (st) leadEditor(ctx, toast)([r], { k: "stageId", label: "Stage" }, st.id).then(() => ctx.patchRows([r.id], { stage: s, stageId: st.id })); } } : { key: (r) => r.bucket, cols: BUCKETS.map((b) => ({ k: b.key, label: b.label, tone: b.tone })) }}
     calendarKey={(r) => r.nextFollowUp} rowTone={leadTone} onOpen={(r, list) => ctx.openLead(r, list)} onEdit={onEdit} bulk={leadBulk(ctx, toast, setWa)} bulkExtra={leadBulkAddValue(ctx, toast)} dupeKey={(r) => r.phone} exportName={pid} card={leadCard(ctx.ws)}
     detail={{ count: (r) => r.extraContacts, rows: (r) => r.extraRows }} detail2={{ count: (r) => r.extraProducts.length, rows: (r) => r.extraProducts, col: "product" }} />} />
     {wa && <ShareWhatsApp title="Message to selected leads" text="" onClose={() => setWa(null)} />}{modal}</>;
+}
+
+/* ---------- a lead list whose filters, search and counts run in the database (plan step 3) ----------
+ * Same chips, counts and table as TablePage, but each change asks the server (v2LeadList) for the matching
+ * leads: the first 200 come at once, then more in pages of 200, up to LIST_MAX. Counts are for every matching
+ * lead, not only the loaded ones. "Data hygiene" (filter and count) still runs over the loaded rows. */
+const LIST_MAX = 2000, LIST_PAGE = 200;
+function ServerLeadList({ list, pid, filters, kpis, table, trail, initialQ }: { list: LeadListQuery["list"]; pid: string; rows: LeadRow[]; filters: FilterDef<LeadRow>[]; kpis?: (rows: LeadRow[]) => Kpi<LeadRow>[]; table: (rows: LeadRow[], q: string) => ReactNode; trail?: ReactNode; persistFilters?: boolean; initialQ?: string }) {
+  const { ws } = useCrm();
+  const [f, setF] = useState<FilterState>({}); const [q, setQ] = useState(initialQ ?? ""); const [k, setK] = useState<string | null>(null);
+  const [dq, setDq] = useState(initialQ ?? "");
+  useEffect(() => { const t = setTimeout(() => setDq(q), 350); return () => clearTimeout(t); }, [q]);
+  const wire = useMemo(() => { const o: Record<string, ListFilterValue> = {}; for (const [key, v] of Object.entries(f)) if (key !== "hyg") o[key] = v instanceof Set ? [...v] : v; return o; }, [f]);
+  // A kanban page's stage chips (st0, st1, ...) go to the database by stage name.
+  const stageLabel = k && /^st\d+$/.test(k) ? (kpis ? kpis([]) : []).find((x) => x.k === k)?.label ?? "" : null;
+  const serverKpi = k && k !== "hyg" ? (stageLabel != null ? "stage:" + stageLabel : k) : null;
+  const key = JSON.stringify([ws.generatedAt, list, wire, serverKpi, dq.trim()]);
+  const [state, setState] = useState<{ key: string; rows: LeadRow[]; counts: LeadListCounts | null; done: boolean; failed: boolean }>({ key: "", rows: [], counts: null, done: false, failed: false });
+  const [shownCounts, setShownCounts] = useState<LeadListCounts | null>(null);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      let offset: number | null = 0; let acc: LeadRow[] = []; let counts: LeadListCounts | null = null;
+      while (live && offset != null && acc.length < LIST_MAX) {
+        const page: Awaited<ReturnType<typeof v2LeadList>> = await v2LeadList({ list, f: wire, kpi: serverKpi, q: dq, offset, limit: LIST_PAGE });
+        if (!live) return;
+        if (page.counts) { counts = page.counts; if (!serverKpi) setShownCounts(page.counts); }
+        acc = [...acc, ...page.rows]; offset = page.next;
+        setState({ key, rows: acc, counts, done: offset == null || acc.length >= LIST_MAX, failed: false });
+      }
+    })().catch(() => { if (live) setState((cur) => ({ ...cur, key, done: true, failed: true })); });
+    return () => { live = false; };
+  }, [key, list, wire, serverKpi, dq]);
+  useEffect(() => {
+    const f = (e: Event) => { const { ids, patch } = (e as CustomEvent<{ ids: string[]; patch: Partial<LeadRow> }>).detail; setState((cur) => ({ ...cur, rows: cur.rows.map((r) => (ids.includes(r.id) ? { ...r, ...patch } : r)) })); };
+    window.addEventListener("crm2:rows-patched", f); return () => window.removeEventListener("crm2:rows-patched", f);
+  }, []);
+  const cur = state.key === key ? state : { rows: [] as LeadRow[], counts: null, done: false, failed: false };
+  // Choices for each chip come from the CRM's own lists, since only part of the leads is loaded.
+  const defs = useMemo(() => filters.map((d): FilterDef<LeadRow> => {
+    if (d.k === "product") return { ...d, opts: () => [...ws.products.map((p) => ({ v: p.code, l: displayProductCode(p.code) })), { v: "UNCATEGORIZED", l: displayProductCode("UNCATEGORIZED") }] };
+    if (d.k === "stage") return { ...d, opts: () => [...new Set(ws.products.flatMap((p) => p.stages.map((x) => x.name)))].sort().map((v) => ({ v, l: v })) };
+    if (d.k === "resolution") return { ...d, opts: () => [...[...new Set(ws.resolutions.map((r) => r.name))].sort().map((v) => ({ v, l: v })), { v: "Not called", l: "Not called" }] };
+    if (d.k === "source") return { ...d, opts: () => (shownCounts?.sources ?? []).map((v) => ({ v, l: cap(v) })) };
+    if (d.k === "amb") return { ...d, opts: () => [...ws.people.filter((p) => p.roles.includes("ambassador")).map((p) => ({ v: p.name, l: p.name })).sort((a, b) => a.l.localeCompare(b.l)), { v: "None", l: "None" }] };
+    return d;
+  }), [filters, ws, shownCounts]);
+  const hyg = f.hyg instanceof Set && f.hyg.size ? applyFilters(cur.rows, filters.filter((d) => d.k === "hyg"), { hyg: f.hyg }) : cur.rows;
+  // The count chips: the same chips as before, with counts for every matching lead from the database.
+  const c = shownCounts;
+  const kp = (kpis ? kpis(hyg) : []).map((x) => {
+    if (!c || x.k === "hyg") return { ...x, test: undefined };
+    const n = x.k === "all" ? c.rows : x.k === "overdue" ? c.overdue : x.k === "uncalled" ? c.uncalled : /^st\d+$/.test(x.k) ? c.stages[x.label] ?? 0 : c.buckets[x.k] ?? 0;
+    return { ...x, n, test: undefined };
+  });
+  const kk = kp.find((x) => x.k === k);
+  const shown = k === "hyg" ? hyg.filter((r) => ["followup", "negotiation", "closing"].includes(r.bucket) && M.missingFields(ws, r).length > 0) : hyg;
+  const total = cur.counts?.rows ?? 0;
+  const fmt = (v: number) => v.toLocaleString("en-IN");
+  const note = cur.failed ? "Some leads couldn't load. Refresh to try again."
+    : !cur.counts && !cur.done ? "Loading…"
+    : cur.rows.length < total ? (cur.done ? `Showing the newest ${fmt(cur.rows.length)} of ${fmt(total)}. Use filters or search to narrow it down.` : `Loading ${fmt(cur.rows.length)} of ${fmt(total)}…`) : "";
+  return <><FilterBar defs={defs} rows={cur.rows} state={f} setState={setF} q={q} setQ={setQ} trail={<>{trail}{note && <span style={{ color: "var(--muted)", fontSize: 12 }}>{note}</span>}</>} />
+    {kp.length > 0 && <KpiBar kpis={kp} active={kk ? k : null} onPick={setK} />}<div key={pid} style={{ display: "contents" }}>{table(shown, "")}</div></>;
 }
 
 /* ---------- My Customized Leads: pick the data source, which filters/KPIs show, and which columns show —
@@ -134,12 +202,42 @@ const CL_SOURCES: { v: CustomSource["kind"]; l: string; hint: string }[] = [
   { v: "uncategorized", l: "Uncategorized", hint: "Leads with no product yet" },
   { v: "dnd", l: "Do Not Call", hint: "Lost / DND leads" },
 ];
-function rowsForCustomSource(ws: Workspace, live: LeadRow[], src: CustomSource): LeadRow[] {
+/** Unassigned Leads, loaded page by page (newest first) when a page needs them, instead of with the
+ * workspace: there can be many thousands. The first 200 come first so the page fills quickly; the rest load in
+ * the background, 1,000 at a time (each request repeats the setup queries, so bigger pages finish sooner),
+ * up to 20,000. `rows` grows as they arrive. Starts again after a workspace refresh (e.g. once a lead is assigned).
+ * Filters, search and counts still run over the loaded rows until they move to the server (plan step 3). */
+const UNASSIGNED_MAX = 20000;
+function useUnassignedRows(enabled: boolean) {
+  const { ws } = useCrm();
+  const key = ws.generatedAt;
+  const [state, setState] = useState<{ key: string; rows: LeadRow[]; done: boolean; failed: boolean }>({ key: "", rows: [], done: false, failed: false });
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    (async () => {
+      let from: number | null = 0; let acc: LeadRow[] = [];
+      while (live && from != null && acc.length < UNASSIGNED_MAX) {
+        const page: { rows: LeadRow[]; next: number | null } = await v2UnassignedLeadsPage(from, from === 0 ? 200 : 1000);
+        if (!live) return;
+        acc = [...acc, ...page.rows]; from = page.next;
+        setState({ key, rows: acc, done: from == null || acc.length >= UNASSIGNED_MAX, failed: false });
+      }
+    })().catch(() => { if (live) setState((cur) => ({ ...cur, key, done: true, failed: true })); });
+    return () => { live = false; };
+  }, [enabled, key]);
+  return state.key === key ? state : { key, rows: [] as LeadRow[], done: false, failed: false };
+}
+function UnassignedLeadsPage() {
+  // Filters, search and counts run in the database (plan step 3), so every unassigned lead can be found.
+  return <LeadPage pid="sales-unassigned" rows={[]} sort={{ k: "createdAt", dir: -1 }} server="unassigned" />;
+}
+function rowsForCustomSource(ws: Workspace, live: LeadRow[], src: CustomSource, unassigned: LeadRow[]): LeadRow[] {
   // "none" is the default, un-customized state — blank until the user actually picks a source.
   if (src.kind === "none") return [];
   if (src.kind === "focus") return live.filter((r) => r.focusedOn === indiaToday());
   if (src.kind === "team") return live.filter((r) => !!r.owner);
-  if (src.kind === "unassigned") return ws.unassignedRows;
+  if (src.kind === "unassigned") return unassigned;
   if (src.kind === "ambassador") return [...ws.rows.filter((r) => r.ambassador), ...ws.ambassadorManagedRows];
   if (src.kind === "uncategorized") return ws.rows.filter((r) => r.product === "UNCATEGORIZED");
   if (src.kind === "dnd") return ws.rows.filter((r) => !M.isLive(r));
@@ -180,7 +278,8 @@ function CustomLeadsPage() {
     setTableGen((g) => g + 1);
   };
 
-  const rows = useMemo(() => rowsForCustomSource(ws, live, source), [ws, live, source]);
+  const unassigned = useUnassignedRows(source.kind === "unassigned");
+  const rows = useMemo(() => rowsForCustomSource(ws, live, source, unassigned.rows), [ws, live, source, unassigned.rows]);
   const filters = useMemo(() => allFilters.filter((f) => filterKeys.includes(f.k)), [allFilters, filterKeys]);
   const kpis = (rs: LeadRow[]) => leadKpis(ws, rs).filter((k) => kpiKeys.includes(k.k));
   const { onEdit, modal } = useLeadEditor(ctx, toast);
@@ -252,21 +351,25 @@ export function PageBody({ mod, page }: { mod: string; page: string }) {
   const ctx = useCrm(); const { ws } = ctx; const live = ws.rows.filter(M.isLive);
   if (CLASSIC[page]) { const [href, label] = CLASSIC[page]; return <Center tone="slate" icon="ext" title={label} text="This screen is unchanged and keeps working in the classic CRM (same login, same data)."><a className="btn red" href={href}><Icon n="ext" s="s" /> Open {label}</a></Center>; }
   if (mod === "sales") {
-    if (page === "leads") return <LeadPage pid="sales-leads" rows={live.filter((r) => r.product !== "UNCATEGORIZED")} sort={{ k: "score", dir: -1 }} />;
-    if (page === "focus-leads") return <LeadPage pid="sales-focus" rows={live.filter((r) => r.focusedOn === indiaToday())} sort={{ k: "score", dir: -1 }} />;
-    if (page === "team") return <LeadPage pid="sales-team" rows={live.filter((r) => r.owner)} group="owner" />;
+    const isAmbassadorView = ws.roles.includes("ambassador") && !ws.roles.some((r) => r === "admin" || r === "sales_executive" || r === "sales_manager" || r === "consultant");
+    // Lead lists ask the database for the leads they show (plan step 3). An Ambassador's own few leads still
+    // come with the workspace, as before.
+    const srv = (list: string) => (isAmbassadorView ? undefined : list);
+    if (page === "leads") return <LeadPage pid="sales-leads" rows={isAmbassadorView ? live.filter((r) => r.product !== "UNCATEGORIZED") : []} sort={{ k: "score", dir: -1 }} server={srv("leads")} />;
+    if (page === "focus-leads") return <LeadPage pid="sales-focus" rows={isAmbassadorView ? live.filter((r) => r.focusedOn === indiaToday()) : []} sort={{ k: "score", dir: -1 }} server={srv("focus")} />;
+    if (page === "team") return <LeadPage pid="sales-team" rows={isAmbassadorView ? live.filter((r) => r.owner) : []} group="owner" server={srv("team")} />;
     if (page === "custom-leads") return <CustomLeadsPage />;
     if (page === "unassigned") {
       const isAmbassadorOnly = ws.roles.includes("ambassador") && !ws.roles.some((r) => r === "admin" || r === "sales_executive" || r === "sales_manager" || r === "consultant");
-      return isAmbassadorOnly ? <LeadPage pid="sales-leads" rows={live.filter((r) => r.product !== "UNCATEGORIZED")} sort={{ k: "score", dir: -1 }} /> : <LeadPage pid="sales-unassigned" rows={ws.unassignedRows} sort={{ k: "createdAt", dir: -1 }} />;
+      return isAmbassadorOnly ? <LeadPage pid="sales-leads" rows={live.filter((r) => r.product !== "UNCATEGORIZED")} sort={{ k: "score", dir: -1 }} /> : <UnassignedLeadsPage />;
     }
     if (page === "uncategorized") {
       const isAmbassadorOnly = ws.roles.includes("ambassador") && !ws.roles.some((r) => r === "admin" || r === "sales_executive" || r === "sales_manager" || r === "consultant");
-      return isAmbassadorOnly ? <LeadPage pid="sales-leads" rows={live.filter((r) => r.product !== "UNCATEGORIZED")} sort={{ k: "score", dir: -1 }} /> : <LeadPage pid="sales-uncat" rows={ws.rows.filter((r) => r.product === "UNCATEGORIZED")} />;
+      return isAmbassadorOnly ? <LeadPage pid="sales-leads" rows={live.filter((r) => r.product !== "UNCATEGORIZED")} sort={{ k: "score", dir: -1 }} /> : <LeadPage pid="sales-uncat" rows={[]} server="uncategorized" />;
     }
-    if (page === "follow-ups") return <LeadPage pid="sales-fu" rows={live.filter((r) => r.nextFollowUp)} group="nextFollowUp" sort={{ k: "nextFollowUp", dir: 1 }} />;
-    if (page.startsWith("product-")) { const code = page.slice(8); const p = ws.products.find((x) => x.code === code); return <LeadPage key={page} pid={"sales-" + page} rows={code === "ALL" ? live : live.filter((r) => r.product === code)} kanbanStages={p?.stages.map((s) => s.name)} />; }
-    if (page === "dnd") return <LeadPage pid="sales-dnd" rows={ws.rows.filter((r) => !M.isLive(r))} group="resolution" />;
+    if (page === "follow-ups") return <LeadPage pid="sales-fu" rows={isAmbassadorView ? live.filter((r) => r.nextFollowUp) : []} group="nextFollowUp" sort={{ k: "nextFollowUp", dir: 1 }} server={srv("follow-ups")} />;
+    if (page.startsWith("product-")) { const code = page.slice(8); const p = ws.products.find((x) => x.code === code); return <LeadPage key={page} pid={"sales-" + page} rows={isAmbassadorView ? (code === "ALL" ? live : live.filter((r) => r.product === code)) : []} server={srv("product:" + code)} kanbanStages={p?.stages.map((s) => s.name)} />; }
+    if (page === "dnd") return <LeadPage pid="sales-dnd" rows={isAmbassadorView ? ws.rows.filter((r) => !M.isLive(r)) : []} group="resolution" server={srv("dnd")} />;
     if (page === "calls") return <CallLog />;
     if (page === "activity") return null; // rendered as the Activity Resolution dashboard by the shell
   }
@@ -280,6 +383,7 @@ export function PageBody({ mod, page }: { mod: string; page: string }) {
   if (mod === "lms") return <LmsApp page={page || lmsNav(ws)[0]?.id || ""} />;
   if (mod === "marketing" && page === "give-and-ask") return <GiveAskApp embedded />;
   if (mod === "marketing" && page.startsWith("wa-")) return <WhatsAppApp section={page.slice(3) as WaSection} onGo={(s) => ctx.go({ module: "marketing", page: "wa-" + s })} />;
+  if (mod === "marketing-kpi") return <MarketingManagerFrame />;
   if (mod === "admin" && page === "targets") return <TargetsSetup />;
   if (mod === "admin" && page === "users") return <AdminUsersPage />;
   if (mod === "admin" && page === "marketplace") return <AdminMarketplacePage />;

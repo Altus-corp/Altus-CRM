@@ -6,7 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { DASHES, DEFAULT_DASH, PERIODS, dashesFor, modulesFor, primaryRole } from "@/app/lib/crm2/config";
 import * as M from "@/app/lib/crm2/metrics";
 import type { LeadRow, Workspace } from "@/app/lib/crm2/types";
-import { refreshWorkspace, v2ClaimLead, v2CreateAmbassadorLead, v2CreateLead } from "@/app/crm/actions";
+import { refreshWorkspace, v2ClaimLead, v2CreateAmbassadorLead, v2CreateLead, v2LeadRowsFor } from "@/app/crm/actions";
+import { isLiteRoute } from "@/app/lib/crm2/lite-routes";
 import { signOut } from "@/app/dashboard/actions";
 import { CrmCtx, useCrm, type Ctx, type Route } from "./context";
 import { TableQCtx } from "./DataTable";
@@ -14,6 +15,7 @@ import { DashboardBody, ListWin, type DX } from "./dashboards";
 import { FilterBar } from "./bars";
 import { LeadWindow } from "./LeadWindow";
 import { PageBody, lmsNav, sidebar } from "./pages";
+import { useSideMini } from "./side-pref";
 import { applyFilters, assignableOpts, canAssignOwner, leadFilters, ownerOpts, type FilterDef, type FilterState, type Kpi } from "./leads";
 import { BulkImportLeadsDialog } from "@/components/leads/admin-lead-import";
 import { displayProductCode } from "@/app/lib/product-display";
@@ -23,7 +25,8 @@ import { CardReviewStep, CardUploadStep, useCardScanState, type ScannedFields } 
 
 export function CrmApp({ initial, initialRoute }: { initial: Workspace; initialRoute: Route }) {
   const [portal, setPortal] = useState<HTMLElement | null>(null);
-  return <div className="crm2"><PortalCtx.Provider value={portal}><ToastHost><Shell initial={initial} initialRoute={initialRoute} /></ToastHost></PortalCtx.Provider><div ref={setPortal} /></div>;
+  // "crm-u" turns on the Marketing Manager look (app/crm/crm-unified.css); look only, nothing else changes.
+  return <div className="crm2 crm-u"><PortalCtx.Provider value={portal}><ToastHost><Shell initial={initial} initialRoute={initialRoute} /></ToastHost></PortalCtx.Provider><div ref={setPortal} /></div>;
 }
 
 function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Route }) {
@@ -32,7 +35,10 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
   // /crm/lms with no page opens this viewer's first LMS page, like /crm/dashboards opens their default dashboard.
   const [route, setRoute] = useState<Route>(() => (initialRoute.module === "lms" && !initialRoute.page ? { module: "lms", page: lmsNav(initial)[0]?.id ?? "" } : initialRoute)); const [product, setProduct] = useState("ALL"); const [period, setPeriod] = useState("today");
   const [lead, setLead] = useState<{ row: LeadRow; list: LeadRow[] } | null>(null); const [listWin, setListWin] = useState<{ title: string; rows: LeadRow[] } | null>(null);
-  const [focus, setFocus] = useState(false); const [sideMini, setSideMini] = useState(false); const [sheet, setSheet] = useState<null | "modules" | "sections">(null);
+  const [focus, setFocus] = useState(false); const [sheet, setSheet] = useState<null | "modules" | "sections">(null);
+  // Side menu closed to icons ("1") or open ("0"), shared with Marketing Manager (mm-src/components/shell.tsx).
+  const [sideMini, setSideMini] = useSideMini(false);
+  const toggleSide = () => setSideMini(!sideMini);
   const [addMode, setAddMode] = useState<null | "choose" | "scan" | "manual" | "details">(null);
   const [addPrefill, setAddPrefill] = useState<ScannedFields | null>(null);
   const [addDraft, setAddDraft] = useState<AddLeadDraft | null>(null);
@@ -46,6 +52,9 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
   const mods = modulesFor(ws.roles, ws.lms);
 
   const go = useCallback((r: Partial<Route> & { module: string }) => {
+    // Marketing Manager is its own full page (/marketing-manager), so its tab goes straight there.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    if (r.module === "marketing-kpi") { window.location.href = "/marketing-manager"; return; }
     const mod = r.module; const first = mod === "dashboards" ? DEFAULT_DASH[role] ?? dashesFor(ws.roles)[0]?.id ?? "ai" : r.page ?? (mod === "lms" ? lmsNav(ws)[0]?.id ?? "" : "");
     const page = r.page ?? first; const next = { module: mod, page };
     setRoute(next); setSheet(null); window.history.pushState(null, "", `/crm/${mod}/${page}`);
@@ -54,12 +63,27 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
   // navigating away — openLead pushes a synthetic history entry for exactly this, and closeLead below
   // pops it again on any other way of closing (X, Escape, backdrop) so Back still works normally afterwards.
   useEffect(() => { const f = () => { if (lead) { setLead(null); return; } const [, , m, p] = location.pathname.split("/"); if (m) setRoute({ module: m, page: p ?? "" }); }; addEventListener("popstate", f); return () => removeEventListener("popstate", f); }, [lead]);
-  const refresh = useCallback(async () => { try { setWs(await refreshWorkspace()); toast("Data refreshed"); } catch { toast("Refresh failed"); } }, [toast]);
-  useEffect(() => { const t = setInterval(() => { refreshWorkspace().then(setWs).catch(() => {}); }, 5 * 60_000); return () => clearInterval(t); }, []);
-  const patchRows = useCallback((ids: string[], patch: Partial<LeadRow>) => setWs((w) => ({ ...w, rows: w.rows.map((r) => (ids.includes(r.id) ? { ...r, ...patch } : r)) })), []);
+  // A refresh keeps the workspace's kind: without the lead rows while only lead lists have been open.
+  const isFull = ws.full !== false;
+  const refresh = useCallback(async () => { try { setWs(await refreshWorkspace({ lite: !isFull })); toast("Data refreshed"); } catch { toast("Refresh failed"); } }, [toast, isFull]);
+  useEffect(() => { const t = setInterval(() => { refreshWorkspace({ lite: !isFull }).then(setWs).catch(() => {}); }, 5 * 60_000); return () => clearInterval(t); }, [isFull]);
+  // Pages other than the lead lists work over every lead, so they load the rest of the workspace first.
+  const [wantFull, setWantFull] = useState(false);
+  const ensureFull = useCallback(() => setWantFull(true), []);
+  const needFull = !isFull && (wantFull || !isLiteRoute(route.module, route.page));
+  useEffect(() => {
+    if (!needFull) return; let live = true;
+    refreshWorkspace().then((w) => { if (live) setWs(w); }).catch(() => { if (live) toast("Some data couldn't load. Refresh to try again."); });
+    return () => { live = false; };
+  }, [needFull, toast]);
+  // A list that loads its leads from the database (pages.tsx ServerLeadList) keeps its own rows, so it hears
+  // about each edit too (event "crm2:rows-patched").
+  const patchRows = useCallback((ids: string[], patch: Partial<LeadRow>) => { setWs((w) => ({ ...w, rows: w.rows.map((r) => (ids.includes(r.id) ? { ...r, ...patch } : r)) }));
+    const fix = (r: LeadRow) => (ids.includes(r.id) ? { ...r, ...patch } : r);
+    setLead((cur) => (cur ? { row: fix(cur.row), list: cur.list.map(fix) } : cur)); window.dispatchEvent(new CustomEvent("crm2:rows-patched", { detail: { ids, patch } })); }, []);
   const openLead = useCallback((row: LeadRow, list?: LeadRow[]) => { history.pushState({ crmLead: true }, "", location.pathname); setLead({ row, list: list ?? [row] }); }, []);
   const closeLead = useCallback(() => { setLead(null); if (history.state?.crmLead) history.back(); }, []);
-  const ctx: Ctx = { ws, role, canEdit, product, setProduct, period, setPeriod, route, go, openLead, patchRows, refresh };
+  const ctx: Ctx = { ws, role, canEdit, product, setProduct, period, setPeriod, route, go, openLead, patchRows, refresh, ensureFull };
 
   const mod = mods.find((m) => m.id === route.module) ?? mods[0];
   const items = sidebar(ctx, mod.id);
@@ -74,20 +98,24 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
     <ModuleBar mods={mods} cur={mod.id} onPick={(id) => { const m = mods.find((x) => x.id === id)!; if (m.ext) window.open(m.ext, "_blank", "noopener"); else go({ module: id }); }} />
     <div className="m-top"><button className="mmod" onClick={() => setSheet("modules")}><Icon n={mod.icon} />{mod.label}<Icon n="chevd" s="s" /></button><span style={{ flex: 1 }} /><button className="btn sm" onClick={() => setSheet("sections")}><Icon n="list" s="s" /> {items.length} sections</button><AccountMenu /></div>
     <div className="body">
-      <aside className={`side ${sideMini ? "mini" : ""}`}><div className="side-h"><span className="mark"><Icon n={mod.icon} /></span><b>{mod.label.toUpperCase()}</b></div>
+      {/* The open/close button sits at the menu's top left; the choice is kept in this browser and shared with
+          Marketing Manager's side menu. */}
+      <aside className={`side ${sideMini ? "mini" : ""}`}><div className="side-h"><button type="button" className="side-tg" title={sideMini ? "Expand menu" : "Collapse menu"} aria-label={sideMini ? "Expand menu" : "Collapse menu"} aria-expanded={!sideMini} onClick={toggleSide}><Icon n={sideMini ? "menu" : "chevl"} /></button><span className="mark"><Icon n={mod.icon} /></span><b>{mod.label}</b></div>
         <nav className="nav"><Nav items={items} cur={route.page} pick={(id) => go({ module: mod.id, page: id })} /></nav>
-        <div className="side-f"><button className="ni" onClick={() => setSideMini((x) => !x)}><Icon n={sideMini ? "chevr" : "chevl"} /><span className="nl">Collapse menu</span></button><Link className="ni" href="/dashboard"><Icon n="ext" /><span className="nl">Classic CRM</span></Link></div></aside>
+        <div className="side-f"><Link className="ni" href="/dashboard"><Icon n="ext" /><span className="nl">Classic CRM</span></Link></div></aside>
       <main className="main">
         <TitleBar title={title} module={mod.label} focus={focus} setFocus={setFocus} onAdd={canAddLead && mod.id !== "admin" && mod.id !== "control" ? () => setAddMode("choose") : undefined} />
         {ws.warnings.length > 0 && <div className="sample" style={{ flex: "none" }}>{ws.warnings.join(" · ")}</div>}
-        {isDash ? <DashArea key={dashId} dashId={dashId} lockDash={mod.id !== "dashboards"} onList={(t, r) => setListWin({ title: t, rows: r })} /> : <PageBody mod={mod.id} page={route.page} />}
+        {/* An open lead shows here, in place of the page (which stays loaded underneath, so its filters and scroll
+            are kept), or full screen; see LeadWindow. */}
+        <div className="crm-pagebody">{ws.full === false && !isLiteRoute(route.module, route.page) ? <div style={{ padding: 40, textAlign: "center", color: "var(--muted)", fontSize: 13 }}>Loading…</div> : isDash ? <DashArea key={dashId} dashId={dashId} lockDash={mod.id !== "dashboards"} onList={(t, r) => setListWin({ title: t, rows: r })} /> : <PageBody mod={mod.id} page={route.page} />}</div>
+        {lead && <LeadWindow row={lead.row} list={lead.list} onClose={closeLead} onNav={(row) => setLead({ row, list: lead.list })} />}
       </main></div>
     <nav className="mnav">{mobileTabs(role).map(([m, p, ic, l]) => <button key={l} className={route.module === m && (!p || route.page === p) ? "on" : ""} onClick={() => (m === "more" ? setSheet("modules") : go({ module: m, page: p || undefined }))}><Icon n={ic} s="l" />{l}</button>)}</nav>
     {canAddLead && <button className="fab" onClick={() => setAddMode("choose")}><Icon n="plus" /></button>}
     {sheet === "modules" && <Win small title="Modules" onClose={() => setSheet(null)}><div className="win-b" style={{ padding: 12 }}><div className="modgrid">{mods.map((m) => <button key={m.id} className={m.id === mod.id ? "on" : ""} onClick={() => (m.ext ? window.open(m.ext, "_blank", "noopener") : go({ module: m.id }))}><Icon n={m.icon} s="l" />{m.label}{m.soon && <span className="soon">SOON</span>}</button>)}</div>
       <div className="install" style={{ marginTop: 14 }}><Icon n="download" /><div><b>Install on your phone</b><div style={{ opacity: 0.75 }}>Open this link in Chrome / Safari → Share → &ldquo;Add to Home Screen&rdquo;.</div></div></div></div></Win>}
     {sheet === "sections" && <Win small title={`${mod.label} · sections`} onClose={() => setSheet(null)}><div className="win-b seclist">{items.map((i) => <button key={i.id} onClick={() => go({ module: mod.id, page: i.id })} style={i.id === route.page ? { color: "var(--red)" } : undefined}><Icon n={i.icon ?? "chevr"} />{i.group ? <span style={{ color: "var(--muted)", fontWeight: 400 }}>{i.group} ›</span> : null}{i.label}{i.cnt != null && <span style={{ marginLeft: "auto", color: "var(--muted)" }}>{fmt(i.cnt)}</span>}</button>)}</div></Win>}
-    {lead && <LeadWindow row={lead.row} list={lead.list} onClose={closeLead} onNav={(row) => setLead({ row, list: lead.list })} />}
     {listWin && <ListWin title={listWin.title} rows={listWin.rows} onClose={() => setListWin(null)} />}
     {addMode === "choose" && <AddLeadChoose onClose={closeAdd} onManual={() => setAddMode("manual")} onUpload={() => setAddMode("scan")} />}
     {addMode === "scan" && <AddLeadScan onClose={closeAdd} onBack={() => setAddMode("choose")} onApply={(f) => { setAddPrefill(f); setAddMode("manual"); }} />}
@@ -145,7 +173,7 @@ function TitleBar({ title, module, focus, setFocus, onAdd }: { title: string; mo
     return () => { live = false; clearTimeout(t); };
   }, [qTrimmed]);
   const other = useMemo(() => { const s = q.trim().toLowerCase(); if (s.length < 2) return null; return { dashes: dashesFor(ws.roles).filter((d) => d.label.toLowerCase().includes(s)), people: ws.people.filter((p) => p.name.toLowerCase().includes(s)).slice(0, 4) }; }, [q, ws]);
-  const openHit = (r: GlobalLeadHit) => { pop.close(); const row = ws.rows.find((x) => x.id === r.assignmentId); if (row) ctx.openLead(row); else window.open(`/dashboard/leads?lead=${r.leadId}`, "_blank", "noopener"); };
+  const openHit = async (r: GlobalLeadHit) => { pop.close(); const row = ws.rows.find((x) => x.id === r.assignmentId) ?? (ws.full === false ? (await v2LeadRowsFor(r.leadId).catch(() => [])).find((x) => x.id === r.assignmentId) : undefined); if (row) ctx.openLead(row); else window.open(`/dashboard/leads?lead=${r.leadId}`, "_blank", "noopener"); };
   const claim = async (r: GlobalLeadHit, assigneeId?: string) => {
     const res = await v2ClaimLead(r.assignmentId, assigneeId); toast(res.message);
     if (res.ok) { setHitsFor((cur) => cur ? { ...cur, data: cur.data.map((h) => (h.assignmentId === r.assignmentId ? { ...h, assignedToId: assigneeId ?? ws.me, assignedToName: "You" } : h)) } : cur); ctx.refresh(); }
@@ -192,7 +220,8 @@ function TitleBar({ title, module, focus, setFocus, onAdd }: { title: string; mo
 /** Bell + avatar (with their popovers) — shared so mobile's .m-top row and desktop's .tbar can each show their own copy. */
 function AccountMenu() {
   const ctx = useCtx(); const { ws } = ctx; const pop = usePop();
-  const overdue = ws.rows.filter((r) => M.isLive(r) && r.nextFollowUp && (M.daysSince(r.nextFollowUp) ?? 0) > 0); const fresh = ws.rows.filter((r) => r.isNew);
+  // Without the lead rows, the counts come worked out from the database (Workspace.bell).
+  const overdue = ws.full === false ? { length: ws.bell?.overdue ?? 0 } : ws.rows.filter((r) => M.isLive(r) && r.nextFollowUp && (M.daysSince(r.nextFollowUp) ?? 0) > 0); const fresh = ws.full === false ? { length: ws.bell?.fresh ?? 0 } : ws.rows.filter((r) => r.isNew);
   return <div className="acct">
     <button className="ib" onClick={(e) => pop.open(e.currentTarget, "bell")}><Icon n="bell" />{fresh.length + overdue.length > 0 && <span className="dot">{fresh.length + overdue.length}</span>}</button>
     <button className="avatar" aria-label={ws.displayName} onClick={(e) => pop.open(e.currentTarget, "me")} style={ws.photos[ws.me] ? { backgroundImage: `url(${ws.photos[ws.me]})`, backgroundSize: "cover", backgroundPosition: "center", color: "transparent" } : undefined}>{ws.displayName.split(" ").map((x) => x[0]).slice(0, 2).join("").toUpperCase()}</button>
