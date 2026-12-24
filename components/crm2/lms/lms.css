@@ -389,3 +389,49 @@
 .crm2 .lms .lms-ans .o{padding:1px 0;color:var(--ink-2)}
 .crm2 .lms .lms-ans .o.c{color:#1D6146;font-weight:600}
 .crm2 .lms .lms-ans .o.p:not(.c){color:#8E2A40;text-decoration:line-through}
+
+/* ---------- dashboards (phase 8 · A10, M1, M2, Z8) ---------- */
+.crm2 .lms .lms-stack{display:flex;flex-direction:column;gap:10px;min-width:0}
+.crm2 .lms .lt th.r,.crm2 .lms .lt td.r{text-align:right;white-space:nowrap}
+.crm2 .lms .lt tr.me td{background:var(--red-50)}
+.crm2 .lms .lt tr.click{cursor:pointer}
+.crm2 .lms .lt tr.click:hover td{background:var(--line-2)}
+.crm2 .lms .lt tr.sub td{background:#FAFAFB;font-size:12px}
+.crm2 .lms .lms-mbar.wide{display:block;width:100%;margin:6px 0 0}
+.crm2 .lms .lms-dl .row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-top:1px solid var(--line-2)}
+.crm2 .lms .lms-dl .row:first-child{border-top:0}
+.crm2 .lms .lms-dl .no{flex:none;width:28px;height:28px;border-radius:50%;background:var(--red-50);color:var(--red);font-weight:800;font-size:12px;display:grid;place-items:center}
+.crm2 .lms .lms-dl .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.crm2 .lms .lms-dl .tx span{color:var(--muted);font-size:12px}
+.crm2 .lms .lms-needs{display:flex;flex-direction:column}
+.crm2 .lms .lms-needs .need{display:flex;align-items:center;gap:10px;padding:9px 12px;border:0;border-top:1px solid var(--line-2);background:#fff;text-align:left;cursor:pointer;color:var(--ink)}
+.crm2 .lms .lms-needs .need:first-child{border-top:0}
+.crm2 .lms .lms-needs .need:hover{background:var(--line-2)}
+.crm2 .lms .lms-needs .ic-c{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--line-2);color:var(--ink-2)}
+.crm2 .lms .lms-needs .need.call .ic-c{background:#FBE8EC;color:#8E2A40}
+.crm2 .lms .lms-needs .need.nudge .ic-c{background:#FFF3D6;color:#7A5300}
+.crm2 .lms .lms-needs .need.new_video .ic-c{background:#E6F0FB;color:#1F4E89}
+.crm2 .lms .lms-needs .need.learning .ic-c,.crm2 .lms .lms-needs .need.reminder .ic-c{background:#E4F4EC;color:#1D6146}
+.crm2 .lms .lms-needs .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;font-size:12.5px}
+.crm2 .lms .lms-needs .tx span{color:var(--muted);font-size:11.5px}
+.crm2 .lms .lms-stages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:12px}
+.crm2 .lms .lms-stages button{border:1px solid var(--line);border-radius:10px;background:#fff;padding:12px;text-align:left;cursor:pointer}
+.crm2 .lms .lms-stages button b{display:block;font-size:24px;line-height:1.1}
+.crm2 .lms .lms-stages button span{color:var(--muted);font-size:12px}
+.crm2 .lms .lms-stages button:hover{border-color:var(--red)}
+.crm2 .lms .lms-blocks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.crm2 .lms .lms-blocks .kv{display:flex;justify-content:space-between;gap:10px;padding:7px 12px;border-top:1px solid var(--line-2);font-size:12.5px}
+.crm2 .lms .lms-blocks .kv:first-of-type{border-top:0}
+.crm2 .lms .lms-blocks .kv b{white-space:nowrap}
+.crm2 .lms .lms-blocks .kv.click{cursor:pointer}
+.crm2 .lms .lms-blocks .kv.click:hover{background:var(--line-2)}
+.crm2 .lms .lms-mx td.c{text-align:center;padding:4px}
+.crm2 .lms .lms-mx td.c button{min-width:30px;border:0;border-radius:6px;padding:3px 6px;font-weight:700;cursor:pointer;background:var(--red-50);color:var(--red)}
+.crm2 .lms .lms-mx td.c button.hi{background:var(--red);color:#fff}
+.crm2 .lms .lms-mx th.c{text-align:center;white-space:nowrap}
+.crm2 .lms .lms-mx td.tot,.crm2 .lms .lms-mx th.tot{text-align:center;font-weight:700;background:#FAFAFB}
+.crm2 .lms .lms-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line-2)}
+.crm2 .lms .lms-filters select{height:30px;border:1px solid var(--line);border-radius:8px;padding:0 8px;background:#fff;font-size:12.5px;max-width:220px}
+.crm2 .lms .lms-num-btn{border:0;background:none;padding:0;color:var(--red);font-weight:700;cursor:pointer;text-decoration:underline dotted}
+@media (max-width:1100px){.crm2 .lms .lms-blocks{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:700px){.crm2 .lms .lms-stages{grid-template-columns:repeat(2,minmax(0,1fr))}}

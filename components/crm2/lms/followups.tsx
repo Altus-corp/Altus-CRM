@@ -13,7 +13,7 @@ import { feedbackHover, feedbackText, waUrl } from "@/app/lib/lms/sharing-types"
 import { useCrm } from "../context";
 import { dialLead } from "../leads";
 import { Icon, Pill, Tiles, Win, fdate, fdt, useToast } from "../ui";
-import { PageHead, downloadCsv } from "./parts";
+import { PageHead, downloadCsv, useHandoff } from "./parts";
 import { FeedbackPill, NotSetUp, openLeadById } from "./share-parts";
 import { RemindWin, type RemindTarget } from "./remind";
 
@@ -50,7 +50,8 @@ export function FollowUpsPage() {
 function FollowUps({ data, reload }: { data: FollowUpsView; reload: () => void }) {
   const ctx = useCrm(); const toast = useToast();
   const [now] = useState(() => Date.now());
-  const [tab, setTab] = useState<Tab>("new"); const [q, setQ] = useState("");
+  const hand = useHandoff("follow-ups");
+  const [tab, setTab] = useState<Tab>(() => (["new", "calls", "overdue", "escalated", "open", "coaching", "closed"].includes(hand.tab) ? (hand.tab as Tab) : "new")); const [q, setQ] = useState(hand.q ?? "");
   const [openId, setOpenId] = useState<string | null>(null);
   const [remind, setRemind] = useState<RemindTarget[] | null>(null);
   const [started, setStarted] = useState<Set<string>>(() => new Set());

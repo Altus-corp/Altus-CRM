@@ -2,7 +2,7 @@
 // Small building blocks shared by the LMS content screens (learning content, demo video manager):
 // the page header, a checkbox, a tag input, status pills, the video/thumbnail box with CDN upload,
 // the change history list and CSV export. Styling lives in lms.css.
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cleanMediaUrl, fmtLen, type ContentLogRow } from "@/app/lib/lms/content-types";
 import { Icon, Pill, fdt, useToast } from "../ui";
 import { frameFromFile, mediaProblem, readVideoLength, uploadLmsMedia } from "./media";
@@ -164,4 +164,26 @@ export function downloadCsv(name: string, header: string[], rows: (string | numb
 export function NotReady({ message }: { message?: string }) {
   return <div className="card grow"><div className="empty"><Icon n="db" s="l" /><div style={{ marginTop: 8, fontWeight: 700, color: "var(--ink)" }}>LMS content is not set up yet</div>
     <div style={{ marginTop: 4 }}>{message ?? "Run supabase/migrations/20261223_lms_content.sql in the Supabase SQL Editor, then refresh."}</div></div></div>;
+}
+
+/* ---------- opening another LMS page already filtered (dashboards, phase 8) ---------- */
+// A dashboard card opens its list with a filter set (e.g. My shares → Not opened). The filter travels in
+// sessionStorage for the one page it is meant for, and is cleared once that page has read it.
+const handoffKey = (page: string) => `lms-filter:${page}`;
+export function goFiltered(go: (r: { module: string; page: string }) => void, page: string, filter: Record<string, string> = {}) {
+  try { sessionStorage.setItem(handoffKey(page), JSON.stringify(filter)); } catch { /* storage off: open unfiltered */ }
+  go({ module: "lms", page });
+}
+/** The filter another screen asked this page to open with ({} when none). */
+export function useHandoff(page: string): Record<string, string> {
+  const [f] = useState<Record<string, string>>(() => {
+    if (typeof window === "undefined") return {};
+    try { const v = JSON.parse(sessionStorage.getItem(handoffKey(page)) ?? "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
+  });
+  useEffect(() => { try { sessionStorage.removeItem(handoffKey(page)); } catch { /* nothing to clear */ } }, [page]);
+  return f;
+}
+/** Shares a short text summary through the phone's share sheet, else copies it. */
+export async function shareSummary(title: string, text: string, toast: (m: string) => void) {
+  try { if (navigator.share) { await navigator.share({ title, text }); return; } await navigator.clipboard.writeText(text); toast("Summary copied — paste it anywhere."); } catch { /* closed */ }
 }

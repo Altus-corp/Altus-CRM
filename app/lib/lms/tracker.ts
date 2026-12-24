@@ -44,7 +44,7 @@ async function assertSees(u: LmsUser, ambassadorId: string) {
 }
 
 /** Every active Ambassador (role ambassador, no staff role, not suspended), within `scope`. */
-async function ambassadorsIn(scope: Set<string> | null): Promise<string[]> {
+export async function ambassadorsIn(scope: Set<string> | null): Promise<string[]> {
   const db = lmsDb();
   let ids: string[];
   if (scope) ids = [...scope];

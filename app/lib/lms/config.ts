@@ -71,7 +71,7 @@ export type LmsRules = {
   notOpenedNudgeHours: number; nudgeCapDays: number;
   duplicateCredit: "first_introducer" | "latest_sender" | "existing_owner"; duplicateCreditDays: number;
   linkExpiryDays: number; maxPlaybackSpeed: number; dayCounting: "calendar" | "working";
-  showLeaderboard: boolean;
+  showLeaderboard: boolean; pathDays: number; pathTargetPct: number; followUpTargetPct: number;
 };
 export const DEFAULT_RULES: LmsRules = {
   watchPct: 90, upNext: 3, sequentialPath: true,
@@ -81,7 +81,7 @@ export const DEFAULT_RULES: LmsRules = {
   notOpenedNudgeHours: 48, nudgeCapDays: 3,
   duplicateCredit: "first_introducer", duplicateCreditDays: 90,
   linkExpiryDays: 30, maxPlaybackSpeed: 1.5, dayCounting: "calendar",
-  showLeaderboard: true,
+  showLeaderboard: true, pathDays: 30, pathTargetPct: 90, followUpTargetPct: 95,
 };
 
 type NumRule = { kind: "num"; min: number; max: number; step?: number; suffix: string };
@@ -110,6 +110,9 @@ export const RULE_DEFS: RuleDef[] = [
   { group: "Sharing", k: "duplicateCreditDays", label: "Credit window", hint: "First introducer keeps the credit for this long", kind: "num", min: 1, max: 365, suffix: "days" },
   { group: "Sharing", k: "linkExpiryDays", label: "Demo link expiry", hint: "A tracked link stops working after", kind: "num", min: 1, max: 365, suffix: "days" },
   { group: "Dashboards", k: "showLeaderboard", label: "Ambassador leaderboard", hint: "Show the monthly leaderboard on the Ambassador dashboard", kind: "bool", on: "Shown", off: "Hidden" },
+  { group: "Dashboards", k: "pathDays", label: "Learning path should be done in", hint: "Days from joining by which an Ambassador should have watched the whole path", kind: "num", min: 1, max: 365, suffix: "days" },
+  { group: "Dashboards", k: "pathTargetPct", label: "Path complete target", hint: "Share of Ambassadors who should finish the path in time", kind: "num", min: 1, max: 100, suffix: "%" },
+  { group: "Dashboards", k: "followUpTargetPct", label: "Follow-up on time target", hint: "Share of demo follow-ups that should start before the escalation hours", kind: "num", min: 1, max: 100, suffix: "%" },
 ];
 
 export type LmsSettings = { access: LmsAccess; rules: LmsRules };
@@ -146,17 +149,23 @@ export type LmsPage = { id: string; label: string; icon: string; group?: string 
 const content = (r: LmsRole, a: LmsAccess) => accessOf(a, r, "content_rules") !== "none";
 const sharing = (r: LmsRole, a: LmsAccess) => accessOf(a, r, "demo_send") === "yes" || accessOf(a, r, "sent_counters") !== "none";
 const ALL_PAGES: (LmsPage & { show: (role: LmsRole, a: LmsAccess) => boolean })[] = [
+  { id: "dashboard", label: "Dashboard", icon: "dash", show: (r, a) => r === "ambassador" && accessOf(a, r, "my_learning") === "own" },
+  { id: "overview", label: "LMS overview", icon: "spark", show: (r) => r === "admin" },
+  { id: "team-learning", label: "Team learning", icon: "target", show: (r, a) => r !== "ambassador" && ["team", "full"].includes(accessOf(a, r, "staff_columns")) },
   { id: "follow-ups", label: "Demo follow-ups", icon: "flag", show: (r, a) => ["owned", "team", "full"].includes(accessOf(a, r, "demo_leads")) },
   { id: "learning-tracker", label: "Ambassador learning", icon: "users", show: (r, a) => accessOf(a, r, "staff_columns") !== "none" },
   { id: "my-learning", label: "My learning", icon: "cap", show: (r, a) => accessOf(a, r, "my_learning") === "own" },
   { id: "demo-videos", label: "Demo videos", icon: "megaphone", show: sharing },
   { id: "my-shares", label: "My shares", icon: "send", show: sharing },
+  { id: "demo-analytics", label: "Demo analytics", icon: "trend", show: (r, a) => r !== "ambassador" && ["own_team", "team", "full"].includes(accessOf(a, r, "sent_counters")) },
   { id: "learning", label: "Learning content", icon: "video", show: content },
   { id: "demo-manager", label: "Demo video manager", icon: "play", show: content },
   { id: "feedback-forms", label: "Feedback forms", icon: "list", show: content },
+  { id: "nurture", label: "Nurture series", icon: "layers", show: content },
+  { id: "templates", label: "Message templates", icon: "mail", show: content },
   { id: "rules", label: "LMS rules", icon: "shield", show: content },
 ];
-const BUILT = new Set(["follow-ups", "learning-tracker", "my-learning", "demo-videos", "my-shares", "learning", "demo-manager", "feedback-forms", "rules"]);
+const BUILT = new Set(["dashboard", "overview", "team-learning", "demo-analytics", "follow-ups", "learning-tracker", "my-learning", "demo-videos", "my-shares", "learning", "demo-manager", "feedback-forms", "nurture", "templates", "rules"]);
 
 export function lmsPages(role: LmsRole | null, access: LmsAccess): LmsPage[] {
   if (!role) return [];

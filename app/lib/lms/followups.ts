@@ -209,6 +209,25 @@ export async function loadFollowUps(u: LmsUser): Promise<FollowUpsView> {
   return { scope: levelOf(u, "demo_leads"), me: u.userId, rows: mine, stats: await statsOf(mine, rules.followUpEscalationHours), learning: null, rules: { redHours: rules.newFollowUpRedHours, escalationHours: rules.followUpEscalationHours, callHours: rules.callRequestedHours, followUpHour: rules.followUpHour } };
 }
 
+/** For the dashboards (phase 8): every open item plus every item opened since `since`, in the caller's
+ * "Demo leads" scope, with the same started / escalated rules as the list above. */
+export async function followUpRowsSince(u: LmsUser, since: string): Promise<FollowUpRow[]> {
+  const people = await peopleFor(u);
+  const items: Raw[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await lmsDb().from("lms_followups").select("*").or(`status.eq.open,created_at.gte."${since}"`).order("created_at", { ascending: false }).range(from, from + 999);
+    if (isMissingTable(error)) throw new SalesNotReady();
+    if (error) throw new Error("Follow-ups could not be read.");
+    const rows = (data ?? []) as Raw[];
+    items.push(...rows);
+    if (rows.length < 1000) break;
+  }
+  const rows = (await build(items)).filter((r) => visible(people, r.ownerId));
+  const now = Date.now(); const hours = u.settings.rules.followUpEscalationHours;
+  for (const r of rows) r.escalated = r.status === "open" && !r.startedAt && now - new Date(r.createdAt).getTime() > hours * HOUR;
+  return rows;
+}
+
 /** R1 bottom row: demo leads this month, how many were worked within the escalation hours, demo to meeting. */
 async function statsOf(rows: FollowUpRow[], hours: number): Promise<FollowUpStats> {
   const month = istDate(new Date()).slice(0, 7);

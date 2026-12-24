@@ -9,10 +9,11 @@ import { lmsMyShares, lmsNudge, lmsRenewShare, lmsStopShare } from "@/app/crm/lm
 import { CHANNEL_LABEL, feedbackHover, feedbackText, mailUrl, waUrl, type ShareRow, type SharesView } from "@/app/lib/lms/sharing-types";
 import { useCrm } from "../context";
 import { Icon, Pill, Tiles, Win, fdate, useToast } from "../ui";
-import { PageHead, downloadCsv } from "./parts";
+import { PageHead, downloadCsv, useHandoff } from "./parts";
 import { FeedbackPill, LeadStatePill, NotSetUp, openLeadById } from "./share-parts";
 
 type Tab = "all" | "notopened" | "opened" | "hot" | "meeting" | "won" | "lost";
+const TABS: Tab[] = ["all", "notopened", "opened", "hot", "meeting", "won", "lost"];
 type Nudge = { row: ShareRow; message: string; phone: string; email: string; subject: string; renew: boolean };
 
 export function MySharesPage() {
@@ -27,7 +28,8 @@ export function MySharesPage() {
 
 function Shares({ data, reload }: { data: SharesView; reload: () => void }) {
   const ctx = useCrm(); const toast = useToast();
-  const [tab, setTab] = useState<Tab>("all"); const [q, setQ] = useState("");
+  const hand = useHandoff("my-shares");
+  const [tab, setTab] = useState<Tab>(() => (TABS.includes(hand.tab as Tab) ? (hand.tab as Tab) : "all")); const [q, setQ] = useState(hand.q ?? "");
   const [busy, setBusy] = useState<string | null>(null); const [nudge, setNudge] = useState<Nudge | null>(null);
   const amb = data.isAmbassador; const staff = !amb;
   const rows = data.rows;

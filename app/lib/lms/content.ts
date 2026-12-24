@@ -34,7 +34,7 @@ export async function profileNames(ids: (string | null | undefined)[]) {
 }
 
 /* ---------- change log ---------- */
-export type LogEntity = "learning_video" | "demo_video" | "subject" | "feedback_form";
+export type LogEntity = "learning_video" | "demo_video" | "subject" | "feedback_form" | "nurture_series" | "message_template";
 export async function writeLog(entity: LogEntity, entityId: string, action: string, summary: string, by: string, changes: Record<string, [unknown, unknown]> = {}, version: number | null = null) {
   // The change itself is already saved; a failed log line must not undo it or show the admin an error.
   await lmsDb().from("lms_content_log").insert({ entity_type: entity, entity_id: entityId, action, summary, changes, version, changed_by: by });

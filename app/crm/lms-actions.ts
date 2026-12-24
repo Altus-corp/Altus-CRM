@@ -22,6 +22,14 @@ import { SalesNotReady, closeFollowUp, loadFollowUps, markStarted, openCoaching,
 import { allowAttempt, coachingNames, loadAttempts, loadTargetLog, loadTracker, sendReminders, setTarget } from "@/app/lib/lms/tracker";
 import { summarize, type AttemptsView, type CloseResult, type FollowUpInput, type FollowUpsView, type ReminderChannel, type ReminderResult, type TrackerView } from "@/app/lib/lms/sales-types";
 import { dismissReminder } from "@/app/lib/lms/learning";
+import { after } from "next/server";
+import {
+  NurtureNotReady, loadNurture, loadSeriesLog, loadTemplateLog, loadTemplates, saveSeries, saveTemplate, sendStepEmails, setSeriesStatus,
+  setTemplateStatus, stepSeriesId,
+} from "@/app/lib/lms/nurture";
+import type { NurtureOverview, NurtureSeriesInput, Template, TemplateInput } from "@/app/lib/lms/nurture-types";
+import { loadAmbDashboard, loadAnalytics, loadOverview, loadTeamLearning } from "@/app/lib/lms/dashboards";
+import { isPeriod, type AmbDashboard, type AnalyticsView, type Overview, type Period, type TeamLearning } from "@/app/lib/lms/dashboard-types";
 
 export type LmsResult = { ok: boolean; message: string };
 const fail = (e: unknown, fallback: string): LmsResult => ({ ok: false, message: e instanceof LmsError || e instanceof Error ? e.message : fallback });
@@ -385,4 +393,110 @@ export async function lmsCreateCoaching(ambassadorId: string, videoId: string, a
 export async function lmsDismissReminder(id: string, presetUser?: MobileUser): Promise<LmsResult> {
   try { const user = await requireLmsUser(presetUser); await dismissReminder(user.userId, String(id)); return { ok: true, message: "" }; }
   catch (e) { return fail(e, "Could not be saved."); }
+}
+
+/* ---------- nurture series and message templates (phase 7 · Z5, Z6) ---------- */
+// Opening needs "LMS content and rules" at View or Edit; saving, archiving and sending need Edit.
+const nurtureView = <T,>(e: unknown, fallback: string) => (e instanceof NurtureNotReady
+  ? { ok: true, ready: false, data: null as T | null, message: e.message, canEdit: false }
+  : { ...fail(e, fallback), ready: false, data: null as T | null, canEdit: false });
+
+export async function lmsGetNurture(presetUser?: MobileUser): Promise<View<NurtureOverview> & { canEdit: boolean }> {
+  try {
+    const user = await viewContent(presetUser);
+    return { ok: true, ready: true, data: await loadNurture(), canEdit: levelOf(user, "content_rules") === "edit" };
+  } catch (e) { return nurtureView<NurtureOverview>(e, "Nurture series could not be loaded."); }
+}
+
+export async function lmsGetSeriesLog(id: string, presetUser?: MobileUser): Promise<{ ok: boolean; message?: string; log: ContentLogRow[] }> {
+  try { await viewContent(presetUser); return { ok: true, log: await loadSeriesLog(String(id)) }; }
+  catch (e) { return { ...fail(e, "The history could not be loaded."), log: [] }; }
+}
+
+/** Saves the series. New videos are emailed to every CRM user after the reply is sent, so saving stays fast. */
+export async function lmsSaveSeries(id: string | null, input: NurtureSeriesInput, presetUser?: MobileUser): Promise<LmsResult & { id?: string }> {
+  try {
+    const user = await editContent(presetUser);
+    const r = await saveSeries(user.userId, id ? String(id) : null, input);
+    if (r.newSteps.length) after(() => sendStepEmails(r.newSteps).then(() => undefined, () => undefined));
+    const n = r.newSteps.length;
+    return { ok: true, message: n ? `Series saved · emailing all CRM users about ${n} new video${n === 1 ? "" : "s"}.` : "Series saved.", id: r.id };
+  } catch (e) { return fail(e, "The series could not be saved."); }
+}
+
+export async function lmsSetSeriesStatus(id: string, status: "active" | "archived", presetUser?: MobileUser): Promise<LmsResult> {
+  try {
+    const user = await editContent(presetUser);
+    await setSeriesStatus(user.userId, String(id), status === "archived" ? "archived" : "active");
+    return { ok: true, message: status === "archived" ? "Series archived." : "Series restored." };
+  } catch (e) { return fail(e, "The series could not be changed."); }
+}
+
+/** "Send to the rest": emails everyone who has not received this video's email yet (failed or never sent). */
+export async function lmsSendStepRest(stepId: string, presetUser?: MobileUser): Promise<LmsResult> {
+  try {
+    await editContent(presetUser);
+    if (!(await stepSeriesId(String(stepId)))) return { ok: false, message: "That video no longer exists." };
+    const r = await sendStepEmails([String(stepId)], true);
+    if (r.message) return { ok: false, message: r.message };
+    if (!r.sent && !r.failed) return { ok: true, message: "Everyone has already been emailed about this video." };
+    return { ok: !r.failed, message: r.failed ? `${r.sent} sent · ${r.failed} failed. Open the video row to see why.` : `${r.sent} email${r.sent === 1 ? "" : "s"} sent.` };
+  } catch (e) { return fail(e, "The emails could not be sent."); }
+}
+
+export async function lmsGetTemplates(presetUser?: MobileUser): Promise<View<Template[]> & { canEdit: boolean }> {
+  try {
+    const user = await viewContent(presetUser);
+    return { ok: true, ready: true, data: await loadTemplates(), canEdit: levelOf(user, "content_rules") === "edit" };
+  } catch (e) { return nurtureView<Template[]>(e, "Message templates could not be loaded."); }
+}
+
+export async function lmsGetTemplateLog(id: string, presetUser?: MobileUser): Promise<{ ok: boolean; message?: string; log: ContentLogRow[] }> {
+  try { await viewContent(presetUser); return { ok: true, log: await loadTemplateLog(String(id)) }; }
+  catch (e) { return { ...fail(e, "The history could not be loaded."), log: [] }; }
+}
+
+export async function lmsSaveTemplate(id: string | null, input: TemplateInput, presetUser?: MobileUser): Promise<LmsResult & { id?: string }> {
+  try {
+    const user = await editContent(presetUser);
+    const r = await saveTemplate(user.userId, id ? String(id) : null, input);
+    return { ok: true, message: "Template saved.", id: r.id };
+  } catch (e) { return fail(e, "The template could not be saved."); }
+}
+
+export async function lmsSetTemplateStatus(id: string, status: "active" | "archived", presetUser?: MobileUser): Promise<LmsResult> {
+  try {
+    const user = await editContent(presetUser);
+    await setTemplateStatus(user.userId, String(id), status === "archived" ? "archived" : "active");
+    return { ok: true, message: status === "archived" ? "Template archived." : "Template restored." };
+  } catch (e) { return fail(e, "The template could not be changed."); }
+}
+
+/* ---------- dashboards (phase 8 · A10, M1, M2, Z8) ---------- */
+// Read only. Each loader checks its own role and LMS rule (see app/lib/lms/dashboards.ts); a missing
+// table of an earlier phase shows "run this migration" instead of an error.
+const dashView = <T,>(e: unknown, fallback: string): View<T> =>
+  e instanceof ContentNotReady || e instanceof LearningNotReady || e instanceof SharingNotReady || e instanceof SalesNotReady
+    ? { ok: true, ready: false, data: null, message: e.message }
+    : { ...fail(e, fallback), ready: false, data: null };
+const periodOf = (p: unknown): Period => (isPeriod(p) ? p : "month");
+
+export async function lmsAmbDashboard(presetUser?: MobileUser): Promise<View<AmbDashboard>> {
+  try { return { ok: true, ready: true, data: await loadAmbDashboard(await requireLmsUser(presetUser)) }; }
+  catch (e) { return dashView(e, "Your dashboard could not be loaded."); }
+}
+
+export async function lmsTeamLearning(period: Period, presetUser?: MobileUser): Promise<View<TeamLearning>> {
+  try { return { ok: true, ready: true, data: await loadTeamLearning(await requireLmsUser(presetUser), periodOf(period)) }; }
+  catch (e) { return dashView(e, "Team learning could not be loaded."); }
+}
+
+export async function lmsDemoAnalytics(period: Period, presetUser?: MobileUser): Promise<View<AnalyticsView>> {
+  try { return { ok: true, ready: true, data: await loadAnalytics(await requireLmsUser(presetUser), periodOf(period)) }; }
+  catch (e) { return dashView(e, "Demo analytics could not be loaded."); }
+}
+
+export async function lmsOverview(period: Period, presetUser?: MobileUser): Promise<View<Overview>> {
+  try { return { ok: true, ready: true, data: await loadOverview(await requireLmsUser(presetUser), periodOf(period)) }; }
+  catch (e) { return dashView(e, "The LMS overview could not be loaded."); }
 }

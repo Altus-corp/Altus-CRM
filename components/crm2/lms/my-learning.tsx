@@ -10,7 +10,7 @@ import { fmtLen } from "@/app/lib/lms/content-types";
 import type { FaqForm, FaqResult, MyVideo, PlayerData } from "@/app/lib/lms/learning-types";
 import { DataTable, type Col } from "../DataTable";
 import { Icon, Pill, Tiles, Win, fdate, toneStyle, useToast } from "../ui";
-import { NotReady, PageHead, Thumb, downloadCsv } from "./parts";
+import { NotReady, PageHead, Thumb, downloadCsv, useHandoff } from "./parts";
 
 type Mode = { kind: "list" } | { kind: "player"; id: string } | { kind: "faq"; id: string };
 type Tab = "next" | "unwatched" | "watched" | "all";
@@ -20,7 +20,8 @@ const greeting = () => { const h = new Date().getHours(); return h < 12 ? "Good 
 const faqLabel = (v: MyVideo) => (v.faqCount === 0 ? "—" : v.faqDone ? "Done" : v.watchedAt ? "Pending" : "—");
 
 export function MyLearningPage() {
-  const [mode, setMode] = useState<Mode>({ kind: "list" });
+  const hand = useHandoff("my-learning"); // "Resume" / "Answer the FAQ" on the Ambassador dashboard
+  const [mode, setMode] = useState<Mode>(() => (hand.play ? { kind: "player", id: hand.play } : hand.faq ? { kind: "faq", id: hand.faq } : { kind: "list" }));
   const [gen, setGen] = useState(0);
   const back = useCallback(() => { setMode({ kind: "list" }); setGen((g) => g + 1); }, []);
   if (mode.kind === "player") return <Player key={mode.id} id={mode.id} onBack={back} onOpen={(id) => setMode({ kind: "player", id })} onFaq={(id) => setMode({ kind: "faq", id })} />;

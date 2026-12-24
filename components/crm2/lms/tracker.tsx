@@ -9,7 +9,7 @@ import { lmsAllowAttempt, lmsAttempts, lmsCreateCoaching, lmsSetTarget, lmsTarge
 import { fmtLen } from "@/app/lib/lms/content-types";
 import { summarize, type AttemptsView, type TrackerRow, type TrackerView } from "@/app/lib/lms/sales-types";
 import { Icon, Pill, Tiles, Win, fdate, fdt, useToast } from "../ui";
-import { NotReady, PageHead, downloadCsv } from "./parts";
+import { NotReady, PageHead, downloadCsv, useHandoff } from "./parts";
 import { RemindWin, type RemindTarget } from "./remind";
 
 type View = "rows" | "amb" | "video";
@@ -29,8 +29,10 @@ export function TrackerPage() {
 
 function Tracker({ data, reload }: { data: TrackerView; reload: () => void }) {
   const toast = useToast();
-  const [view, setView] = useState<View>("rows"); const [filter, setFilter] = useState<Filter>("all");
-  const [amb, setAmb] = useState(""); const [subject, setSubject] = useState("");
+  const hand = useHandoff("learning-tracker");
+  const [view, setView] = useState<View>(() => (["rows", "amb", "video"].includes(hand.view) ? (hand.view as View) : "rows"));
+  const [filter, setFilter] = useState<Filter>(() => (["all", "delayed", "lowfaq", "notstarted"].includes(hand.filter) ? (hand.filter as Filter) : "all"));
+  const [amb, setAmb] = useState(() => (hand.amb && data.ambassadors.some((a) => a.id === hand.amb) ? hand.amb : "")); const [subject, setSubject] = useState("");
   const [target, setTarget] = useState<TrackerRow | null>(null); const [answers, setAnswers] = useState<TrackerRow | null>(null);
   const [remind, setRemind] = useState<RemindTarget[] | null>(null);
   const name = useMemo(() => new Map(data.ambassadors.map((a) => [a.id, a])), [data.ambassadors]);

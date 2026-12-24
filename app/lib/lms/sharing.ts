@@ -41,7 +41,7 @@ const isAmbassadorImport = (u: LmsUser) => u.roles.includes("ambassador" as neve
 type Scope = null | { senders: string[]; owners: string[] };
 /** null = everything (full). Ambassador: his own sends. Sales Executive: his own, his Ambassadors' and
  * leads he owns. Sales Manager: the same for everyone in his team. */
-async function scopeOf(u: LmsUser, level: string): Promise<Scope> {
+export async function scopeOf(u: LmsUser, level: string): Promise<Scope> {
   if (level === "full") return null;
   if (level === "own") return { senders: [u.userId], owners: [] };
   if (level !== "own_team" && level !== "team") throw new LmsError("You do not have access to demo sends.", 403);
@@ -54,7 +54,7 @@ async function scopeOf(u: LmsUser, level: string): Promise<Scope> {
   return { senders: [...new Set([...people, ...ambassadors])], owners: people };
 }
 
-async function readShares(scope: Scope, select: string): Promise<Raw[]> {
+export async function readShares(scope: Scope, select: string): Promise<Raw[]> {
   const out: Raw[] = [];
   for (let from = 0; ; from += 1000) {
     let q = lmsDb().from("lms_demo_shares").select(select).order("created_at", { ascending: false }).range(from, from + 999);
@@ -229,7 +229,7 @@ async function readDemoVideos(): Promise<DV[]> {
   return (data ?? []) as unknown as DV[];
 }
 const monthStart = () => new Date(`${indiaToday().slice(0, 7)}-01T00:00:00+05:30`).toISOString();
-const prospectKey = (r: Raw) => (r.lead_id ? `l:${s(r.lead_id)}` : `p:${s(r.phone_key)}`);
+export const prospectKey = (r: Raw) => (r.lead_id ? `l:${s(r.lead_id)}` : `p:${s(r.phone_key)}`);
 
 export async function loadLibrary(u: LmsUser): Promise<LibraryView> {
   const canSend = levelOf(u, "demo_send") === "yes";
