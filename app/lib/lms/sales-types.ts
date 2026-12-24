@@ -97,7 +97,8 @@ export type AttemptsView = {
 };
 
 /* ---------- demo follow-ups (R1, R4) ---------- */
-export type FuKind = "demo" | "retry" | "coaching";
+/** action: an action point from a Meet summary (phase 9). */
+export type FuKind = "demo" | "retry" | "coaching" | "action";
 export type FuNext = "meeting" | "call_back" | "more_videos" | "not_interested" | "dnd";
 export const FU_NEXT: { v: FuNext; l: string; date: "required" | "optional" | "none" }[] = [
   { v: "meeting", l: "Book video demo", date: "required" },
@@ -141,6 +142,7 @@ export type CloseResult = { message: string; tell: { phone: string; text: string
 export function closeIssues(row: Pick<FollowUpRow, "kind" | "ambassadorId">, i: FollowUpInput, resolution: string | null): string[] {
   const out: string[] = [];
   if (row.kind === "coaching") { if (!i.closeNote.trim()) out.push("Write what you went through with him."); return out; }
+  if (row.kind === "action") return out;
   if (row.ambassadorId && !i.ambDone && !i.ambReason) out.push("Mark the call with the Ambassador done, or give the reason it did not happen.");
   if (!i.prospectDone && !i.prospectReason) out.push("Mark the call with the prospect done, or give the reason he could not be reached.");
   if (!i.resolutionId || !resolution) { out.push("Choose the call resolution."); return out; }

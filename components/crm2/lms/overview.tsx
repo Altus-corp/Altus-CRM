@@ -41,7 +41,7 @@ function OverviewBody({ d, period, onPeriod }: { d: Overview; period: Period; on
     ...STAGES.map((s) => ["Learning", s.l, L.stages[s.v]] as [string, string, number]),
     ["Learning", "Reminders sent", L.reminders], ["Learning", "Watched within 2 days of a reminder", pctText(L.remindersWatched)], ["Learning", "Escalated to managers", L.escalated],
     ["Demos", "Sent", D.sent], ["Demos", "Prospects", D.prospects], ["Demos", "Opened", pctText(D.openedPct)], ["Demos", "Feedback", D.feedback], ["Demos", "Calls requested", D.calls], ["Demos", "Blocked sends (DND / Not interested)", D.blocked],
-    ["Follow up", "Open", F.open], ["Follow up", "Overdue", F.overdue], ["Follow up", "Nurture emails sent", F.nurtureSent], ["Follow up", "Nurture emails failed", F.nurtureFailed], ["Follow up", "Stop messages (opt-outs)", F.optOuts],
+    ["Follow up", "Open", F.open], ["Follow up", "Overdue", F.overdue], ["Follow up", "Nurture emails sent", F.nurtureSent], ["Follow up", "Nurture emails failed", F.nurtureFailed], ["Follow up", "Stop messages (opt-outs)", F.optOuts], ["Follow up", "Google Meets held", F.meets], ["Follow up", "Meets with transcript or minutes", F.transcripts],
     ...d.health.map((h) => ["Content health", h.item, h.signal] as [string, string, string]),
     ...d.trained.map((r) => ["Trained vs untrained", r.label, `${r.ambassadors} Ambassadors · ${r.leadsEach ?? "—"} leads each · ${pctText(r.meetingRate)} meeting rate · ${r.won} won`] as [string, string, string]),
   ];
@@ -88,6 +88,8 @@ function OverviewBody({ d, period, onPeriod }: { d: Overview; period: Period; on
         <div className="kv click" onClick={() => go("nurture")}><span>Nurture emails sent</span><b>{F.nurtureSent}</b></div>
         <div className="kv click" onClick={() => go("nurture")}><span>Nurture emails failed</span><b>{F.nurtureFailed}</b></div>
         <div className="kv"><span>Stop messages (opt-outs)</span><b>{F.optOuts}</b></div>
+        <div className="kv click" onClick={() => go("meets")}><span>Google Meets held</span><b>{F.meets}</b></div>
+        <div className="kv click" onClick={() => go("meets", { tab: "saved" })}><span>With transcript or minutes</span><b>{F.transcripts}</b></div>
       </div>
     </div>
 

@@ -54,6 +54,16 @@ async function rmOf(ambassadorIds: string[]): Promise<Map<string, string>> {
   }
   return out;
 }
+/** Google Meets held in the period (ended by now): per host, and how many have a saved transcript or minutes. */
+async function meetStats(since: string, now: number) {
+  const meets = (await rowsOf(() => lmsDb().from("lead_google_meetings").select("id, host_user_id, start_time, duration_minutes").gte("start_time", since).lte("start_time", new Date(now).toISOString()).limit(5000)))
+    .filter((m) => new Date(s(m.start_time)).getTime() + Number(m.duration_minutes ?? 0) * 60_000 <= now);
+  const byHost = new Map<string, number>();
+  meets.forEach((m) => byHost.set(s(m.host_user_id), (byHost.get(s(m.host_user_id)) ?? 0) + 1));
+  let saved = 0;
+  for (const c of chunks(meets.map((m) => s(m.id)))) saved += (await rowsOf(() => lmsDb().from("lms_meets").select("id").in("meeting_id", c).in("transcript_status", ["saved", "manual"]))).length;
+  return { total: meets.length, byHost, saved };
+}
 /** Follow-ups in the caller's "Demo leads" scope, or none when he has no such access or phase 6 is not set up. */
 async function followUps(u: LmsUser, since: string): Promise<FollowUpRow[]> {
   try { return await followUpRowsSince(u, since); }
@@ -221,6 +231,7 @@ export async function loadTeamLearning(u: LmsUser, period: Period): Promise<Team
   esc.sort((a, b) => b.ageHours - a.ageHours);
 
   // One row per Sales Executive: his Ambassadors' learning and his demo follow-ups.
+  const ms = await meetStats(since, now);
   const ses: SeRow[] = ownerIds.filter((id) => [...rm.values()].includes(id) || demo.some((r) => r.ownerId === id)).map((id) => {
     const mineA = ambassadors.filter((a) => a.rmId === id); const setA = new Set(mineA.map((a) => a.id));
     const mineF = demo.filter((r) => r.ownerId === id);
@@ -230,7 +241,7 @@ export async function loadTeamLearning(u: LmsUser, period: Period): Promise<Team
       avgFaq: avg(tracker.rows.filter((r) => setA.has(r.ambassadorId) && r.bestScore != null).map((r) => r.bestScore!)),
       reminders: reminders.filter((r) => setA.has(s(r.ambassador_id))).length,
       demoLeads: mineF.length, within: withinHours(mineF, rules.followUpEscalationHours, now).pct,
-      meetingPct: pct(meetings, mineF.length), meetings, won: mineF.filter((r) => leadState(r.resolution) === "won").length,
+      meetingPct: pct(meetings, mineF.length), meetings, won: mineF.filter((r) => leadState(r.resolution) === "won").length, gmeets: ms.byHost.get(id) ?? 0,
     };
   }).sort((a, b) => b.ambassadors - a.ambassadors || b.demoLeads - a.demoLeads || a.name.localeCompare(b.name));
 
@@ -332,7 +343,8 @@ export async function loadOverview(u: LmsUser, period: Period): Promise<Overview
   const openedP = new Set(links.filter((v) => v.opened_at && shareOf.has(s(v.share_id))).map((v) => prospectKey(shareOf.get(s(v.share_id))!)));
   const wonP = new Set(shares.filter((r) => r.lead_id && leadStateOf(leads.get(s(r.lead_id))) === "won").map(prospectKey));
   const demo = fus.filter((r) => r.kind === "demo" && r.createdAt >= since);
-  const open = fus.filter((r) => r.status === "open" && r.kind !== "coaching");
+  const open = fus.filter((r) => r.status === "open" && (r.kind === "demo" || r.kind === "retry"));
+  const ms = await meetStats(since, now);
 
   // Reminders sent in the period, and how many led to a listed video being watched within 2 days.
   const reminders = await remindersFor(ambIds, since);
@@ -385,7 +397,7 @@ export async function loadOverview(u: LmsUser, period: Period): Promise<Overview
       sent: links.length, prospects: prospects.size, openedPct: pct(openedP.size, prospects.size),
       feedback: links.filter((v) => fb.has(s(v.id))).length, calls: links.filter((v) => fb.get(s(v.id))?.call).length, blocked,
     },
-    followUp: { open: open.length, overdue: open.filter((r) => r.overdue).length, nurtureSent, nurtureFailed, optOuts },
+    followUp: { open: open.length, overdue: open.filter((r) => r.overdue).length, nurtureSent, nurtureFailed, optOuts, meets: ms.total, transcripts: ms.saved },
     health: await contentHealth(tracker, prog, new Set(ambIds)),
     trained,
   };

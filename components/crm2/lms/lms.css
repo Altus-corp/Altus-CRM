@@ -435,3 +435,9 @@
 .crm2 .lms .lms-num-btn{border:0;background:none;padding:0;color:var(--red);font-weight:700;cursor:pointer;text-decoration:underline dotted}
 @media (max-width:1100px){.crm2 .lms .lms-blocks{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:700px){.crm2 .lms .lms-stages{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* phase 9 · Meets and transcripts */
+.crm2 .lms .lms-transcript{white-space:pre-wrap;word-break:break-word;font:inherit;font-size:12.3px;line-height:1.5;max-height:320px;overflow:auto;background:#FBFBFC;border:1px solid var(--line-2);border-radius:10px;padding:9px 11px;margin:8px 0 0;color:var(--ink)}
+.crm2 .lms .lms-act{display:grid;grid-template-columns:1fr 150px 170px auto;gap:6px;align-items:center;margin-bottom:6px}
+@media (max-width: 900px){.crm2 .lms .lms-act{grid-template-columns:1fr 1fr}}
+.crm2 .lms textarea.lms-in.lms-sum{height:auto;width:100%;padding:6px 8px;font-weight:400;line-height:1.45;resize:vertical}

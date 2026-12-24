@@ -37,8 +37,8 @@ function Team({ d, period, onPeriod }: { d: TeamLearning; period: Period; onPeri
   const days = PERIODS.find((p) => p.v === period)!.days;
   const unlinked = d.ambassadors.filter((a) => !a.rmId || !d.ses.some((s) => s.id === a.rmId));
 
-  const exportCsv = () => downloadCsv("team-learning", ["Sales Executive", "Ambassadors", "On time", "Avg FAQ", "Reminders", "Demo leads", `Follow up ≤ ${t.followUpHours} h`, "Demo to meeting", "Meetings", "Won"],
-    d.ses.map((s) => [s.name, s.ambassadors, s.onTime, s.avgFaq ?? "", s.reminders, s.demoLeads, s.within ?? "", s.meetingPct ?? "", s.meetings, s.won]));
+  const exportCsv = () => downloadCsv("team-learning", ["Sales Executive", "Ambassadors", "On time", "Avg FAQ", "Reminders", "Demo leads", `Follow up ≤ ${t.followUpHours} h`, "Demo to meeting", "Meetings", "Google Meets", "Won"],
+    d.ses.map((s) => [s.name, s.ambassadors, s.onTime, s.avgFaq ?? "", s.reminders, s.demoLeads, s.within ?? "", s.meetingPct ?? "", s.meetings, s.gmeets, s.won]));
   const share = () => void shareSummary("Team learning", `Team learning (last ${days} days): path complete in ${t.pathDays} days ${pctText(t.path.pct)} (target ${t.pathTarget}%) · ${t.delayed} Ambassadors delayed · avg FAQ ${pctText(t.avgFaq)} · follow up within ${t.followUpHours} h ${pctText(t.within.pct)} (target ${t.followUpTarget}%) · ${t.escalations} escalations open.`, toast);
 
   return <>
@@ -61,11 +61,11 @@ function Team({ d, period, onPeriod }: { d: TeamLearning; period: Period; onPeri
       <div className="card-h"><h3>Sales Executive comparison</h3><span style={{ flex: 1 }} /><span className="mut" style={{ fontSize: 12 }}>Click a row to see his Ambassadors</span></div>
       <div className="lms-scroll">
         <table className="lt">
-          <thead><tr><th>Sales Executive</th><th className="r">Ambassadors</th><th className="r">On time</th><th className="r">Avg FAQ</th><th className="r">Reminders</th><th className="r">Demo leads</th><th className="r">Follow up ≤ {t.followUpHours} h</th><th className="r">Demo to meeting</th><th className="r">Meetings</th><th className="r">Won</th><th /></tr></thead>
+          <thead><tr><th>Sales Executive</th><th className="r">Ambassadors</th><th className="r">On time</th><th className="r">Avg FAQ</th><th className="r">Reminders</th><th className="r">Demo leads</th><th className="r">Follow up ≤ {t.followUpHours} h</th><th className="r">Demo to meeting</th><th className="r">Meetings</th><th className="r" title="Google Meets he hosted that have ended">Google Meets</th><th className="r">Won</th><th /></tr></thead>
           <tbody>
             {d.ses.map((s) => <SeRows key={s.id} s={s} open={openSe === s.id} onToggle={() => setOpenSe(openSe === s.id ? null : s.id)}
               ambassadors={d.ambassadors.filter((a) => a.rmId === s.id)} onAmb={(a) => go("learning-tracker", { amb: a.id })} />)}
-            {!d.ses.length && <tr><td colSpan={11}><div className="empty">No Sales Executives with Ambassadors or demo leads yet.</div></td></tr>}
+            {!d.ses.length && <tr><td colSpan={12}><div className="empty">No Sales Executives with Ambassadors or demo leads yet.</div></td></tr>}
           </tbody>
         </table>
       </div>
@@ -110,16 +110,16 @@ function SeRows({ s, open, onToggle, ambassadors, onAmb }: { s: TeamLearning["se
     <tr className="click" onClick={onToggle}>
       <td><Icon n={open ? "chevd" : "chevr"} s="s" /> <b>{s.name}</b></td>
       <td className="r">{s.ambassadors}</td><td className="r">{s.onTime}</td><td className="r">{pctText(s.avgFaq)}</td><td className="r">{s.reminders}</td>
-      <td className="r">{s.demoLeads}</td><td className="r">{pctText(s.within)}</td><td className="r">{pctText(s.meetingPct)}</td><td className="r">{s.meetings}</td><td className="r">{s.won}</td>
+      <td className="r">{s.demoLeads}</td><td className="r">{pctText(s.within)}</td><td className="r">{pctText(s.meetingPct)}</td><td className="r">{s.meetings}</td><td className="r">{s.gmeets}</td><td className="r">{s.won}</td>
       <td className="r" onClick={(e) => e.stopPropagation()}>{s.phone && <a className="lnk" href={`tel:${s.phone}`} title={`Call ${s.name}`}><Icon n="phone" s="s" /></a>}</td>
     </tr>
     {open && ambassadors.map((a) => <tr key={a.id} className="sub click" onClick={() => onAmb(a)} title="Open his rows in the learning tracker">
       <td style={{ paddingLeft: 28 }}>{a.name}</td>
       <td className="r" colSpan={2}><span className="lms-mbar" title={`${a.watched} of ${a.total} videos`}><i style={{ width: `${a.progress}%` }} /></span> {a.watched}/{a.total}</td>
       <td className="r">{pctText(a.faqAvg)}</td>
-      <td colSpan={7}><StagePill stage={a.stage} />{a.maxDelay > 0 && <span className={`lms-delay d${a.maxDelay <= 3 ? 1 : 2}`} style={{ marginLeft: 6 }}>{a.maxDelay} d late</span>}</td>
+      <td colSpan={8}><StagePill stage={a.stage} />{a.maxDelay > 0 && <span className={`lms-delay d${a.maxDelay <= 3 ? 1 : 2}`} style={{ marginLeft: 6 }}>{a.maxDelay} d late</span>}</td>
     </tr>)}
-    {open && !ambassadors.length && <tr className="sub"><td colSpan={11} style={{ paddingLeft: 28 }}><span className="mut">No Ambassadors linked to him.</span></td></tr>}
+    {open && !ambassadors.length && <tr className="sub"><td colSpan={12} style={{ paddingLeft: 28 }}><span className="mut">No Ambassadors linked to him.</span></td></tr>}
   </>;
 }
 

@@ -22,7 +22,7 @@ export const TPL_VARS: Record<TplUse, string[]> = {
   demo_share: ["prospect", "ambassador", "links"],
   learning_reminder: ["ambassador", "video", "link"],
   nudge: ["prospect", "ambassador"],
-  meet_invite: ["owner", "meet_link"],
+  meet_invite: ["prospect", "owner", "meet_link", "time"],
   other: ["name", "prospect", "ambassador", "owner", "video", "topic", "series", "link", "links", "meet_link"],
 };
 

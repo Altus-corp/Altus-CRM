@@ -29,6 +29,8 @@ import {
 } from "@/app/lib/lms/nurture";
 import type { NurtureOverview, NurtureSeriesInput, Template, TemplateInput } from "@/app/lib/lms/nurture-types";
 import { loadAmbDashboard, loadAnalytics, loadOverview, loadTeamLearning } from "@/app/lib/lms/dashboards";
+import { MeetNotReady, createMeet, draftSummary, fetchTranscript, loadMeetDetail, loadMeets, openTranscript, prepareMeet, refreshPending, saveSummary } from "@/app/lib/lms/meet";
+import type { MeetAction, MeetCreated, MeetDetail, MeetInput, MeetPrep, MeetsView, TranscriptStatus } from "@/app/lib/lms/meet-types";
 import { isPeriod, type AmbDashboard, type AnalyticsView, type Overview, type Period, type TeamLearning } from "@/app/lib/lms/dashboard-types";
 
 export type LmsResult = { ok: boolean; message: string };
@@ -499,4 +501,60 @@ export async function lmsDemoAnalytics(period: Period, presetUser?: MobileUser):
 export async function lmsOverview(period: Period, presetUser?: MobileUser): Promise<View<Overview>> {
   try { return { ok: true, ready: true, data: await loadOverview(await requireLmsUser(presetUser), periodOf(period)) }; }
   catch (e) { return dashView(e, "The LMS overview could not be loaded."); }
+}
+
+/* ---------- Google Meet and transcripts (phase 9 · R5 · F10) ---------- */
+// The Meet itself is made by the CRM's own Meet action (see app/lib/lms/meet.ts). Who sees transcripts
+// follows the LMS rule "Meet transcripts"; every transcript open is logged.
+const meetView = <T,>(e: unknown, fallback: string): View<T> =>
+  e instanceof MeetNotReady ? { ok: true, ready: false, data: null, message: e.message } : { ...fail(e, fallback), ready: false, data: null };
+
+export async function lmsMeets(leadId?: string | null, presetUser?: MobileUser): Promise<View<MeetsView>> {
+  try { return { ok: true, ready: true, data: await loadMeets(await requireLmsUser(presetUser), leadId ? String(leadId) : undefined) }; }
+  catch (e) { return meetView(e, "Meets could not be loaded."); }
+}
+
+export async function lmsMeet(meetingId: string, presetUser?: MobileUser): Promise<View<MeetDetail>> {
+  try { return { ok: true, ready: true, data: await loadMeetDetail(await requireLmsUser(presetUser), String(meetingId)) }; }
+  catch (e) { return meetView(e, "The Meet could not be loaded."); }
+}
+
+export async function lmsPrepareMeet(ref: { followUpId?: string | null; leadId?: string | null }, presetUser?: MobileUser): Promise<View<MeetPrep>> {
+  try { return { ok: true, ready: true, data: await prepareMeet(await requireLmsUser(presetUser), { followUpId: ref?.followUpId ?? null, leadId: ref?.leadId ?? null }) }; }
+  catch (e) { return meetView(e, "The Meet window could not be opened."); }
+}
+
+export async function lmsCreateMeet(input: MeetInput, presetUser?: MobileUser): Promise<{ ok: boolean; message: string; data: MeetCreated | null }> {
+  try {
+    const r = await createMeet(await requireLmsUser(presetUser), input, presetUser);
+    return { ok: true, message: r.notice || "Google Meet created.", data: r };
+  } catch (e) { return { ...fail(e, "The Google Meet could not be created."), data: null }; }
+}
+
+export async function lmsFetchTranscript(meetingId: string, presetUser?: MobileUser): Promise<{ ok: boolean; message: string; status: TranscriptStatus | null }> {
+  try {
+    const r = await fetchTranscript(await requireLmsUser(presetUser), String(meetingId));
+    const msg = r.status === "saved" ? "Transcript saved." : r.status === "none" ? "Google has no transcript for this Meet. Type the minutes yourself." : r.note || "The transcript is not ready yet. Google can take up to an hour after the call.";
+    return { ok: true, message: msg, status: r.status };
+  } catch (e) { return { ...fail(e, "The transcript could not be fetched."), status: null }; }
+}
+
+export async function lmsRefreshMeets(meetingIds: string[], presetUser?: MobileUser): Promise<{ ok: boolean; changed: number }> {
+  try { return { ok: true, changed: await refreshPending(await requireLmsUser(presetUser), meetingIds) }; }
+  catch { return { ok: false, changed: 0 }; }
+}
+
+export async function lmsOpenTranscript(meetingId: string, presetUser?: MobileUser): Promise<{ ok: boolean; message: string; text: string | null }> {
+  try { return { ok: true, message: "", text: await openTranscript(await requireLmsUser(presetUser), String(meetingId)) }; }
+  catch (e) { return { ...fail(e, "The transcript could not be opened."), text: null }; }
+}
+
+export async function lmsDraftSummary(meetingId: string, presetUser?: MobileUser): Promise<{ ok: boolean; message: string; data: { summary: string; actions: MeetAction[] } | null }> {
+  try { return { ok: true, message: "Draft ready. Check it before saving.", data: await draftSummary(await requireLmsUser(presetUser), String(meetingId)) }; }
+  catch (e) { return { ...fail(e, "The draft could not be made."), data: null }; }
+}
+
+export async function lmsSaveMeetSummary(meetingId: string, input: { summary: string; actions: MeetAction[]; aiDrafted: boolean; stageId: string | null }, presetUser?: MobileUser): Promise<LmsResult> {
+  try { return { ok: true, message: await saveSummary(await requireLmsUser(presetUser), String(meetingId), input, presetUser) }; }
+  catch (e) { return fail(e, "The summary could not be saved."); }
 }

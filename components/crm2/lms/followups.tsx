@@ -16,8 +16,9 @@ import { Icon, Pill, Tiles, Win, fdate, fdt, useToast } from "../ui";
 import { PageHead, downloadCsv, useHandoff } from "./parts";
 import { FeedbackPill, NotSetUp, openLeadById } from "./share-parts";
 import { RemindWin, type RemindTarget } from "./remind";
+import { MeetWin, MeetsCard } from "./meet";
 
-type Tab = "new" | "calls" | "overdue" | "escalated" | "open" | "coaching" | "closed";
+type Tab = "new" | "calls" | "overdue" | "escalated" | "open" | "actions" | "coaching" | "closed";
 const HOUR = 3600_000;
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
 const time = (d: Date) => d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
@@ -51,18 +52,20 @@ function FollowUps({ data, reload }: { data: FollowUpsView; reload: () => void }
   const ctx = useCrm(); const toast = useToast();
   const [now] = useState(() => Date.now());
   const hand = useHandoff("follow-ups");
-  const [tab, setTab] = useState<Tab>(() => (["new", "calls", "overdue", "escalated", "open", "coaching", "closed"].includes(hand.tab) ? (hand.tab as Tab) : "new")); const [q, setQ] = useState(hand.q ?? "");
+  const [tab, setTab] = useState<Tab>(() => (["new", "calls", "overdue", "escalated", "open", "actions", "coaching", "closed"].includes(hand.tab) ? (hand.tab as Tab) : "new")); const [q, setQ] = useState(hand.q ?? "");
   const [openId, setOpenId] = useState<string | null>(null);
   const [remind, setRemind] = useState<RemindTarget[] | null>(null);
+  const [meetFor, setMeetFor] = useState<string | null>(null);
   const [started, setStarted] = useState<Set<string>>(() => new Set());
   const rows = useMemo(() => data.rows.map((r) => (started.has(r.id) && !r.startedAt ? { ...r, startedAt: new Date(now).toISOString() } : r)), [data.rows, started, now]);
-  const lead = (r: FollowUpRow) => r.kind !== "coaching";
+  const lead = (r: FollowUpRow) => r.kind === "demo" || r.kind === "retry";
   const is: Record<Tab, (r: FollowUpRow) => boolean> = {
     new: (r) => r.status === "open" && lead(r) && !r.startedAt,
     calls: (r) => r.status === "open" && r.priority,
     overdue: (r) => r.status === "open" && r.overdue,
     escalated: (r) => r.status === "open" && r.escalated,
     open: (r) => r.status === "open",
+    actions: (r) => r.status === "open" && r.kind === "action",
     coaching: (r) => r.status === "open" && r.kind === "coaching",
     closed: (r) => r.status === "closed",
   };
@@ -83,7 +86,7 @@ function FollowUps({ data, reload }: { data: FollowUpsView; reload: () => void }
     void lmsFollowUpStarted(r.id);
   };
   const exportCsv = () => downloadCsv("demo-follow-ups", ["Type", "Prospect", "Lead no", "Mobile", "Email", "Company", "Ambassador", "Videos", "Feedback", "Owner", "Created", "Due", "Priority", "Status", "Started", "Closed", "Next step", "Lead stage", "Resolution"],
-    list.map((r) => [r.kind === "coaching" ? "Coaching" : r.kind === "retry" ? "Retry" : "Demo", r.prospect, r.leadNo, r.phone, r.email, r.company, r.ambassadorName ?? "", r.videos.map((v) => `${v.code} ${v.opened ? `${v.watchPct}%` : "not opened"}`).join(", "),
+    list.map((r) => [r.kind === "coaching" ? "Coaching" : r.kind === "retry" ? "Retry" : r.kind === "action" ? "Action point" : "Demo", r.prospect, r.leadNo, r.phone, r.email, r.company, r.ambassadorName ?? "", r.videos.map((v) => `${v.code} ${v.opened ? `${v.watchPct}%` : "not opened"}`).join(", "),
       feedbackText(r.feedback), r.ownerName ?? "", fdt(r.createdAt), fdt(r.dueAt), r.priority ? "Call requested" : "", r.status === "open" ? (r.startedAt ? "Started" : "New") : "Closed", r.startedAt ? fdt(r.startedAt) : "", r.closedAt ? fdt(r.closedAt) : "",
       r.nextStep ? FU_NEXT_LABEL[r.nextStep] : "", r.stage ?? "", r.resolution ?? ""]));
   const share = async () => {
@@ -108,7 +111,7 @@ function FollowUps({ data, reload }: { data: FollowUpsView; reload: () => void }
 
     <div className="card">
       <div className="tabs">
-        {([["new", "New"], ["calls", "Calls requested"], ["overdue", "Overdue"], ["escalated", "Escalated"], ["open", "All open"], ["coaching", "Coaching"], ["closed", "Closed"]] as [Tab, string][]).map(([k, l]) =>
+        {([["new", "New"], ["calls", "Calls requested"], ["overdue", "Overdue"], ["escalated", "Escalated"], ["open", "All open"], ["actions", "Actions"], ["coaching", "Coaching"], ["closed", "Closed"]] as [Tab, string][]).map(([k, l]) =>
           <button key={k} className={`tab ${tab === k ? "on" : ""}`} onClick={() => setTab(k)}>{l} <span className="lms-cnt">{rows.filter(is[k]).length}</span></button>)}
         <span style={{ flex: 1 }} />
         <div className="lms-search"><Icon n="search" s="s" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, Ambassador, video…" /></div>
@@ -120,7 +123,7 @@ function FollowUps({ data, reload }: { data: FollowUpsView; reload: () => void }
             {list.map((r) => <tr key={r.id} className={`${r.blocked ? "locked" : ""} ${r.overdue ? "late" : ""}`}>
               <td>
                 {r.kind === "coaching" ? <b>{r.ambassadorName ?? "Ambassador"}</b> : r.leadId ? <button className="lnk" onClick={() => openLeadById(ctx, r.leadId!)}>{r.prospect || "Prospect"}</button> : <b>{r.prospect}</b>}
-                <div className="h">{r.kind === "coaching" ? <Pill tone="lav">Coaching</Pill> : r.kind === "retry" ? <Pill tone="butter">Retry</Pill> : null} {r.kind === "coaching" ? r.videoTitle : [r.phone, r.company].filter(Boolean).join(" · ")}</div>
+                <div className="h">{r.kind === "coaching" ? <Pill tone="lav">Coaching</Pill> : r.kind === "retry" ? <Pill tone="butter">Retry</Pill> : r.kind === "action" ? <Pill tone="peach">Action</Pill> : null} {r.kind === "coaching" ? r.videoTitle : r.kind === "action" ? r.title.replace(/^Action: /, "") : [r.phone, r.company].filter(Boolean).join(" · ")}</div>
               </td>
               <td>{r.kind === "coaching" ? (r.scorePct != null ? `FAQ ${r.scorePct}%` : "—") : r.ambassadorName ?? <span className="mut">Sent by staff</span>}</td>
               <td>{r.videos.length ? <span className="lms-codes">{r.videos.map((v) => <span key={v.code} title={`${v.title}${v.opened ? ` · watched ${v.watchPct}%` : " · not opened"}`} className={v.opened ? "on" : ""}>{v.code}</span>)}</span> : "—"}</td>
@@ -128,7 +131,7 @@ function FollowUps({ data, reload }: { data: FollowUpsView; reload: () => void }
               <td className={`nowrap ${r.overdue ? "red" : ""}`}>{r.priority && r.status === "open" && <Icon n="fire" s="s" />} {dueText(r, now)}</td>
               <td>{r.status === "closed" ? <Pill tone="mint">Closed</Pill> : r.escalated ? <Pill tone="rose">Escalated</Pill> : r.startedAt ? <Pill tone="sky">Started</Pill> : <Pill tone="slate">New</Pill>}</td>
               {showOwner && <td>{r.ownerName ?? <span className="mut">Unassigned</span>}</td>}
-              <td><Contact r={r} onStart={() => start(r)} /></td>
+              <td><Contact r={r} onStart={() => start(r)} onMeet={() => setMeetFor(r.id)} /></td>
               <td><button className="btn sm" onClick={() => setOpenId(r.id)}>{r.status === "open" ? "Open" : "View"}</button></td>
             </tr>)}
             {!list.length && <tr><td colSpan={showOwner ? 9 : 8}><div className="empty">{rows.length ? "Nothing here right now." : "No demo follow-ups yet. Each demo video send opens one here for the lead's owner."}</div></td></tr>}
@@ -148,11 +151,12 @@ function FollowUps({ data, reload }: { data: FollowUpsView; reload: () => void }
 
     {current && <FollowUpWin row={current} onClose={() => setOpenId(null)} onSaved={reload} onStart={() => start(current)} />}
     {remind && <RemindWin targets={remind} onClose={() => setRemind(null)} onSent={reload} />}
+    {meetFor && <MeetWin followUpId={meetFor} onClose={() => setMeetFor(null)} onCreated={() => { start(rows.find((x) => x.id === meetFor)!); }} />}
   </>;
 }
 
 /* ---------- contact icons (same order as the Leads master: phone, WhatsApp, email) ---------- */
-function Contact({ r, onStart }: { r: FollowUpRow; onStart: () => void }) {
+function Contact({ r, onStart, onMeet }: { r: FollowUpRow; onStart: () => void; onMeet?: () => void }) {
   const toast = useToast();
   if (r.kind === "coaching") return <span className="cact">
     {r.ambassadorPhone ? <><a href={`tel:${r.ambassadorPhone}`} onClick={onStart} title="Call the Ambassador"><Icon n="phone" /></a><a href={waUrl(r.ambassadorPhone, "")} target="_blank" rel="noopener noreferrer" onClick={onStart} title="WhatsApp"><Icon n="wa" /></a></> : <span className="mut">No number</span>}
@@ -167,6 +171,7 @@ function Contact({ r, onStart }: { r: FollowUpRow; onStart: () => void }) {
     {r.phone && <a href="#" onClick={(e) => { e.preventDefault(); call(); }} title="Call via Altus Contacts"><Icon n="phone" /></a>}
     {r.phone && <a href={waUrl(r.phone, "")} target="_blank" rel="noopener noreferrer" onClick={onStart} title="WhatsApp"><Icon n="wa" /></a>}
     {r.email && <a href={`mailto:${r.email}`} onClick={onStart} title={r.email}><Icon n="mail" /></a>}
+    {onMeet && r.status === "open" && r.leadId && r.assignmentId && (r.kind === "demo" || r.kind === "retry") && <a href="#" onClick={(e) => { e.preventDefault(); onMeet(); }} title="Google Meet"><Icon n="video" /></a>}
   </span>;
 }
 
@@ -204,6 +209,7 @@ function FollowUpWin({ row, onClose, onSaved, onStart }: { row: FollowUpRow; onC
   const [i, setI] = useState<FollowUpInput>(() => inputOf(row));
   const [busy, setBusy] = useState(false); const [issues, setIssues] = useState<string[]>([]);
   const [done, setDone] = useState<CloseResult | null>(null);
+  const [meet, setMeet] = useState<{ at: string | null } | null>(null); const [meets, setMeets] = useState(0);
   const set = (p: Partial<FollowUpInput>) => { setI((x) => ({ ...x, ...p })); setIssues([]); };
   const product = ctx.ws.products.find((p) => p.id === row.productId);
   const resolutions = ctx.ws.resolutions.filter((r) => !product?.resolutionIds.length || product.resolutionIds.includes(r.id));
@@ -241,6 +247,18 @@ function FollowUpWin({ row, onClose, onSaved, onStart }: { row: FollowUpRow; onC
       {done.tell && <a className="btn red" href={waUrl(done.tell.phone, done.tell.text)} target="_blank" rel="noopener noreferrer"><Icon n="wa" s="s" />Tell {amb} on WhatsApp</a>}
       <button className="btn" onClick={onClose}>Done</button>
     </div>
+  </div></Win>;
+
+  if (row.kind === "action") return <Win small title="Action point" onClose={onClose}><div className="win-b lms">
+    <div className="lms-row lms-fuhead"><Pill tone="peach">From a Meet</Pill><span className="mut">Due {fdt(row.dueAt)}{row.ownerName ? ` · ${row.ownerName}` : ""}</span></div>
+    <p style={{ margin: "8px 0", fontWeight: 600 }}>{row.title.replace(/^Action: /, "")}</p>
+    {row.leadId && <div className="lms-row" style={{ marginBottom: 8 }}><button className="lnk" onClick={() => openLeadById(ctx, row.leadId!)}>{row.prospect}{row.leadNo ? ` · Lead ${row.leadNo}` : ""}</button><Contact r={row} onStart={onStart} /></div>}
+    <label className="lms-f">Note (optional)<textarea className="lms-in" rows={3} disabled={!open} value={i.closeNote} onChange={(e) => set({ closeNote: e.target.value })} placeholder="What was done" /></label>
+    {issues.length > 0 && <div className="lms-issues">{issues.map((x) => <div key={x}>{x}</div>)}</div>}
+    {open ? <div className="lms-row" style={{ marginTop: 12 }}><span style={{ flex: 1 }} />
+      <button className="btn" onClick={onClose}>Cancel</button>
+      <button className="btn red" disabled={busy} onClick={() => void close()}><Icon n="check" s="s" />{busy ? "Saving…" : "Mark done"}</button>
+    </div> : <div className="mut" style={{ marginTop: 10 }}>Done {fdt(row.closedAt)} by {row.closedByName}.{row.closeNote ? ` ${row.closeNote}` : ""}</div>}
   </div></Win>;
 
   if (row.kind === "coaching") return <Win title={row.title} onClose={onClose}><div className="win-b lms">
@@ -300,7 +318,7 @@ function FollowUpWin({ row, onClose, onSaved, onStart }: { row: FollowUpRow; onC
             {stages.length > 0 && <label className="lms-f">Move stage to<select className="lms-in" disabled={!open} value={i.stageId ?? ""} onChange={(e) => set({ stageId: e.target.value || null })}>{stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
           </div>
           {i.nextStep === "more_videos" && <div className="mut" style={{ fontSize: 12 }}>Send them from Demo videos after closing; they join this lead.</div>}
-          {i.nextStep === "meeting" && <div className="mut" style={{ fontSize: 12 }}>The Meet link itself is sent from the lead window for now.</div>}
+          {i.nextStep === "meeting" && open && row.leadId && row.assignmentId && !row.blocked && <div className="lms-row"><button type="button" className="btn sm" onClick={() => setMeet({ at: i.nextAt })}><Icon n="video" s="s" />{i.nextAt ? "Create Meet for this time" : "Create Google Meet"}</button><span className="mut" style={{ fontSize: 12 }}>Sends the invite and sets the lead to Meeting Scheduled.</span></div>}
           {row.ambassadorId && <label className="lms-row" style={{ gap: 6 }}><input type="checkbox" disabled={!open || !row.ambassadorPhone} checked={i.tellAmbassador && !!row.ambassadorPhone} onChange={(e) => set({ tellAmbassador: e.target.checked })} /> Tell {amb} on WhatsApp when I close this</label>}
         </div>
       </div>
@@ -313,6 +331,7 @@ function FollowUpWin({ row, onClose, onSaved, onStart }: { row: FollowUpRow; onC
           {row.company && <><span>Company</span><div>{row.company}</div></>}
           {row.leadId && <><span>Lead</span><div><button className="lnk" onClick={() => openLeadById(ctx, row.leadId!)}>Open lead {row.leadNo}</button></div></>}
         </div></div>
+        {row.leadId && <MeetsCard leadId={row.leadId} version={meets} onNew={open && row.assignmentId && !row.blocked ? () => setMeet({ at: null }) : undefined} />}
         <div className="card"><div className="card-h"><h3>Closing rules</h3></div><div className="card-b mut" style={{ fontSize: 12.5 }}>
           <div>{row.ambassadorId ? "Both calls" : "The call"} marked done, or a reason given (unreachable, wrong number).</div>
           <div>A call resolution is required; it is saved on the lead like any call.</div>
@@ -326,6 +345,7 @@ function FollowUpWin({ row, onClose, onSaved, onStart }: { row: FollowUpRow; onC
       <button className="btn" disabled={busy} onClick={() => void save()}>Save draft</button>
       <button className="btn red" disabled={busy} onClick={() => void close()}>{busy ? "Saving…" : "Close follow-up"}</button>
     </div> : <div className="mut" style={{ marginTop: 10 }}>Closed {fdt(row.closedAt)} by {row.closedByName}{row.nextStep ? ` · next step: ${FU_NEXT_LABEL[row.nextStep]}` : ""}{row.closeNote ? ` · ${row.closeNote}` : ""}</div>}
+    {meet && <MeetWin followUpId={row.id} startAt={meet.at} onClose={() => setMeet(null)} onCreated={() => { setMeets((n) => n + 1); onStart(); onSaved(); }} />}
   </div></Win>;
 }
 

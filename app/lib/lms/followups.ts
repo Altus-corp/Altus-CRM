@@ -125,13 +125,13 @@ async function build(items: Raw[]): Promise<FollowUpRow[]> {
   const now = Date.now();
   const owner = new Map<string, string | null>();
   const rows: FollowUpRow[] = items.map((i) => {
-    const kind = (["demo", "retry", "coaching"].includes(s(i.kind)) ? s(i.kind) : "demo") as FuKind;
+    const kind = (["demo", "retry", "coaching", "action"].includes(s(i.kind)) ? s(i.kind) : "demo") as FuKind;
     const leadId = i.lead_id ? s(i.lead_id) : null;
     const lead = leadId ? leadById.get(leadId) : undefined;
     const la = assigns.filter((a) => s(a.lead_id) === leadId);
     const asg = la.find((a) => s(a.id) === s(i.assignment_id) && a.is_active) ?? la.find((a) => a.is_active) ?? la.find((a) => s(a.id) === s(i.assignment_id)) ?? null;
     const curOwner = asg?.assigned_to ? s(asg.assigned_to) : i.owner_id ? s(i.owner_id) : null;
-    owner.set(s(i.id), kind === "coaching" ? (i.owner_id ? s(i.owner_id) : null) : curOwner);
+    owner.set(s(i.id), kind === "coaching" || kind === "action" ? (i.owner_id ? s(i.owner_id) : null) : curOwner);
     const lsh = shares.filter((r) => s(r.lead_id) === leadId).sort((a, b) => s(b.created_at).localeCompare(s(a.created_at)));
     const links = vids.filter((v) => lsh.some((r) => s(r.id) === s(v.share_id)));
     const vmap = new Map<string, { code: string; title: string; opened: boolean; watchPct: number }>();
@@ -184,6 +184,8 @@ async function profilePhones(ids: string[]): Promise<Map<string, string>> {
 }
 
 const visible = (people: Set<string> | null, ownerId: string | null) => !people || (!!ownerId && people.has(ownerId));
+/** Only demo and retry items escalate when nobody starts them (coaching and Meet action points do not). */
+const escalates = (r: FollowUpRow) => r.status === "open" && !r.startedAt && (r.kind === "demo" || r.kind === "retry");
 
 /** Open items whose lead was marked DND / Not interested in the CRM are closed: nothing is left to do. */
 async function closeBlocked(rows: FollowUpRow[]) {
@@ -204,7 +206,7 @@ export async function loadFollowUps(u: LmsUser): Promise<FollowUpsView> {
   const mine = rows.filter((r) => visible(people, r.ownerId));
   await closeBlocked(mine);
   const now = Date.now();
-  for (const r of mine) r.escalated = r.status === "open" && !r.startedAt && now - new Date(r.createdAt).getTime() > rules.followUpEscalationHours * HOUR;
+  for (const r of mine) r.escalated = escalates(r) && now - new Date(r.createdAt).getTime() > rules.followUpEscalationHours * HOUR;
   mine.sort((a, b) => (a.status === b.status ? (a.status === "open" ? Number(b.priority) - Number(a.priority) || a.dueAt.localeCompare(b.dueAt) : (b.closedAt ?? "").localeCompare(a.closedAt ?? "")) : a.status === "open" ? -1 : 1));
   return { scope: levelOf(u, "demo_leads"), me: u.userId, rows: mine, stats: await statsOf(mine, rules.followUpEscalationHours), learning: null, rules: { redHours: rules.newFollowUpRedHours, escalationHours: rules.followUpEscalationHours, callHours: rules.callRequestedHours, followUpHour: rules.followUpHour } };
 }
@@ -224,7 +226,7 @@ export async function followUpRowsSince(u: LmsUser, since: string): Promise<Foll
   }
   const rows = (await build(items)).filter((r) => visible(people, r.ownerId));
   const now = Date.now(); const hours = u.settings.rules.followUpEscalationHours;
-  for (const r of rows) r.escalated = r.status === "open" && !r.startedAt && now - new Date(r.createdAt).getTime() > hours * HOUR;
+  for (const r of rows) r.escalated = escalates(r) && now - new Date(r.createdAt).getTime() > hours * HOUR;
   return rows;
 }
 
@@ -253,6 +255,11 @@ async function itemFor(u: LmsUser, id: string): Promise<{ item: Raw; row: Follow
   const rows = await build([item]);
   if (!visible(people, rows[0].ownerId)) throw new LmsError("This follow-up is not yours to change.", 403);
   return { item, row: rows[0] };
+}
+
+/** One follow-up as its list row, checked against the caller's "Demo leads" scope (used by the Meet window). */
+export async function followUpFor(u: LmsUser, id: string): Promise<FollowUpRow> {
+  return (await itemFor(u, id)).row;
 }
 
 /** Pressing call, WhatsApp or email on an item counts as starting it. */
@@ -310,6 +317,17 @@ export async function closeFollowUp(u: LmsUser, id: string, raw: FollowUpInput, 
     await db.from("lms_followups").update({ ...draftValues(i), status: "closed", closed_at: now, closed_by: u.userId, started_at: item.started_at ?? now, updated_at: now }).eq("id", row.id);
     if (row.ambassadorId && item.video_id) await db.from("lms_coaching_alerts").update({ status: "done", resolved_at: now, resolved_by: u.userId }).eq("ambassador_id", row.ambassadorId).eq("video_id", s(item.video_id)).eq("status", "open");
     return { message: "Coaching follow-up closed.", tell: null, retry: false };
+  }
+
+  if (row.kind === "action") {
+    // A Meet action point: done, with an optional note, and a line on the lead's timeline.
+    await db.from("lms_followups").update({ status: "closed", closed_at: now, closed_by: u.userId, close_note: i.closeNote || null, started_at: item.started_at ?? now, updated_at: now }).eq("id", row.id);
+    if (row.leadId) await db.from("lead_activities").insert({
+      lead_id: row.leadId, lead_product_assignment_id: row.assignmentId, activity_type: "note",
+      note: `Action point done: ${row.title.replace(/^Action: /, "")}${i.closeNote ? `\n${i.closeNote}` : ""}`,
+      metadata: { source: "lms_meet_action", followup_id: row.id }, created_by: u.userId, created_by_name: u.displayName || "CRM user",
+    });
+    return { message: "Action point done.", tell: null, retry: false };
   }
 
   if (!row.leadId || !row.assignmentId) throw new LmsError("This lead has no active product work any more. Open it in the CRM.");

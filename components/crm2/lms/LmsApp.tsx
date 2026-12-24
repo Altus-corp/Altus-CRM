@@ -13,6 +13,7 @@ import { DemoVideosPage } from "./demo-library";
 import { FollowUpsPage } from "./followups";
 import { FormsPage } from "./forms";
 import { LearningPage } from "./learning";
+import { MeetsPage } from "./meet";
 import { MyLearningPage } from "./my-learning";
 import { MySharesPage } from "./my-shares";
 import { NurturePage } from "./nurture";
@@ -36,6 +37,7 @@ export function LmsApp({ page }: { page: string }) {
     {page === "team-learning" && <TeamLearningPage />}
     {page === "demo-analytics" && <DemoAnalyticsPage />}
     {page === "follow-ups" && <FollowUpsPage />}
+    {page === "meets" && <MeetsPage />}
     {page === "learning-tracker" && <TrackerPage />}
     {page === "my-learning" && <MyLearningPage />}
     {page === "demo-videos" && <DemoVideosPage />}

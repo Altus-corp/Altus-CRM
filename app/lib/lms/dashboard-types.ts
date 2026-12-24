@@ -81,6 +81,8 @@ export type AmbDashboard = {
 export type SeRow = {
   id: string; name: string; phone: string; ambassadors: number; onTime: number; avgFaq: number | null; reminders: number;
   demoLeads: number; within: number | null; meetingPct: number | null; meetings: number; won: number;
+  /** Google Meets he hosted in the period that have ended (phase 9). */
+  gmeets: number;
 };
 export type EscKind = "followup" | "learning" | "faq";
 export type Escalation = {
@@ -159,7 +161,7 @@ export type Overview = {
   };
   learning: { stages: Record<LearnStage, number>; reminders: number; remindersWatched: number | null; escalated: number; escalateDays: number };
   demos: { sent: number; prospects: number; openedPct: number | null; feedback: number; calls: number; blocked: number };
-  followUp: { open: number; overdue: number; nurtureSent: number; nurtureFailed: number; optOuts: number };
+  followUp: { open: number; overdue: number; nurtureSent: number; nurtureFailed: number; optOuts: number; meets: number; transcripts: number };
   health: HealthItem[];
   trained: TrainedRow[];
 };

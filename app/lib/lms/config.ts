@@ -72,6 +72,7 @@ export type LmsRules = {
   duplicateCredit: "first_introducer" | "latest_sender" | "existing_owner"; duplicateCreditDays: number;
   linkExpiryDays: number; maxPlaybackSpeed: number; dayCounting: "calendar" | "working";
   showLeaderboard: boolean; pathDays: number; pathTargetPct: number; followUpTargetPct: number;
+  meetMinutes: number; aiMeetSummary: boolean;
 };
 export const DEFAULT_RULES: LmsRules = {
   watchPct: 90, upNext: 3, sequentialPath: true,
@@ -82,6 +83,7 @@ export const DEFAULT_RULES: LmsRules = {
   duplicateCredit: "first_introducer", duplicateCreditDays: 90,
   linkExpiryDays: 30, maxPlaybackSpeed: 1.5, dayCounting: "calendar",
   showLeaderboard: true, pathDays: 30, pathTargetPct: 90, followUpTargetPct: 95,
+  meetMinutes: 30, aiMeetSummary: false,
 };
 
 type NumRule = { kind: "num"; min: number; max: number; step?: number; suffix: string };
@@ -112,6 +114,8 @@ export const RULE_DEFS: RuleDef[] = [
   { group: "Dashboards", k: "showLeaderboard", label: "Ambassador leaderboard", hint: "Show the monthly leaderboard on the Ambassador dashboard", kind: "bool", on: "Shown", off: "Hidden" },
   { group: "Dashboards", k: "pathDays", label: "Learning path should be done in", hint: "Days from joining by which an Ambassador should have watched the whole path", kind: "num", min: 1, max: 365, suffix: "days" },
   { group: "Dashboards", k: "pathTargetPct", label: "Path complete target", hint: "Share of Ambassadors who should finish the path in time", kind: "num", min: 1, max: 100, suffix: "%" },
+  { group: "Meet", k: "meetMinutes", label: "Meet length", hint: "Default length of an instant or scheduled Google Meet", kind: "num", min: 5, max: 240, suffix: "minutes" },
+  { group: "Meet", k: "aiMeetSummary", label: "Draft Meet summaries with Gemini", hint: "Sends the transcript to Google Gemini to draft the summary and action points; the Sales Executive checks them before saving", kind: "bool", on: "On", off: "Off" },
   { group: "Dashboards", k: "followUpTargetPct", label: "Follow-up on time target", hint: "Share of demo follow-ups that should start before the escalation hours", kind: "num", min: 1, max: 100, suffix: "%" },
 ];
 
@@ -157,6 +161,7 @@ const ALL_PAGES: (LmsPage & { show: (role: LmsRole, a: LmsAccess) => boolean })[
   { id: "my-learning", label: "My learning", icon: "cap", show: (r, a) => accessOf(a, r, "my_learning") === "own" },
   { id: "demo-videos", label: "Demo videos", icon: "megaphone", show: sharing },
   { id: "my-shares", label: "My shares", icon: "send", show: sharing },
+  { id: "meets", label: "Meets and transcripts", icon: "video", show: (r, a) => r !== "ambassador" && accessOf(a, r, "meet_transcripts") !== "none" },
   { id: "demo-analytics", label: "Demo analytics", icon: "trend", show: (r, a) => r !== "ambassador" && ["own_team", "team", "full"].includes(accessOf(a, r, "sent_counters")) },
   { id: "learning", label: "Learning content", icon: "video", show: content },
   { id: "demo-manager", label: "Demo video manager", icon: "play", show: content },
@@ -165,7 +170,7 @@ const ALL_PAGES: (LmsPage & { show: (role: LmsRole, a: LmsAccess) => boolean })[
   { id: "templates", label: "Message templates", icon: "mail", show: content },
   { id: "rules", label: "LMS rules", icon: "shield", show: content },
 ];
-const BUILT = new Set(["dashboard", "overview", "team-learning", "demo-analytics", "follow-ups", "learning-tracker", "my-learning", "demo-videos", "my-shares", "learning", "demo-manager", "feedback-forms", "nurture", "templates", "rules"]);
+const BUILT = new Set(["meets", "dashboard", "overview", "team-learning", "demo-analytics", "follow-ups", "learning-tracker", "my-learning", "demo-videos", "my-shares", "learning", "demo-manager", "feedback-forms", "nurture", "templates", "rules"]);
 
 export function lmsPages(role: LmsRole | null, access: LmsAccess): LmsPage[] {
   if (!role) return [];
