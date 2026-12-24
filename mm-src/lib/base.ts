@@ -5,8 +5,9 @@ export const MM_BASE = "/marketing-manager";
 export function mmHref<T extends string | undefined | null>(href: T): T {
   if (typeof href !== "string" || !href.startsWith("/") || href.startsWith("//")) return href;
   if (href === MM_BASE || href.startsWith(MM_BASE + "/") || href.startsWith(MM_BASE + "?")) return href;
-  // Signing in is the CRM's own page.
+  // Signing in, and the CRM's own pages (the Altus agent can open them from anywhere), stay as they are.
   if (href === "/login" || href.startsWith("/login?")) return href;
+  if (/^\/(crm|dashboard)(\/|\?|#|$)/.test(href)) return href;
   return (href === "/" ? MM_BASE : MM_BASE + href) as T;
 }
 

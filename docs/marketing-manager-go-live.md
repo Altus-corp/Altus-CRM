@@ -21,6 +21,7 @@ Preview of the branch: https://altuscrm-git-marketing-manager-altus-corp1.vercel
 | Page loads | Every CRM page opens without loading all lead rows, so the menu and frame show at once. Dashboards and other pages load the rows in the browser afterwards, four pages at a time. A Marketing Manager lead page loads one lead plus next and previous. |
 | Look | The CRM uses Marketing Manager's look (colours, menus, buttons, tables, windows, type). One left side menu for both: 212px open, 60px closed, open/close button at the top left, 36px pill items, the open page in a black pill, open by default. Marketing Manager's Overview and Dashboards headers sit in one row. |
 | Lead screen | One lead design in the CRM and Marketing Manager, in the page or full screen, remembered per person. |
+| Altus agent | One bot (Marketing Manager's) on every CRM, classic dashboard and Marketing Manager page, at `/api/altus-agent`. It has the CRM bot's lookups and changes (note, stage, resolution, follow-up, assign; each waits for Allow), scoped by CRM role. Marketing roles also get Marketing Manager's tools. It uses the CRM's Groq key, then Gemini. The old CRM assistant (`components/admin/crm-assistant.tsx`, `/api/admin/assistant`) is removed, so `AI_PROVIDER` is no longer used. |
 
 Commits: `git log --oneline 9161e34..marketing-manager` (47 commits). `main` has nothing the
 branch lacks, and a test merge shows no conflicts (checked Dec 24, 1:50 AM IST).

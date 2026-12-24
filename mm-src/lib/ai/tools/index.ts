@@ -11,7 +11,7 @@ const IST = "Asia/Kolkata";
 
 export type PendingConfirmation = {
   id: string;
-  action: "sendEmailOrCampaign" | "publishOrScheduleSocialPost" | "sendWhatsAppMessage";
+  action: "sendEmailOrCampaign" | "publishOrScheduleSocialPost" | "sendWhatsAppMessage" | "crmChange";
   title: string;
   summary: string;
   warnings: string[];

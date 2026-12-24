@@ -54,7 +54,21 @@ type SpeechRecognitionLike = {
   stop: () => void;
 };
 
+const CRM_PAGE_LABELS: Record<string, string> = {
+  leads: "Leads", "focus-leads": "Focused Leads", team: "Team Leads", unassigned: "Unassigned Leads", uncategorized: "Uncategorized",
+  "follow-ups": "Follow-ups", dnd: "Do Not Call", calls: "Call Log", activity: "Activity Report", "custom-leads": "My Customized Leads",
+};
+const CRM_SUGGESTIONS = ["Which of my leads are overdue for follow-up?", "What's my pipeline by stage?", "How many calls have I made today?"];
+
 function describePage(pathname: string, tab: string | null): { label: string; suggestions: string[] } {
+  // Altus CRM pages (/crm/<module>/<page> and the classic /dashboard pages).
+  if (pathname === "/crm" || pathname.startsWith("/crm/")) {
+    const [, , mod = "dashboards", page = ""] = pathname.split("/");
+    const label = mod === "sales" ? (CRM_PAGE_LABELS[page] ?? (page.startsWith("product-") ? `Product ${page.slice(8)}` : "Sales"))
+      : mod === "dashboards" ? "Dashboards" : mod.charAt(0).toUpperCase() + mod.slice(1).replace(/-/g, " ");
+    return { label: `CRM · ${label}`, suggestions: CRM_SUGGESTIONS };
+  }
+  if (pathname === "/dashboard" || pathname.startsWith("/dashboard/")) return { label: "CRM", suggestions: CRM_SUGGESTIONS };
   if (pathname.startsWith("/contacts")) {
     return {
       label: "Contacts",
@@ -211,6 +225,7 @@ const ALTUS_CSS = `
 @keyframes altusFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @keyframes altusRing { 0% { box-shadow: 0 0 0 0 rgba(110,231,249,.45); } 100% { box-shadow: 0 0 0 12px rgba(110,231,249,0); } }
 @keyframes altusBlink { 50% { opacity: 0; } }
+@media (max-width: 767px) { body:has(.crm2 .mnav) .altus-agent-dock { bottom: 140px !important; right: 14px !important; } }
 .altus-panel { transform-origin: bottom right; animation: altusPanelIn 200ms cubic-bezier(.2,.9,.3,1.2) both; }
 .altus-panel.closing { animation: altusPanelOut 150ms ease-in both; }
 .altus-msg { animation: altusMsgIn 180ms ease-out both; }
@@ -365,7 +380,7 @@ export function FloatingAgentBot() {
     setConfirmBusy(item.id);
     setErr(null);
     try {
-      const r = await agentFetch("/api/agent", {
+      const r = await agentFetch("/api/altus-agent", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ confirmAction: { action: item.action, payload: item.payload } }),
@@ -420,7 +435,7 @@ export function FloatingAgentBot() {
     setHistory(nextHistory);
 
     try {
-      const r = await agentFetch("/api/agent", {
+      const r = await agentFetch("/api/altus-agent", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -534,7 +549,7 @@ export function FloatingAgentBot() {
         const blob = new Blob(chunks, { type: "audio/webm" });
         const fd = new FormData();
         fd.append("audio", blob, "voice.webm");
-        const tr = await agentFetch("/api/agent/transcribe", { method: "POST", body: fd });
+        const tr = await agentFetch("/api/altus-agent/transcribe", { method: "POST", body: fd });
         const data = await readJson<{ text?: string }>(tr);
         if (data.text) { setQ(data.text); void runPrompt(data.text); }
         else if (data.error) setErr(data.error);
@@ -661,7 +676,7 @@ export function FloatingAgentBot() {
       try {
         const fd = new FormData();
         fd.append("audio", new Blob(chunks, { type: mr.mimeType || "audio/webm" }), "voice.webm");
-        const tr = await agentFetch("/api/agent/transcribe", { method: "POST", body: fd });
+        const tr = await agentFetch("/api/altus-agent/transcribe", { method: "POST", body: fd });
         const data = await readJson<{ text?: string }>(tr);
         if (data.error) { setErr(data.error); voiceOnRef.current = false; setPhase("off"); return; }
         setQ(data.text ?? "");
@@ -758,7 +773,7 @@ export function FloatingAgentBot() {
   if (pathname === "/login") return null;
 
   return (
-    <div style={{ position: "fixed", right: 18, bottom: 18, zIndex: 60, fontFamily: "inherit" }}>
+    <div className="altus-agent-dock" style={{ position: "fixed", right: 18, bottom: 18, zIndex: 60, fontFamily: "inherit" }}>
       <style>{ALTUS_CSS}</style>
       {open && (
         <section

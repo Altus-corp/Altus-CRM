@@ -1,11 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { Inter } from "next/font/google";
 import "./crm.css";
 import "@mm/styles/tokens.css";
 import "./crm-unified.css";
 import "@mm/styles/lead-screen.css";
 import "./lead-screen-crm.css";
+import { FloatingAgentBot } from "@mm/components/floating-agent-bot";
 
 // Altus CRM v2 lives under /crm. The classic CRM under /dashboard is untouched, so both run side by side.
 export const metadata: Metadata = { title: "Altus CRM", manifest: "/crm.webmanifest", appleWebApp: { capable: true, title: "Altus CRM", statusBarStyle: "default" } };
@@ -17,5 +18,6 @@ export const instant = false;
 const inter = Inter({ subsets: ["latin"], display: "swap" });
 
 export default function CrmLayout({ children }: { children: ReactNode }) {
-  return <><style>{`:root{--mm-inter:${inter.style.fontFamily}}`}</style>{children}</>;
+  // The Altus agent (Marketing Manager's bot), the one assistant across the CRM and Marketing Manager.
+  return <><style>{`:root{--mm-inter:${inter.style.fontFamily}}`}</style>{children}<Suspense fallback={null}><FloatingAgentBot /></Suspense></>;
 }
