@@ -116,6 +116,8 @@ export const MODULES: ModuleDef[] = [
   { id: "marketing", label: "Marketing", icon: "megaphone", roles: ["admin", "marketing_manager", "marketing_executive"] },
   { id: "sales", label: "Sales", icon: "trend" },
   { id: "ambassadors", label: "Ambassadors", icon: "users" },
+  // Shown only when Workspace.lms.visible says so (LMS rules + this viewer's LMS role) — see modulesFor.
+  { id: "lms", label: "LMS", icon: "cap" },
   { id: "billing", label: "Billing", icon: "receipt", ext: process.env.NEXT_PUBLIC_OS_BILLING_URL || "https://os.altuscorp.in/billing" },
   { id: "incentives", label: "Incentives", icon: "gift", soon: true },
   { id: "marketing-kpi", label: "Marketing KPI", icon: "target", soon: true },
@@ -158,14 +160,11 @@ export const primaryRole = (roles: AppRole[]): AppRole => (["admin", "sales_mana
 // "ai" stays in DASHES as a last-resort fallback id (see CrmApp.tsx), but is hidden from the sidebar for everyone.
 export const dashesFor = (roles: AppRole[]) => DASHES.filter((d) => d.id !== "ai" && d.roles.some((r) => roles.includes(r)));
 // Ambassadors module hidden for pure-ambassador logins for now (add "ambassadors" back here to restore it).
-// lms isn't in MODULES above: whether it shows, and where it links, is admin-configurable per viewer role
-// (lms_module_settings, resolved into Workspace.lms by loadWorkspace) rather than a hardcoded roles list.
-export const modulesFor = (roles: AppRole[], lms?: { visible: boolean; url: string }) => {
-  const base = MODULES.filter((m) => !m.roles || m.roles.some((r) => roles.includes(r))).filter((m) => !(roles.length === 1 && roles[0] === "ambassador" && !["dashboards", "sales"].includes(m.id)));
-  if (!lms?.visible) return base;
-  const billingIdx = base.findIndex((m) => m.id === "billing");
-  const lmsModule: ModuleDef = { id: "lms", label: "LMS", icon: "cap", ext: lms.url };
-  return billingIdx === -1 ? [...base, lmsModule] : [...base.slice(0, billingIdx), lmsModule, ...base.slice(billingIdx)];
-};
+// The LMS module's visibility isn't a hardcoded roles list: it comes from the LMS rules for this viewer's
+// LMS role (resolved into Workspace.lms by loadWorkspace), so it is dropped here unless `lms.visible`.
+export const modulesFor = (roles: AppRole[], lms?: { visible: boolean }) => MODULES
+  .filter((m) => !m.roles || m.roles.some((r) => roles.includes(r)))
+  .filter((m) => !(roles.length === 1 && roles[0] === "ambassador" && !["dashboards", "sales", "lms"].includes(m.id)))
+  .filter((m) => m.id !== "lms" || Boolean(lms?.visible));
 
 export const DEFAULT_TARGETS = { sales: { demos: 3, references: 15, ambassadors: 3, callsPerDay: 60, meetings: 3, focusedCalls: 20 }, ambassador: { demos: 3, leads: 10 } };

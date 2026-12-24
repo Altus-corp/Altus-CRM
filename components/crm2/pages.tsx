@@ -16,6 +16,7 @@ import { CreateAmbassadorAccountModal } from "@/components/ambassadors/create-am
 import { AmbassadorAddModal } from "@/components/ambassadors/ambassador-add-modal";
 import { displayProductCode } from "@/app/lib/product-display";
 import type { WaSection } from "@/app/lib/whatsapp/types";
+import { DEFAULT_ACCESS, lmsPages } from "@/app/lib/lms/config";
 import { APP_ROLES, ROLE_LABELS, type AppRole } from "@/app/lib/roles";
 import { toggleUserSuspension } from "@/app/dashboard/users/actions";
 import { UserModal } from "@/app/dashboard/users/user-modal";
@@ -37,6 +38,11 @@ const GiveAskApp = dynamic(() => import("@/components/give-ask/GiveAskApp").then
 // endpoints, own stylesheet). Lazy-loaded for the same reason Give & Ask is: a user who never opens it
 // downloads none of it, and /crm's own workspace payload stays untouched.
 const WhatsAppApp = dynamic(() => import("@/components/crm2/whatsapp/WhatsAppApp").then((m) => m.WhatsAppApp), { ssr: false });
+// LMS — a top-bar module of its own (own lms_* tables, own server actions in app/crm/lms-actions.ts, own
+// stylesheet), lazy-loaded the same way so nobody who never opens it downloads it.
+const LmsApp = dynamic(() => import("@/components/crm2/lms/LmsApp").then((m) => m.LmsApp), { ssr: false });
+/** The LMS sidebar for this viewer: the pages their LMS role may open under the current LMS rules. */
+export const lmsNav = (ws: Workspace): NavItem[] => lmsPages(ws.lms.role ?? null, ws.lms.access ?? DEFAULT_ACCESS);
 // Sidebar id -> section. The "wa-" prefix keeps these ids clear of Give & Ask's page id.
 const WA_SECTIONS: { id: string; label: string; icon: string }[] = [
   { id: "wa-dashboard", label: "Dashboard", icon: "dash" },
@@ -80,8 +86,9 @@ export function sidebar(ctx: Ctx, mod: string): NavItem[] {
     ...(isAmbassadorOnly ? [] : [{ id: "classic-templates", label: "Message Templates", icon: "note" }]),
   ];
   if (mod === "ambassadors") return [{ id: "dashboard", label: "Dashboard", icon: "home" }, { id: "mine", label: "My Ambassador", icon: "user", cnt: live.filter((r) => r.product === "AMBASSADOR").length }, { id: "accounts", label: "Ambassador Accounts", icon: "key", cnt: live.filter((r) => r.product === "AMBASSADOR" && !r.ambassadorHasAccount).length }, ...(isAdmin ? [{ id: "all", label: "All Ambassadors", icon: "users", cnt: M.ambassadorIds(ws).length }] : []), { id: "leads", label: "Ambassador Leads", icon: "list", cnt: ws.rows.filter((r) => r.ambassador).length + ws.ambassadorManagedRows.length }, { id: "targets", label: "Targets & Actuals", icon: "target" }, { id: "classic-ambassadors", label: "Ambassador workspace (classic)", icon: "ext" }];
+  if (mod === "lms") return lmsNav(ws);
   if (mod === "admin") return [{ id: "targets", label: "Targets Setup", icon: "target" }, { id: "users", label: "Users", icon: "user" }, { id: "team", label: "Teams", icon: "users" }, { id: "marketplace", label: "CRM Marketplace · API", icon: "key" }, { id: "reporting", label: "Reporting Setup", icon: "mail" }];
-  if (mod === "control") return [{ id: "buckets", label: "Stage Buckets", icon: "funnel" }, { id: "hygiene", label: "Hygiene Rules", icon: "db" }, { id: "colours", label: "Colour Legend", icon: "palette" }, { id: "leadcfg", label: "Lead Configuration", icon: "sliders" }, { id: "columns", label: "Columns management", icon: "cols" }, { id: "products", label: "Product management", icon: "layers" }, { id: "dropdowns", label: "Dropdown management", icon: "list" }, { id: "classic-smtp", label: "Email (SMTP)", icon: "mail" }, { id: "lms-access", label: "LMS Access", icon: "cap" }];
+  if (mod === "control") return [{ id: "buckets", label: "Stage Buckets", icon: "funnel" }, { id: "hygiene", label: "Hygiene Rules", icon: "db" }, { id: "colours", label: "Colour Legend", icon: "palette" }, { id: "leadcfg", label: "Lead Configuration", icon: "sliders" }, { id: "columns", label: "Columns management", icon: "cols" }, { id: "products", label: "Product management", icon: "layers" }, { id: "dropdowns", label: "Dropdown management", icon: "list" }, { id: "classic-smtp", label: "Email (SMTP)", icon: "mail" }];
   return [{ id: "overview", label: "Overview", icon: "info" }];
 }
 const CLASSIC: Record<string, [string, string]> = {
@@ -270,6 +277,7 @@ export function PageBody({ mod, page }: { mod: string; page: string }) {
     if (page === "all" && ws.roles.includes("admin")) return <AmbassadorTable />;
     if (page === "leads") return <LeadPage pid="amb-leads" rows={[...ws.rows.filter((r) => r.ambassador), ...ws.ambassadorManagedRows]} group="ambassador" />;
   }
+  if (mod === "lms") return <LmsApp page={page || lmsNav(ws)[0]?.id || ""} />;
   if (mod === "marketing" && page === "give-and-ask") return <GiveAskApp embedded />;
   if (mod === "marketing" && page.startsWith("wa-")) return <WhatsAppApp section={page.slice(3) as WaSection} onGo={(s) => ctx.go({ module: "marketing", page: "wa-" + s })} />;
   if (mod === "admin" && page === "targets") return <TargetsSetup />;

@@ -1,0 +1,53 @@
+/* LMS prospect watch page (C1) and the feedback form (shared with the admin preview). Everything is under
+   .dw / .dw-form so nothing here touches the CRM's own styles. Altus red and white. */
+.dw{--red:#C8102E;--red-50:#FDECEF;--ink:#1B1D22;--muted:#6B7078;--line:#E4E6EA;min-height:100vh;display:flex;flex-direction:column;background:#F6F6F8;color:var(--ink);font-family:var(--font-geist-sans),"Segoe UI",Helvetica,Arial,sans-serif;font-size:14px}
+.dw-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 18px;background:#fff;border-bottom:1px solid var(--line)}
+.dw-logo{display:inline-flex;align-items:center;gap:7px;font-weight:800;letter-spacing:2px;font-size:13px;color:var(--ink)}
+.dw-logo b{width:26px;height:26px;border-radius:7px;background:var(--red);color:#fff;display:inline-flex;align-items:center;justify-content:center;letter-spacing:0;font-size:14px}
+.dw-by{display:inline-flex;align-items:center;gap:8px;margin-left:auto;font-size:12.5px;color:var(--muted)}
+.dw-by b{color:var(--ink)}
+.dw-by .av{width:28px;height:28px;border-radius:50%;background:var(--red-50);color:var(--red);font-weight:800;font-size:11px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.dw-main{flex:1;width:100%;max-width:860px;margin:0 auto;padding:18px 16px 28px;display:flex;flex-direction:column;gap:12px}
+.dw-foot{text-align:center;color:var(--muted);font-size:11.5px;padding:14px}
+.dw-title{margin:0;font-size:22px;line-height:1.25}
+.dw-mut{color:var(--muted);margin:0;font-size:13px}
+.dw-desc{margin:0;color:#3A3E45}
+.dw-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.dw-tabs a,.dw-tabs span{padding:6px 12px;border-radius:16px;border:1px solid var(--line);background:#fff;color:var(--ink);text-decoration:none;font-size:12.5px;font-weight:600}
+.dw-tabs span.on{background:var(--red);border-color:var(--red);color:#fff}
+.dw-player{border-radius:14px;overflow:hidden;background:#000;box-shadow:0 6px 24px rgba(20,20,30,.12)}
+.dw-player video{display:block;width:100%;max-height:70vh;background:#000}
+.dw-novid{color:#fff;padding:60px 20px;text-align:center}
+.dw-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px}
+.dw-center{text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px}
+.dw-center h2,.dw-center h3{margin:0}
+.dw-tick{width:52px;height:52px;border-radius:50%;background:#E4F4EC;color:#1D6146;font-size:26px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.dw-row{display:flex;gap:8px;flex-wrap:wrap}
+.dw-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:42px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
+.dw-btn.red{background:var(--red);border-color:var(--red);color:#fff}
+.dw-btn:disabled{opacity:.6;cursor:default}
+.dw-link{border:0;background:none;color:var(--muted);font:inherit;font-size:12.5px;text-decoration:underline;cursor:pointer;padding:4px}
+.dw-stop{text-align:center;margin-top:6px}
+.dw-ok{color:#1D6146;font-weight:600;margin:0}
+.dw-err{color:#8E2A40;background:#FBE8EC;border-radius:8px;padding:8px 10px;font-size:13px;margin:0}
+.dw-form{--red:#C8102E;--red-50:#FDECEF;--ink:#1B1D22;--muted:#6B7078;--line:#E4E6EA;display:flex;flex-direction:column;gap:14px;color:var(--ink);font-size:14px}
+.dw-form h3{margin:0;font-size:18px}
+.dw-q{display:flex;flex-direction:column;gap:7px}
+.dw-q>label{font-weight:700;font-size:13.5px}
+.dw-q .req{color:var(--red)}
+.dw-stars{display:flex;gap:4px}
+.dw-stars button{border:0;background:none;font-size:30px;line-height:1;color:#D5D8DD;cursor:pointer;padding:0 2px}
+.dw-stars button.on{color:#F2B01E}
+.dw-chips{display:flex;gap:7px;flex-wrap:wrap}
+.dw-chips button{min-height:36px;padding:0 14px;border-radius:18px;border:1px solid var(--line);background:#fff;font:inherit;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer}
+.dw-chips button.on{background:var(--red);border-color:var(--red);color:#fff}
+.dw-q select,.dw-q textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit;font-size:14px;background:#fff;color:var(--ink)}
+.dw-q select{min-height:42px}
+.dw-q select:focus,.dw-q textarea:focus{outline:0;border-color:var(--red);box-shadow:0 0 0 3px var(--red-50)}
+.dw-acts{display:flex;flex-direction:column;gap:8px}
+.dw-acts .dw-btn{width:100%}
+.dw-form .dw-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);font:inherit;font-weight:700;cursor:pointer}
+.dw-form .dw-btn.red{background:var(--red);border-color:var(--red);color:#fff}
+.dw-form .dw-mut{color:var(--muted);font-size:12.5px;margin:0}
+.dw-form .dw-err{color:#8E2A40;background:#FBE8EC;border-radius:8px;padding:8px 10px;font-size:13px;margin:0}
+@media (min-width:700px){.dw-acts{flex-direction:row}.dw-acts .dw-btn{width:auto;flex:1}}
