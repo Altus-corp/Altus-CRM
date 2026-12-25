@@ -265,3 +265,20 @@
 .crm2.crm-u .side.mini .nav, .crm2.crm-u .side.mini .side-f { padding-left: 12px; padding-right: 12px; }
 .crm2.crm-u .side.mini .ni { width: 36px; padding: 0; justify-content: center; }
 .crm2.crm-u .side-f { padding: 8px 10px 12px; }
+
+/* ---------- phones, Dec 2026: tab bar with a centred + like the shared phone screens (cream, green, gold) ---------- */
+@media (max-width: 767px) {
+  .crm2.crm-u { background: var(--rd-cream); }
+  .crm2.crm-u .m-top { padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px; }
+  .crm2.crm-u .mmod { font-size: 16px; }
+  .crm2.crm-u .mnav { height: auto; min-height: 64px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)); border-radius: 22px 22px 0 0; box-shadow: 0 -8px 24px rgba(22, 37, 28, .08); }
+  .crm2.crm-u .mnav button { font-size: 11px; font-weight: 600; gap: 4px; }
+  .crm2.crm-u .mnav button.on { color: var(--mm-green); }
+  /* The + for a new lead sits in the middle of the tab bar */
+  .crm2.crm-u .mnav:has(+ .fab) button:nth-child(3) { margin-left: 64px; }
+  .crm2.crm-u .mnav + .fab { left: 50%; right: auto; transform: translateX(-50%); bottom: calc(30px + env(safe-area-inset-bottom, 0px)); width: 56px; height: 56px; border-radius: 50%; background: var(--mm-green); box-shadow: 0 0 0 6px var(--rd-card), 0 10px 22px rgba(31, 107, 69, .35); z-index: 42; }
+  .crm2.crm-u .main { padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+  .crm2.crm-u .tile, .crm2.crm-u .panel, .crm2.crm-u .card { border-radius: 20px; }
+  .crm2.crm-u .mrow { border-radius: 16px; margin: 6px 0; border: 1px solid var(--mm-line-2); box-shadow: inset 3px 0 0 var(--lbc, transparent); }
+  .crm2.crm-u .mbulk { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+}

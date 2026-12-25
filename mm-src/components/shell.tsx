@@ -139,11 +139,17 @@ function AppShell({ children }: { children: ReactNode }) {
             <strong>Marketing Manager</strong>
           </Link>}
         </div>
-        <button type="button" className="rd-it" data-tip={sideOpen ? undefined : "Back"} aria-label="Back" onClick={goBack}><Icon name="chevronLeft" size={18} /><span className="rd-rl">Back</span></button>
-        {rail.map((r) => <Link key={r.href} href={r.href} data-tip={sideOpen ? undefined : r.label} aria-label={r.label} className={"rd-it" + (r.match(path) ? " on" : "")} aria-current={r.match(path) ? "page" : undefined}><Icon name={r.icon} size={18} /><span className="rd-rl">{r.label}</span></Link>)}
-        {crmRail.map((r) => <a key={r.href} href={r.href} data-tip={sideOpen ? undefined : r.label} aria-label={r.label} className="rd-it"><Icon name={r.icon} size={18} /><span className="rd-rl">{r.label}</span></a>)}
-        <Link href="/social?tab=compose" className="rd-it" data-tip={sideOpen ? undefined : "Quick post"} aria-label="Quick post" title="Post to any Buffer channel"><Icon name="plus" size={18} /><span className="rd-rl">Quick post</span></Link>
-        <Link href="/activity" className="rd-it rd-live" data-tip={sideOpen ? undefined : "Live" + (items[0] ? ": " + items[0].title : "")} aria-label="Live activity"><span className="live-dot" /><span className="rd-rl">Live</span></Link>
+        {/* Phone header's brand (always shown there; the side menu's own brand shows only when it's open). */}
+        <Link className="rd-brand mm-pbrand" href="/" title={cfg.company_name}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className="brand-logo" src="/marketing-manager/altus-logo.png" alt="" />
+          <strong>Marketing Manager</strong>
+        </Link>
+        <button type="button" className="rd-it rd-pg" data-tip={sideOpen ? undefined : "Back"} aria-label="Back" onClick={goBack}><Icon name="chevronLeft" size={18} /><span className="rd-rl">Back</span></button>
+        {rail.map((r) => <Link key={r.href} href={r.href} data-tip={sideOpen ? undefined : r.label} aria-label={r.label} className={"rd-it rd-pg" + (r.match(path) ? " on" : "")} aria-current={r.match(path) ? "page" : undefined}><Icon name={r.icon} size={18} /><span className="rd-rl">{r.label}</span></Link>)}
+        {crmRail.map((r) => <a key={r.href} href={r.href} data-tip={sideOpen ? undefined : r.label} aria-label={r.label} className="rd-it rd-pg"><Icon name={r.icon} size={18} /><span className="rd-rl">{r.label}</span></a>)}
+        <Link href="/social?tab=compose" className="rd-it rd-pg" data-tip={sideOpen ? undefined : "Quick post"} aria-label="Quick post" title="Post to any Buffer channel"><Icon name="plus" size={18} /><span className="rd-rl">Quick post</span></Link>
+        <Link href="/activity" className="rd-it rd-live rd-pg" data-tip={sideOpen ? undefined : "Live" + (items[0] ? ": " + items[0].title : "")} aria-label="Live activity"><span className="live-dot" /><span className="rd-rl">Live</span></Link>
         <span className="rd-sp" />
         <div className="bell-wrap" ref={searchRef}>
           <button type="button" className="rd-it" data-tip={sideOpen ? undefined : "Search contacts"} aria-label="Search contacts" onClick={() => setSearch((v) => !v)}><Icon name="search" size={18} /><span className="rd-rl">Search</span></button>
@@ -168,14 +174,15 @@ function AppShell({ children }: { children: ReactNode }) {
             <div className="bell-foot"><Link href="/activity" onClick={() => setBell(false)}>All activity</Link><Link href="/alerts" onClick={() => setBell(false)}>All alerts</Link></div>
           </div>}
         </div>
-        <button type="button" className="rd-it" data-tip={sideOpen ? undefined : dark ? "Switch to light mode" : "Switch to dark mode"} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} aria-pressed={dark} onClick={toggleTheme}><Icon name={dark ? "sun" : "moon"} size={18} /><span className="rd-rl">{dark ? "Light mode" : "Dark mode"}</span></button>
+        <button type="button" className="rd-it rd-pg" data-tip={sideOpen ? undefined : dark ? "Switch to light mode" : "Switch to dark mode"} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} aria-pressed={dark} onClick={toggleTheme}><Icon name={dark ? "sun" : "moon"} size={18} /><span className="rd-rl">{dark ? "Light mode" : "Dark mode"}</span></button>
         <Link href="/settings" className="rd-it rd-me" data-tip={sideOpen ? undefined : me ? (me.full_name || me.username) + " · Settings" : "Settings"} aria-label="Your settings"><span className="avatar">{(me?.full_name || me?.username || "R").slice(0, 1).toUpperCase()}</span><span className="rd-rl">{me ? (me.full_name || me.username) : "Settings"}</span></Link>
-        <button type="button" className="rd-it rd-logout" data-tip={sideOpen ? undefined : me ? "Sign out " + (me.full_name || me.username) : "Sign out"} aria-label="Sign out" onClick={logout}><Icon name="logout" size={18} /><span className="rd-rl">Sign out</span></button>
+        <button type="button" className="rd-it rd-logout rd-pg" data-tip={sideOpen ? undefined : me ? "Sign out " + (me.full_name || me.username) : "Sign out"} aria-label="Sign out" onClick={logout}><Icon name="logout" size={18} /><span className="rd-rl">Sign out</span></button>
       </nav>
       <div className="rd-frame">
         {mod.sub && <Suspense fallback={<nav className="subnav" />}><SubNav mod={mod} path={path} /></Suspense>}
         <main id="main-content" className="main-content">{children}</main>
       </div>
+      <MobileTabBar key={path} path={path} dark={dark} toggleTheme={toggleTheme} logout={logout} />
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => <div key={t.id} className="toast"><span className={"dot " + t.kind} /><div><b>{t.kind === "send" ? "Sent" : t.kind === "reply" ? "Reply" : t.kind === "bounce" ? "Bounce" : "Update"}</b> · {t.title}</div></div>)}
       </div>
@@ -184,6 +191,63 @@ function AppShell({ children }: { children: ReactNode }) {
     <PopupHost />
     <Suspense fallback={null}><FloatingAgentBot /></Suspense>
   </LiveContext.Provider></MeContext.Provider>;
+}
+// Phone layout (800px or less): the side menu shrinks to a header (logo, search, notifications, you) and the
+// pages move to this bottom tab bar, with the main pages as tabs, a centre + for new work and More for the rest.
+// Same pages and links as the side menu; mobile.css hides this bar on wider screens.
+const tabs: { href: string; label: string; icon: IconName; match: (p: string) => boolean }[] = [
+  { href: "/", label: "Home", icon: "dashboard", match: (p) => p === "/" || p.startsWith("/activity") || p.startsWith("/dashboards") },
+  { href: "/inbox", label: "Inbox", icon: "mail", match: (p) => p.startsWith("/inbox") },
+  { href: "/campaigns", label: "Campaigns", icon: "flow", match: (p) => p.startsWith("/campaigns") },
+];
+const moreLinks: { href: string; label: string; icon: IconName; crm?: boolean }[] = [
+  { href: "/leads", label: "Leads", icon: "users" },
+  { href: "/templates", label: "Email templates", icon: "template" },
+  { href: "/library", label: "Template library", icon: "book" },
+  { href: "/sending", label: "Sending", icon: "paperplane" },
+  { href: "/accounts", label: "Sending accounts", icon: "key" },
+  { href: "/social", label: "Social", icon: "share" },
+  { href: "/batches", label: "Tracker", icon: "layers" },
+  { href: "/reports", label: "Daily reports", icon: "chart" },
+  { href: "/do-not-send", label: "DND", icon: "ban" },
+  { href: "/settings", label: "Settings", icon: "settings" },
+  ...crmRail.map((r) => ({ ...r, crm: true })),
+];
+const newLinks: { href: string; label: string; note: string; icon: IconName }[] = [
+  { href: "/campaigns", label: "New campaign", note: "Plan a sequence of emails", icon: "flow" },
+  { href: "/templates", label: "New email template", note: "Write or paste a design", icon: "template" },
+  { href: "/library", label: "Pick from the template library", note: "Ready emails for every stage", icon: "book" },
+  { href: "/social?tab=compose", label: "Quick post", note: "Post to any Buffer channel", icon: "share" },
+];
+function MobileTabBar({ path, dark, toggleTheme, logout }: { path: string; dark: boolean; toggleTheme: () => void; logout: () => void }) {
+  const [sheet, setSheet] = useState<"" | "new" | "more">("");
+  const moreOn = !tabs.some((t) => t.match(path));
+  return <>
+    <nav className="mm-tabbar" aria-label="Main">
+      {tabs.slice(0, 2).map((t) => <Link key={t.href} href={t.href} className={t.match(path) ? "on" : ""} aria-current={t.match(path) ? "page" : undefined}><Icon name={t.icon} size={20} /><span>{t.label}</span></Link>)}
+      <button type="button" className="mm-fab" aria-label="Create something new" aria-expanded={sheet === "new"} onClick={() => setSheet(sheet === "new" ? "" : "new")}><Icon name="plus" size={22} /></button>
+      {tabs.slice(2).map((t) => <Link key={t.href} href={t.href} className={t.match(path) ? "on" : ""} aria-current={t.match(path) ? "page" : undefined}><Icon name={t.icon} size={20} /><span>{t.label}</span></Link>)}
+      <button type="button" className={moreOn ? "on" : ""} aria-expanded={sheet === "more"} onClick={() => setSheet(sheet === "more" ? "" : "more")}><Icon name="menu" size={20} /><span>More</span></button>
+    </nav>
+    {sheet && <div className="mm-sheet-back" onClick={() => setSheet("")}>
+      <div className="mm-sheet" role="dialog" aria-label={sheet === "new" ? "Create" : "More pages"} onClick={(e) => e.stopPropagation()}>
+        <span className="mm-sheet-grab" />
+        {sheet === "new" ? <>
+          <b className="mm-sheet-t">Create</b>
+          {newLinks.map((l) => <Link key={l.label} href={l.href} className="mm-sheet-row"><span className="mm-sheet-ic"><Icon name={l.icon} size={18} /></span><span><b>{l.label}</b><small>{l.note}</small></span></Link>)}
+        </> : <>
+          <b className="mm-sheet-t">More</b>
+          <div className="mm-sheet-grid">
+            {moreLinks.map((l) => l.crm
+              ? <a key={l.href} href={l.href}><span className="mm-sheet-ic"><Icon name={l.icon} size={18} /></span>{l.label}</a>
+              : <Link key={l.href} href={l.href} className={path.startsWith(l.href) ? "on" : ""}><span className="mm-sheet-ic"><Icon name={l.icon} size={18} /></span>{l.label}</Link>)}
+            <button type="button" onClick={toggleTheme}><span className="mm-sheet-ic"><Icon name={dark ? "sun" : "moon"} size={18} /></span>{dark ? "Light mode" : "Dark mode"}</button>
+            <button type="button" onClick={logout}><span className="mm-sheet-ic"><Icon name="logout" size={18} /></span>Sign out</button>
+          </div>
+        </>}
+      </div>
+    </div>}
+  </>;
 }
 function fmtIst(s: string) { return new Date(s).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + " IST"; }
 

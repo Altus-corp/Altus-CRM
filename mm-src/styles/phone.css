@@ -1,0 +1,63 @@
+/* Loaded last in app/marketing-manager/layout.tsx so it wins over mobile.css and side-menu.css. */
+.mm-pbrand { display: none !important; }
+/* ---- Phone layout, Dec 2026: header on top, tab bar with a centre + at the bottom (cream, green, gold) ---- */
+.mm-tabbar, .mm-sheet-back { display: none; }
+@media (max-width: 800px) {
+  /* The side menu becomes a slim header: logo, search, notifications and you. Its pages move to the tab bar. */
+  .rd-rail {
+    position: sticky; top: 0; bottom: auto; left: auto; right: auto;
+    flex-direction: row; justify-content: flex-start; align-items: center; gap: 4px;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+    background: color-mix(in srgb, var(--rd-frame) 92%, transparent);
+    box-shadow: 0 1px 0 var(--rd-line); overflow: visible; width: auto; z-index: 46;
+  }
+  .rd-rail .rd-pg, .rd-rail .rd-railtg, .rd-rail .rd-rl { display: none !important; }
+  .rd-rail .rd-head { display: none !important; }
+  .rd-rail .mm-pbrand { display: flex !important; flex: 1; align-items: center; gap: 8px; min-width: 0; }
+  .rd-rail .mm-pbrand strong { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rd-rail .brand-logo { width: 30px; height: 30px; }
+  .rd-rail .rd-sp { display: none; }
+  .rd-rail .rd-it { width: 40px; height: 40px; border-radius: 50%; background: var(--rd-card); border: 1px solid var(--rd-line); }
+  .rd-rail .rd-me { margin-left: 2px; }
+
+  /* Page body: cream canvas, white rounded cards like the shared phone screens */
+  .rd-frame { background: var(--rd-cream); }
+  .top-layout .main-content, .main-content { padding: 14px 14px calc(104px + env(safe-area-inset-bottom, 0px)); }
+  .card, .rd-card, .panel, .widget, .lib-card { border-radius: 20px; }
+  .page-heading { flex-direction: column; align-items: stretch; gap: 10px; }
+  .page-heading .row { flex-wrap: wrap; }
+  .page-heading p { font-size: 13px; }
+  .grid-4, .metrics-grid, .senders-grid { gap: 10px; }
+
+  /* Bottom tab bar */
+  .mm-tabbar {
+    display: grid; grid-template-columns: repeat(5, 1fr); align-items: end;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 47;
+    padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+    background: var(--rd-card); border-top: 1px solid var(--rd-line);
+    box-shadow: 0 -8px 24px rgba(22, 37, 28, .08); border-radius: 22px 22px 0 0;
+  }
+  .mm-tabbar a, .mm-tabbar button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 0 2px; border: 0; background: none; font: inherit; font-size: 11px; color: var(--rd-muted); text-decoration: none; cursor: pointer; }
+  .mm-tabbar .on { color: var(--mm-green); font-weight: 600; }
+  .mm-tabbar .mm-fab { justify-self: center; width: 54px; height: 54px; margin-top: -26px; padding: 0; justify-content: center; border-radius: 50%; background: var(--mm-green); color: #fff; box-shadow: 0 0 0 6px var(--rd-card), 0 10px 22px rgba(31, 107, 69, .35); }
+  .mm-tabbar .mm-fab[aria-expanded="true"] { background: var(--mm-gold); }
+
+  /* Sheets from the tab bar */
+  .mm-sheet-back { display: flex; position: fixed; inset: 0; z-index: 60; background: rgba(22, 37, 28, .28); align-items: flex-end; }
+  .mm-sheet { width: 100%; max-height: 80vh; overflow: auto; background: var(--rd-card); border-radius: 24px 24px 0 0; padding: 8px 16px calc(96px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 6px; }
+  .mm-sheet-grab { width: 42px; height: 5px; border-radius: 99px; background: var(--rd-line); align-self: center; margin: 4px 0 6px; }
+  .mm-sheet-t { font-size: 17px; margin: 2px 2px 6px; }
+  .mm-sheet-row { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 16px; border: 1px solid var(--rd-line); text-decoration: none; color: var(--rd-ink); }
+  .mm-sheet-row span:last-child { display: flex; flex-direction: column; }
+  .mm-sheet-row small { color: var(--rd-muted); font-size: 12px; }
+  .mm-sheet-ic { width: 38px; height: 38px; border-radius: 12px; background: var(--mm-green-tint); color: var(--mm-green); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .mm-sheet-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .mm-sheet-grid a, .mm-sheet-grid button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px; border-radius: 16px; border: 1px solid var(--rd-line); background: var(--rd-cream); color: var(--rd-ink); font: inherit; font-size: 12px; text-align: center; text-decoration: none; cursor: pointer; }
+  .mm-sheet-grid .on { border-color: var(--mm-green); }
+
+  /* Things that floated above the old bottom rail sit above the tab bar */
+  .toasts { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+  div:has(> div > button[aria-label$="Altus Agent"]) { bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important; }
+  .pwa-chip { bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important; }
+  .rd-rail .search-pop, .rd-rail .bell-panel { top: calc(64px + env(safe-area-inset-top, 0px)); bottom: auto; }
+}
