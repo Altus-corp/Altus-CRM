@@ -126,9 +126,12 @@ export function LeadPage({ pid, rows, group, sort, kanbanStages, trail, persistF
 
 /* ---------- a lead list whose filters, search and counts run in the database (plan step 3) ----------
  * Same chips, counts and table as TablePage, but each change asks the server (v2LeadList) for the matching
- * leads: the first 200 come at once, then more in pages of 200, up to LIST_MAX. Counts are for every matching
- * lead, not only the loaded ones. "Data hygiene" (filter and count) still runs over the loaded rows. */
-const LIST_MAX = 2000, LIST_PAGE = 200;
+ * leads: the first 200 come at once (so the page paints fast), then the rest follow in the background in
+ * pages of 1,000 (fewer, bigger requests finish sooner without any single query doing more work), up to
+ * LIST_MAX — high enough that a list like Unassigned Leads (thousands of rows) still loads in full, while a
+ * runaway list still stops instead of loading forever. Counts are for every matching lead, not only the
+ * loaded ones. "Data hygiene" (filter and count) still runs over the loaded rows. */
+const LIST_MAX = 20000, LIST_PAGE = 200, LIST_PAGE_REST = 1000;
 function ServerLeadList({ list, pid, filters, kpis, table, trail, initialQ }: { list: LeadListQuery["list"]; pid: string; rows: LeadRow[]; filters: FilterDef<LeadRow>[]; kpis?: (rows: LeadRow[]) => Kpi<LeadRow>[]; table: (rows: LeadRow[], q: string) => ReactNode; trail?: ReactNode; persistFilters?: boolean; initialQ?: string }) {
   const { ws } = useCrm();
   const [f, setF] = useState<FilterState>({}); const [q, setQ] = useState(initialQ ?? ""); const [k, setK] = useState<string | null>(null);
@@ -146,7 +149,7 @@ function ServerLeadList({ list, pid, filters, kpis, table, trail, initialQ }: { 
     (async () => {
       let offset: number | null = 0; let acc: LeadRow[] = []; let counts: LeadListCounts | null = null;
       while (live && offset != null && acc.length < LIST_MAX) {
-        const page: Awaited<ReturnType<typeof v2LeadList>> = await v2LeadList({ list, f: wire, kpi: serverKpi, q: dq, offset, limit: LIST_PAGE });
+        const page: Awaited<ReturnType<typeof v2LeadList>> = await v2LeadList({ list, f: wire, kpi: serverKpi, q: dq, offset, limit: offset === 0 ? LIST_PAGE : LIST_PAGE_REST });
         if (!live) return;
         if (page.counts) { counts = page.counts; if (!serverKpi) setShownCounts(page.counts); }
         acc = [...acc, ...page.rows]; offset = page.next;

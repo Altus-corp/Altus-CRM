@@ -76,7 +76,11 @@ export function DataTable<T extends { id: string }>(p: TableProps<T>) {
     if (sort && colMap[sort.k]) { const c = colMap[sort.k]; rows = [...rows].sort((a, b) => { const x = sortVal(c, a), y = sortVal(c, b); if (x == null || x === "") return 1; if (y == null || y === "") return -1; return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * sort.dir; }); }
     return rows;
   }, [p.rows, query, p.cols, p.dupeKey, dupes, sort, colMap]);
-  const size = prefs.size || all.length || 1; const pages = Math.max(1, Math.ceil(all.length / size)); const pg = Math.min(page, pages);
+  // "Rows: All" still means "no paging, don't make me click Next" for everyday lists, but a list that has grown
+  // into the thousands (Unassigned Leads and the like) would otherwise render every one of those rows into the
+  // page at once — slow to paint and slow to scroll. ALL_CAP keeps "All" fast by paging once a list is this big.
+  const ALL_CAP = 500;
+  const size = prefs.size || Math.min(all.length, ALL_CAP) || 1; const pages = Math.max(1, Math.ceil(all.length / size)); const pg = Math.min(page, pages);
   const pageRows = mobile ? all.slice(0, mShow) : all.slice((pg - 1) * size, pg * size);
   const selected = all.filter((r) => sel.has(r.id)); const allPageSel = pageRows.length > 0 && pageRows.every((r) => sel.has(r.id));
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
