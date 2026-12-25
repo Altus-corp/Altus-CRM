@@ -323,7 +323,9 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
    * LeadRow.bucket !== "lost" (metrics.ts isLive) and LeadRow.product === "UNCATEGORIZED" (buildRow above)
    * exactly, so a badge always agrees with what that list actually shows. */
   const lostResolutionIds = resolutions.filter((r) => r.bucket === "lost").map((r) => r.id);
-  const activeProductIds = products.map((p) => p.id);
+  // "UNCATEGORIZED" is itself a real, active row in lead_products (most assignments point to it) — it must stay
+  // OUT of this list, or "not in active products" below wrongly excludes exactly the rows it should be counting.
+  const activeProductIds = products.filter((p) => p.code !== "UNCATEGORIZED").map((p) => p.id);
   const todayInIndia = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   const sidebarScoped = () => { let q = db.from("lead_product_assignments").select("id", { count: "exact", head: true }).eq("is_active", true); if (!isAdmin && !isMarketingOnly) q = q.in("assigned_to", scope); return q; };
   const sidebarNotLost = (q: ReturnType<typeof sidebarScoped>) => lostResolutionIds.length ? q.or(`latest_resolution_id.is.null,latest_resolution_id.not.in.(${lostResolutionIds.join(",")})`) : q;

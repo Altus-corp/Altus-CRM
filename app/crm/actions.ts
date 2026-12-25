@@ -118,7 +118,9 @@ export async function v2LeadList(query: LeadListQuery): Promise<{ rows: LeadRow[
   else if (list === "focus") { base = { ...scope, ...live, focused_on: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()) }; sort = "score"; }
   else if (list === "team") base = { ...scope, ...live, owner_set: true };
   else if (list === "follow-ups") { base = { ...scope, ...live, follow_ranges: [[null, null]] }; sort = "follow_up"; dir = "asc"; }
-  else if (list === "uncategorized") base = { ...scope, not_products: activeProducts };
+  // "UNCATEGORIZED" is itself a real, active product row (most leads point to it) — it must stay OUT of this
+  // exclusion list, or it wrongly excludes exactly the leads this list exists to show (same fix as workspace.ts).
+  else if (list === "uncategorized") base = { ...scope, not_products: defs.products.filter((p) => p.code !== "UNCATEGORIZED").map((p) => p.id) };
   else if (list === "dnd") base = { ...scope, bucket_resolutions: lost };
   else if (list.startsWith("product:")) {
     const code = list.slice(8); const prod = defs.products.find((x) => x.code === code);
