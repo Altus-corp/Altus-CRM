@@ -19,7 +19,10 @@ language sql stable set search_path = '' as $$
   from public.leads l
   where public.crm2_lead_search_text(l.first_name, l.last_name, l.email, l.phone, l.custom_data)
           like '%' || replace(replace(replace(lower(btrim(q)), '\', '\\'), '%', '\%'), '_', '\_') || '%'
-     or (btrim(q) ~ '^[0-9]{1,15}$' and l.lead_number = btrim(q)::bigint)
+     -- The cast only runs inside this CASE, never for a non-numeric q: an `and` beside it does not
+     -- reliably stop Postgres from evaluating `btrim(q)::bigint` anyway, which then errors out on a
+     -- plain-text search like "pankaja" instead of just not matching.
+     or l.lead_number = (case when btrim(q) ~ '^[0-9]{1,15}$' then btrim(q)::bigint end)
   order by rank
   limit greatest(least(coalesce(lim, 200), 1000), 1)
 $$;
