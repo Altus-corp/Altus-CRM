@@ -265,7 +265,7 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
     return { ...base, extraContacts: extraRows.length, extraRows, extraProducts: [] };
   };
   const rows: LeadRow[] = asg.data.map(buildRow);
-  if (page) return { generatedAt: new Date().toISOString(), me: user.userId, roles: user.roles, displayName: user.displayName, scope, people, photos, products, resolutions, rows, ambassadorManagedRows: [], unassignedRows: [], unassignedCount: 0, ambassadorOwner, myAgreementLink, calls: callEv, meetings: [], references: [], ambAppointed: [], ambLeads: [], targets, hygiene, columns, warnings, lms: { visible: false, url: "" } };
+  if (page) return { generatedAt: new Date().toISOString(), me: user.userId, roles: user.roles, displayName: user.displayName, scope, people, photos, products, resolutions, rows, ambassadorManagedRows: [], unassignedRows: [], unassignedCount: 0, sidebarCounts: { total: 0, focused: 0, uncategorized: 0, followUps: 0, dnd: 0, byProduct: {} }, ambassadorOwner, myAgreementLink, calls: callEv, meetings: [], references: [], ambAppointed: [], ambLeads: [], targets, hygiene, columns, warnings, lms: { visible: false, url: "" } };
 
   /* Ambassador Leads (v2-only addition): every lead from an Ambassador this viewer is the relationship manager for
    * (ambassador_relationship_managers), even if that specific lead/product is currently assigned to someone else.
@@ -317,6 +317,33 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
   }
   const unassignedCount = isAmbassadorOnly ? 0 : (await db.from("lead_product_assignments").select("id", { count: "exact", head: true }).eq("is_active", true).is("assigned_to", null)).count ?? 0;
 
+  /* Sidebar badge counts (Leads Master, Focused Leads, Uncategorized, Follow-ups, Do Not Call, per product).
+   * A few cheap, indexed `count: exact, head: true` queries — never the actual rows — so every badge stays
+   * correct even on a "lite" load (rows is empty there), the same way unassignedCount already does. Matches
+   * LeadRow.bucket !== "lost" (metrics.ts isLive) and LeadRow.product === "UNCATEGORIZED" (buildRow above)
+   * exactly, so a badge always agrees with what that list actually shows. */
+  const lostResolutionIds = resolutions.filter((r) => r.bucket === "lost").map((r) => r.id);
+  const activeProductIds = products.map((p) => p.id);
+  const todayInIndia = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const sidebarScoped = () => { let q = db.from("lead_product_assignments").select("id", { count: "exact", head: true }).eq("is_active", true); if (!isAdmin && !isMarketingOnly) q = q.in("assigned_to", scope); return q; };
+  const sidebarNotLost = (q: ReturnType<typeof sidebarScoped>) => lostResolutionIds.length ? q.or(`latest_resolution_id.is.null,latest_resolution_id.not.in.(${lostResolutionIds.join(",")})`) : q;
+  const sidebarCounts = isAmbassadorOnly
+    ? { total: 0, focused: 0, uncategorized: 0, followUps: 0, dnd: 0, byProduct: {} as Record<string, number> }
+    : await (async () => {
+      const [totalRes, focusedRes, uncatRes, followRes, dndRes, ...productRes] = await Promise.all([
+        sidebarNotLost(sidebarScoped()),
+        sidebarNotLost(sidebarScoped()).eq("focused_on", todayInIndia),
+        activeProductIds.length ? sidebarScoped().or(`product_id.is.null,product_id.not.in.(${activeProductIds.join(",")})`) : sidebarScoped(),
+        sidebarNotLost(sidebarScoped()).not("next_follow_up_at", "is", null).lte("next_follow_up_at", new Date().toISOString()),
+        lostResolutionIds.length ? sidebarScoped().in("latest_resolution_id", lostResolutionIds) : Promise.resolve({ count: 0 }),
+        ...products.map((p) => sidebarNotLost(sidebarScoped()).eq("product_id", p.id)),
+      ]);
+      return {
+        total: totalRes.count ?? 0, focused: focusedRes.count ?? 0, uncategorized: uncatRes.count ?? 0, followUps: followRes.count ?? 0, dnd: dndRes.count ?? 0,
+        byProduct: Object.fromEntries(products.map((p, i) => [p.code, productRes[i]?.count ?? 0])),
+      };
+    })();
+
   /* meetings, references, ambassador appointments, ambassador lead inflow */
   const [zoom, meet, refs, ambL, ambCp] = await Promise.all([
     db.from("lead_zoom_meetings").select("host_user_id, start_time, created_at, lead_id").gte("start_time", since60).limit(5000),
@@ -364,5 +391,5 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
   const lmsNav = lmsPages(lmsRole, lmsState.settings.access);
   const lms = { visible: lmsState.ready ? lmsNav.length > 0 : lmsRole === "admin", url: "", ready: lmsState.ready, role: lmsRole, access: lmsState.settings.access };
 
-  return { full: !lite, bell, generatedAt: new Date().toISOString(), me: user.userId, roles: user.roles, displayName: user.displayName, scope, people, photos, products, resolutions, rows, ambassadorManagedRows, unassignedRows, unassignedCount, ambassadorOwner, myAgreementLink, calls: callEv, meetings, references, ambAppointed, ambLeads, ambassadorTargetLeads, targets, hygiene, columns, warnings, lms };
+  return { full: !lite, bell, generatedAt: new Date().toISOString(), me: user.userId, roles: user.roles, displayName: user.displayName, scope, people, photos, products, resolutions, rows, ambassadorManagedRows, unassignedRows, unassignedCount, sidebarCounts, ambassadorOwner, myAgreementLink, calls: callEv, meetings, references, ambAppointed, ambLeads, ambassadorTargetLeads, targets, hygiene, columns, warnings, lms };
 }

@@ -68,19 +68,22 @@ export function sidebar(ctx: Ctx, mod: string): NavItem[] {
   // which the sidebar already renders as a collapsible section (see Nav in CrmApp.tsx).
   if (mod === "marketing") return [{ id: "give-and-ask", label: "Give and Ask", icon: "users" }, ...WA_SECTIONS.map((s) => ({ ...s, group: "WhatsApp Marketing" }))];
   if (mod === "sales") return [
-    { id: "leads", label: isMgr ? "Leads Master" : "My Leads", icon: "list", cnt: live.length },
-    { id: "focus-leads", label: "Focused Leads", icon: "fire", cnt: live.filter((r) => r.focusedOn === indiaToday()).length },
+    // These counts come from ws.sidebarCounts, not the rows above: Leads Master, Focused Leads, Uncategorized,
+    // Follow-ups, Do Not Call and the product pages all load their own rows from the server now (see
+    // lite-routes.ts), so `ws.rows` is empty on them — the badges need their own cheap, always-loaded counts.
+    { id: "leads", label: isMgr ? "Leads Master" : "My Leads", icon: "list", cnt: ws.sidebarCounts.total },
+    { id: "focus-leads", label: "Focused Leads", icon: "fire", cnt: ws.sidebarCounts.focused },
     ...(isMgr ? [{ id: "team", label: "Team Leads", icon: "users" }] : []),
     // Unassigned Leads is a sales/admin claim-work queue — an Ambassador has nothing to assign, so it never shows for them.
     ...(isAmbassadorOnly ? [] : [{ id: "unassigned", label: "Unassigned Leads", icon: "user", cnt: ws.unassignedCount }]),
     // Admin / Sales Manager / Sales Executive only — their own personal columns + filter combination, saved
     // on this browser (same per-user display-preference idea as DataTable's own column customization).
     ...(canCustomize ? [{ id: "custom-leads", label: "My Customized Leads", icon: "sliders" }] : []),
-    ...(isAmbassadorOnly ? [] : [{ id: "uncategorized", label: "Uncategorized", icon: "layers", cnt: ws.rows.filter((r) => r.product === "UNCATEGORIZED").length }]),
-    { id: "follow-ups", label: "Follow-ups", icon: "cal", cnt: live.filter((r) => r.nextFollowUp && (M.daysSince(r.nextFollowUp) ?? 0) >= 0).length },
-    { id: "product-ALL", label: "All products", icon: "cards", group: "Products", cnt: live.length },
-    ...ws.products.map((p) => ({ id: "product-" + p.code, label: displayProductCode(p.code), group: "Products", cnt: live.filter((r) => r.product === p.code).length })),
-    { id: "dnd", label: "Do Not Call", icon: "ban", cnt: ws.rows.length - live.length },
+    ...(isAmbassadorOnly ? [] : [{ id: "uncategorized", label: "Uncategorized", icon: "layers", cnt: ws.sidebarCounts.uncategorized }]),
+    { id: "follow-ups", label: "Follow-ups", icon: "cal", cnt: ws.sidebarCounts.followUps },
+    { id: "product-ALL", label: "All products", icon: "cards", group: "Products", cnt: ws.sidebarCounts.total },
+    ...ws.products.map((p) => ({ id: "product-" + p.code, label: displayProductCode(p.code), group: "Products", cnt: ws.sidebarCounts.byProduct[p.code] ?? 0 })),
+    { id: "dnd", label: "Do Not Call", icon: "ban", cnt: ws.sidebarCounts.dnd },
     { id: "calls", label: "Call Log", icon: "phone" }, { id: "activity", label: "Activity Report", icon: "list" },
     // Message Templates is gated to admin/sales_executive/sales_manager on the classic page it links to
     // (app/dashboard/message-templates/page.tsx) — an Ambassador clicking it would just get redirected away.

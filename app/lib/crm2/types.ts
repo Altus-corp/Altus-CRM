@@ -84,6 +84,10 @@ export type Workspace = {
   unassignedRows: LeadRow[];
   /** How many active product assignments have no owner yet (the Unassigned Leads count in the sidebar). */
   unassignedCount: number;
+  /** Sidebar badge counts (Leads Master, Focused Leads, Uncategorized, Follow-ups, Do Not Call, per product) —
+   * computed as cheap indexed `count: exact` queries, like unassignedCount above, so they are correct on a
+   * "lite" load too (rows is empty there; see Workspace.full below). */
+  sidebarCounts: { total: number; focused: number; uncategorized: number; followUps: number; dnd: number; byProduct: Record<string, number> };
   /** false: loaded without the lead rows (rows, ambassadorManagedRows and ambAppointed are empty) so the page
    * opens fast; pages that work over every lead (dashboards, My Customized Leads, ...) load the rest first.
    * Absent on an older workspace means everything was loaded. */
