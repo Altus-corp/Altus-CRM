@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
   // crm2_lead_search_text(), not just whichever rows happened to load first. See crm2_global_lead_search.
   const { data: hits, error: searchError } = await admin.rpc("crm2_global_lead_search", { q: query, lim: 200 });
   if (searchError) return Response.json({ ok: false, error: searchError.message }, { status: 500 });
-  const rankByLeadId = new Map((hits ?? []).map((h: { lead_id: string; rank: number }) => [h.lead_id, h.rank]));
+  const rankByLeadId = new Map<string, number>((hits ?? []).map((h: { lead_id: string; rank: number }): [string, number] => [h.lead_id, h.rank]));
   if (rankByLeadId.size === 0) return Response.json({ ok: true, results: [], people: [] });
 
   const { data, error } = await admin
