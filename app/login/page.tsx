@@ -24,10 +24,10 @@ const errorMessages: Record<string, string> = {
 
 // Sample entries: they show what the khata is for, not anyone's real leads.
 const entries: { time: string; text: string; mark: "tick" | "struck" | "open" }[] = [
-    { time: "10:12", text: "Priya ji called back. Wants the weekend batch, will bring her partner.", mark: "tick" },
-    { time: "11:40", text: "Rahul bhai, demo done. Send the fee details before evening.", mark: "tick" },
+    { time: "10:12", text: "Priya ji called back. Wants the weekend batch.", mark: "tick" },
+    { time: "11:40", text: "Rahul bhai, demo done. Send fees by evening.", mark: "tick" },
     { time: "1:05", text: "Neha said not now. Try again after the new year.", mark: "struck" },
-    { time: "3:30", text: "Arjun signed today. Thank him in person, not by email.", mark: "tick" },
+    { time: "3:30", text: "Arjun signed today. Thank him in person.", mark: "tick" },
     { time: "5:00", text: "Call Mehul's father back. He asked twice.", mark: "open" },
 ];
 

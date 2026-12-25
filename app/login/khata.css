@@ -86,7 +86,9 @@
 .kh-right {
   border-radius: 0 6px 6px 0;
   box-shadow: 0 30px 60px -30px rgba(60, 40, 10, 0.45), inset 30px 0 40px -30px rgba(60, 40, 10, 0.18);
-  transform-style: preserve-3d;
+  overflow: visible; /* the leaf swings over the left page as it turns */
+  perspective: 2200px;
+  z-index: 2;
 }
 /* the page under the leaf, shown while it turns */
 .kh-under {
