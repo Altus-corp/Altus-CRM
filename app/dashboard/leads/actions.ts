@@ -3961,6 +3961,66 @@ export async function sendLeadProposalEmail(formData: FormData, presetUser?: Awa
   }
 }
 
+
+/** General compose-and-send for a lead (the CRM's "New email" window): To/Cc/Bcc, a subject, the message as
+ * plain text and, when a design template was picked, its HTML, plus any files uploaded to the lead first.
+ * Same rules as the proposal email: sent from the clicking user's own connected mailbox (My email · SMTP),
+ * logged on the lead as an "email" activity, and every extra file also lands on the lead's Attachments tab. */
+export async function sendLeadComposedEmail(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string }> {
+  try {
+    const leadId = String(formData.get("leadId") ?? "");
+    const assignmentId = String(formData.get("assignmentId") ?? "");
+    const normEmails = (key: string) => [...new Set(formData.getAll(key).map(String).map((e) => e.trim().toLowerCase()).filter(Boolean))];
+    const to = normEmails("to");
+    const cc = normEmails("cc");
+    const bcc = normEmails("bcc");
+    if (!leadId || !assignmentId || !to.length) throw new Error("Add at least one recipient in To.");
+    if (to.length + cc.length + bcc.length > 30) throw new Error("Send to 30 people at most from here.");
+    if ([...to, ...cc, ...bcc].some((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))) throw new Error("One of the recipients has an invalid email address.");
+    const subject = String(formData.get("subject") ?? "").trim().slice(0, 200);
+    const text = String(formData.get("body") ?? "").trim().slice(0, 20000);
+    const htmlRaw = String(formData.get("html") ?? "").trim();
+    if (!subject) throw new Error("Add a subject.");
+    if (!text && !htmlRaw) throw new Error("Write a message first.");
+    if (htmlRaw.length > 300000) throw new Error("This email is too large to send.");
+    // The HTML comes from the template library; strip anything that could run in a mail client.
+    const html = htmlRaw ? htmlRaw.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/\son\w+\s*=\s*("[^"]*"|'[^']*')/gi, "") : undefined;
+    const templateKey = String(formData.get("templateKey") ?? "").slice(0, 120) || null;
+    let extraAttachmentsRaw: unknown;
+    try { extraAttachmentsRaw = JSON.parse(String(formData.get("extraAttachments") ?? "[]")); } catch { throw new Error("Invalid attachments."); }
+    if (!Array.isArray(extraAttachmentsRaw) || extraAttachmentsRaw.length > 10) throw new Error("Attach up to 10 files.");
+    const extraAttachments = (extraAttachmentsRaw as { url: string; name: string; mime: string; size: number }[]).map((a) => ({
+      url: validateCdnAttachment(a.url, a.name, a.mime, a.size), name: String(a.name).slice(0, 180), mime: String(a.mime).slice(0, 120), size: Math.floor(Number(a.size)),
+    }));
+
+    const { supabase, userId } = await getEditableLead(leadId, assignmentId, verifiedMobileUser(presetUser));
+    const plain = text || (html ?? "").replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|tr|h\d)>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\n{3,}/g, "\n\n").trim();
+    try {
+      await sendEmailWithUserSmtp(userId, { to, cc, bcc, subject, text: plain, html, attachments: extraAttachments.map((a) => ({ filename: a.name, path: a.url })) });
+    } catch (e) {
+      throw new Error(e instanceof Error ? e.message : "Could not send the email. Check your SMTP settings.");
+    }
+    const recipientNote = [`To: ${to.join(", ")}`, cc.length ? `Cc: ${cc.join(", ")}` : "", bcc.length ? `Bcc: ${bcc.join(", ")}` : ""].filter(Boolean).join(" · ");
+    await supabase.from("lead_activities").insert({
+      lead_id: leadId,
+      lead_product_assignment_id: assignmentId,
+      activity_type: "email",
+      note: `Email sent — ${subject} (${recipientNote})`,
+      metadata: { channel: "email", direction: "sent", to, cc, bcc, subject, body: plain.slice(0, 5000), template_key: templateKey, attachments: extraAttachments },
+      created_by: userId,
+    });
+    for (const a of extraAttachments) {
+      await supabase.from("lead_activities").insert({
+        lead_id: leadId, lead_product_assignment_id: assignmentId, activity_type: "note",
+        note: `Attached with the email "${subject}" to ${to.join(", ")}.`, metadata: { attachments: [a] }, created_by: userId,
+      });
+    }
+    revalidatePath("/dashboard/leads");
+    return { ok: true, message: `Email sent to ${to.join(", ")}${cc.length || bcc.length ? " (plus cc/bcc)" : ""}.` };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "Unable to send this email." };
+  }
+}
 /** No WhatsApp Business API is wired up for automatic sends — this just logs that the share link was opened
  * (the actual message, pre-filled with the proposal link, is sent by the user themselves in WhatsApp), same
  * as every other WhatsApp touch-point in this CRM (see whatsapp-lead-modal.tsx). */

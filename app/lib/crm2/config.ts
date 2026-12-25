@@ -113,14 +113,15 @@ export type PeriodKey = (typeof PERIODS)[number]["key"];
 export type ModuleDef = { id: string; label: string; icon: string; soon?: boolean; ext?: string; roles?: AppRole[] };
 export const MODULES: ModuleDef[] = [
   { id: "dashboards", label: "Dashboards", icon: "dash" },
-  { id: "marketing", label: "Marketing", icon: "megaphone", roles: ["admin", "marketing_manager", "marketing_executive"] },
+  // Marketing and Marketing Manager are one module now: the tab opens Marketing Manager (/marketing-manager), and
+  // WhatsApp Marketing and Give and Ask stay under /crm/marketing as before (sidebar in components/crm2/pages.tsx).
+  { id: "marketing", label: "Marketing Manager", icon: "target", roles: ["admin", "marketing_manager", "marketing_executive"] },
   { id: "sales", label: "Sales", icon: "trend" },
   { id: "ambassadors", label: "Ambassadors", icon: "users" },
   // Shown only when Workspace.lms.visible says so (LMS rules + this viewer's LMS role) — see modulesFor.
   { id: "lms", label: "LMS", icon: "cap" },
   { id: "billing", label: "Billing", icon: "receipt", ext: process.env.NEXT_PUBLIC_OS_BILLING_URL || "https://os.altuscorp.in/billing" },
   { id: "incentives", label: "Incentives", icon: "gift", soon: true },
-  { id: "marketing-kpi", label: "Marketing Manager", icon: "target", roles: ["admin", "marketing_manager", "marketing_executive"] },
   { id: "sales-kpi", label: "Sales KPI", icon: "gauge", soon: true },
   { id: "admin", label: "Admin Panel", icon: "shield", roles: ["admin"] },
   { id: "control", label: "Control Panel", icon: "sliders", roles: ["admin"] },
@@ -168,3 +169,18 @@ export const modulesFor = (roles: AppRole[], lms?: { visible: boolean }) => MODU
   .filter((m) => m.id !== "lms" || Boolean(lms?.visible));
 
 export const DEFAULT_TARGETS = { sales: { demos: 3, references: 15, ambassadors: 3, callsPerDay: 60, meetings: 3, focusedCalls: 20 }, ambassador: { demos: 3, leads: 10 } };
+
+/** Marketing Manager's own pages, linked from the Marketing Manager module's sidebar in the CRM (ids "mm-…"). */
+export const MM_PAGES: { id: string; label: string; icon: string; path: string }[] = [
+  { id: "mm-overview", label: "Overview", icon: "dash", path: "/" },
+  { id: "mm-inbox", label: "Inbox", icon: "mail", path: "/inbox" },
+  { id: "mm-campaigns", label: "Campaigns", icon: "megaphone", path: "/campaigns" },
+  { id: "mm-leads", label: "Leads", icon: "list", path: "/leads" },
+  { id: "mm-templates", label: "Email templates", icon: "note", path: "/templates" },
+  { id: "mm-library", label: "Template library", icon: "layers", path: "/library" },
+  { id: "mm-accounts", label: "Sending accounts", icon: "key", path: "/accounts" },
+  { id: "mm-social", label: "Social", icon: "users", path: "/social" },
+  { id: "mm-tracker", label: "Tracker", icon: "trend", path: "/batches" },
+  { id: "mm-settings", label: "Settings", icon: "sliders", path: "/settings" },
+];
+export const mmPagePath = (id: string) => "/marketing-manager" + (MM_PAGES.find((p) => p.id === id)?.path ?? "/").replace(/^\/$/, "");

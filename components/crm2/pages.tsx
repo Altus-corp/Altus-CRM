@@ -2,7 +2,7 @@
 // Sidebars per module + every page. Table pages = filter bar → KPI chips → table (≈80% of the screen).
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
-import { ACTIVITY_TARGET_GROUPS, BUCKETS, BUCKET, TONES, dashesFor, primaryRole, type BucketKey, type Tone } from "@/app/lib/crm2/config";
+import { ACTIVITY_TARGET_GROUPS, BUCKETS, BUCKET, TONES, MM_PAGES, dashesFor, mmPagePath, primaryRole, type BucketKey, type Tone } from "@/app/lib/crm2/config";
 import { indiaToday } from "@/app/lib/lead-event-schedule";
 import * as M from "@/app/lib/crm2/metrics";
 import type { LeadRow, Workspace } from "@/app/lib/crm2/types";
@@ -66,7 +66,9 @@ export function sidebar(ctx: Ctx, mod: string): NavItem[] {
   if (mod === "dashboards") return dashesFor(ws.roles).map((d) => ({ id: d.id, label: d.label, icon: d.icon }));
   // Give and Ask stays exactly where it was; WhatsApp Marketing is added beside it as its own group,
   // which the sidebar already renders as a collapsible section (see Nav in CrmApp.tsx).
-  if (mod === "marketing") return [{ id: "give-and-ask", label: "Give and Ask", icon: "users" }, ...WA_SECTIONS.map((s) => ({ ...s, group: "WhatsApp Marketing" }))];
+  // One Marketing Manager module: Marketing Manager's own pages (they open /marketing-manager), then Give and Ask
+  // and every WhatsApp Marketing section exactly as before.
+  if (mod === "marketing") return [...MM_PAGES.map((p) => ({ id: p.id, label: p.label, icon: p.icon, group: "Marketing Manager" })), { id: "give-and-ask", label: "Give and Ask", icon: "users" }, ...WA_SECTIONS.map((s) => ({ ...s, group: "WhatsApp Marketing" }))];
   if (mod === "sales") return [
     // These counts come from ws.sidebarCounts, not the rows above: Leads Master, Focused Leads, Uncategorized,
     // Follow-ups, Do Not Call and the product pages all load their own rows from the server now (see
@@ -392,7 +394,7 @@ export function PageBody({ mod, page }: { mod: string; page: string }) {
   if (mod === "lms") return <LmsApp page={page || lmsNav(ws)[0]?.id || ""} />;
   if (mod === "marketing" && page === "give-and-ask") return <GiveAskApp embedded />;
   if (mod === "marketing" && page.startsWith("wa-")) return <WhatsAppApp section={page.slice(3) as WaSection} onGo={(s) => ctx.go({ module: "marketing", page: "wa-" + s })} />;
-  if (mod === "marketing-kpi") return <MarketingManagerFrame />;
+  if (mod === "marketing-kpi" || (mod === "marketing" && (!page || page.startsWith("mm-")))) return <MarketingManagerFrame to={page.startsWith("mm-") ? mmPagePath(page) : undefined} />;
   if (mod === "admin" && page === "targets") return <TargetsSetup />;
   if (mod === "admin" && page === "users") return <AdminUsersPage />;
   if (mod === "admin" && page === "marketplace") return <AdminMarketplacePage />;

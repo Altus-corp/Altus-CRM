@@ -21,8 +21,8 @@ type Alert = { id: number; kind: string; severity: string; account: string | nul
 type Mod = { key: string; label: string; icon: IconName; href: string; match: string[]; sub?: { href: string; label: string }[] };
 const modules: Mod[] = [
   { key: "home", label: "Home", icon: "dashboard", href: "/", match: ["/", "/activity", "/dashboards"], sub: [{ href: "/", label: "Overview" }, { href: "/activity", label: "Live activity" }, { href: "/dashboards", label: "Dashboards" }] },
-  { key: "email", label: "Email", icon: "mail", href: "/campaigns", match: ["/campaigns", "/templates", "/contacts", "/leads", "/accounts", "/sending"], sub: [
-    { href: "/campaigns", label: "Campaigns" }, { href: "/sending", label: "Sending" }, { href: "/templates", label: "Templates" }, { href: "/leads", label: "Leads" }, { href: "/accounts", label: "Sending accounts" }] },
+  { key: "email", label: "Email", icon: "mail", href: "/campaigns", match: ["/campaigns", "/templates", "/library", "/inbox", "/contacts", "/leads", "/accounts", "/sending"], sub: [
+    { href: "/campaigns", label: "Campaigns" }, { href: "/inbox", label: "Inbox" }, { href: "/sending", label: "Sending" }, { href: "/templates", label: "Templates" }, { href: "/library", label: "Template library" }, { href: "/leads", label: "Leads" }, { href: "/accounts", label: "Sending accounts" }] },
   { key: "social", label: "Social", icon: "share", href: "/social", match: ["/social"], sub: [
     { href: "/social?tab=compose", label: "Compose" }, { href: "/social?tab=queue", label: "Buffer posts" }, { href: "/social?tab=sent", label: "Sent" }, { href: "/social?tab=reports", label: "Reporting" }, { href: "/social?tab=calendar", label: "Content calendar" }, { href: "/social?tab=whatsapp", label: "WhatsApp groups" }, { href: "/social?tab=accounts", label: "Accounts" }] },
   { key: "tracker", label: "Tracker", icon: "layers", href: "/batches", match: ["/batches", "/email-log", "/reports", "/do-not-send", "/alerts"], sub: [
@@ -34,10 +34,17 @@ const rail: { href: string; label: string; icon: IconName; match: (p: string) =>
   { href: "/", label: "Home", icon: "dashboard", match: (p) => p === "/" || p.startsWith("/activity") || p.startsWith("/dashboards") },
   { href: "/campaigns", label: "Campaigns", icon: "flow", match: (p) => p.startsWith("/campaigns") },
   { href: "/leads", label: "Leads", icon: "users", match: (p) => p.startsWith("/leads") || p.startsWith("/contacts") },
-  { href: "/templates", label: "Templates", icon: "template", match: (p) => p.startsWith("/templates") },
+  { href: "/inbox", label: "Inbox", icon: "mail", match: (p) => p.startsWith("/inbox") },
+  { href: "/templates", label: "Templates", icon: "template", match: (p) => p.startsWith("/templates") || p.startsWith("/library") },
   { href: "/social", label: "Social", icon: "share", match: (p) => p.startsWith("/social") },
   { href: "/batches", label: "Tracker", icon: "layers", match: (p) => ["/batches", "/email-log", "/reports", "/do-not-send", "/alerts"].some((x) => p.startsWith(x)) },
   { href: "/settings", label: "Settings", icon: "settings", match: (p) => p.startsWith("/settings") },
+];
+// Marketing and Marketing Manager are one module: WhatsApp Marketing (Mayur's) and Give and Ask keep their own
+// screens inside the CRM app, so these open there.
+const crmRail: { href: string; label: string; icon: IconName }[] = [
+  { href: "/crm/marketing/wa-dashboard", label: "WhatsApp", icon: "share" },
+  { href: "/crm/marketing/give-and-ask", label: "Give and Ask", icon: "users" },
 ];
 const THEME_KEY = "mm.theme";
 
@@ -134,6 +141,7 @@ function AppShell({ children }: { children: ReactNode }) {
         </div>
         <button type="button" className="rd-it" data-tip={sideOpen ? undefined : "Back"} aria-label="Back" onClick={goBack}><Icon name="chevronLeft" size={18} /><span className="rd-rl">Back</span></button>
         {rail.map((r) => <Link key={r.href} href={r.href} data-tip={sideOpen ? undefined : r.label} aria-label={r.label} className={"rd-it" + (r.match(path) ? " on" : "")} aria-current={r.match(path) ? "page" : undefined}><Icon name={r.icon} size={18} /><span className="rd-rl">{r.label}</span></Link>)}
+        {crmRail.map((r) => <a key={r.href} href={r.href} data-tip={sideOpen ? undefined : r.label} aria-label={r.label} className="rd-it"><Icon name={r.icon} size={18} /><span className="rd-rl">{r.label}</span></a>)}
         <Link href="/social?tab=compose" className="rd-it" data-tip={sideOpen ? undefined : "Quick post"} aria-label="Quick post" title="Post to any Buffer channel"><Icon name="plus" size={18} /><span className="rd-rl">Quick post</span></Link>
         <Link href="/activity" className="rd-it rd-live" data-tip={sideOpen ? undefined : "Live" + (items[0] ? ": " + items[0].title : "")} aria-label="Live activity"><span className="live-dot" /><span className="rd-rl">Live</span></Link>
         <span className="rd-sp" />

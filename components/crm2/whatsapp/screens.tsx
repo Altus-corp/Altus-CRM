@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import * as M from "@/app/lib/crm2/metrics";
 import type { Tone } from "@/app/lib/crm2/config";
 import { displayProductCode } from "@/app/lib/product-display";
-import { waCreateTemplate, waDeleteRate, waRunCampaign, waSaveCampaign, waSaveRate, waSetCampaignState, waSetConsent, waSyncTemplates } from "@/app/crm/whatsapp-actions";
+import { waCreateTemplate, waDeleteRate, waRunCampaign, waSaveCampaign, waSaveRate, waSetCampaignState, waSetConsent, waSubmitDraftTemplate, waSyncTemplates } from "@/app/crm/whatsapp-actions";
 import type { WaBillingRow, WaCampaign, WaConsent, WaRate, WaScheduled, WaTemplate } from "@/app/lib/whatsapp/types";
 import { Bars, Donut, Legend } from "../charts";
 import { DataTable, type Col } from "../DataTable";
@@ -298,6 +298,17 @@ export function TemplatesScreen({ state, account, reload }: WaScreenProps) {
     setBusy(false); toast(r.message);
     if (r.ok) await reload();
   };
+  // Drafts prepared in the CRM (the template library) go to Meta only when someone presses Submit.
+  const [submitting, setSubmitting] = useState("");
+  const submit = async (t: WaTemplate) => {
+    if (!state.accountId || submitting) return;
+    if (!window.confirm(`Submit "${t.name}" to Meta for review? Meta will see it under your business name. Nothing is sent to any customer.`)) return;
+    setSubmitting(t.id);
+    const r = await waSubmitDraftTemplate({ accountId: state.accountId, templateId: t.id });
+    setSubmitting(""); toast(r.message);
+    if (r.ok) await reload();
+  };
+  const drafts = state.templates.filter((t) => t.status === "DRAFT").length;
   const cols: Col<WaTemplate>[] = [
     { k: "name", label: "Template", group: false, render: (r) => <b>{r.name}</b> },
     { k: "status", label: "Status", groupTone: (r) => TEMPLATE_TONE[r.status] ?? "slate", render: (r) => <Pill tone={TEMPLATE_TONE[r.status] ?? "slate"}>{cap(r.status)}</Pill> },
@@ -307,10 +318,13 @@ export function TemplatesScreen({ state, account, reload }: WaScreenProps) {
     { k: "body", label: "Body", group: false, render: (r) => <span style={{ whiteSpace: "normal", display: "block", maxWidth: 420 }}>{r.body || "—"}</span> },
     { k: "rejectionReason", label: "Rejection reason", group: false, render: (r) => r.rejectionReason || <span style={{ color: "var(--faint)" }}>—</span> },
     { k: "syncedAt", label: "Synced", group: false, render: (r) => (r.syncedAt ? fdt(r.syncedAt) : <span style={{ color: "var(--faint)" }}>never</span>) },
+    ...(state.canManageAccounts && drafts ? [{ k: "id", label: "Meta review", group: false, render: (r: WaTemplate) => r.status === "DRAFT"
+      ? <button type="button" className="btn sm" disabled={!!submitting} onClick={() => void submit(r)}><Icon n="send" s="s" /> {submitting === r.id ? "Submitting…" : "Submit to Meta"}</button>
+      : <span style={{ color: "var(--faint)" }}>—</span> } as Col<WaTemplate>] : []),
   ];
   return <>
     <div className="bar" style={{ flex: "none" }}>
-      <span className="lbl">{state.templates.length} templates</span>
+      <span className="lbl">{state.templates.length} templates{drafts ? ` · ${drafts} drafts ready to submit` : ""}</span>
       <span className="sample" style={{ marginLeft: "auto" }}>Templates belong to {account?.name ?? "this account"} — an approval here does not apply to another account.</span>
       {state.canManageAccounts && <button type="button" className="btn sm" disabled={busy || !state.accountId} onClick={() => setComposing(true)}><Icon n="plus" s="s" /> New template</button>}
       <button type="button" className="btn red sm" disabled={busy} onClick={() => void sync()}><Icon n="refresh" s="s" /> {busy ? "Syncing…" : "Sync from Meta"}</button>

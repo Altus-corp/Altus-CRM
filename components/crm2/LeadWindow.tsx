@@ -26,6 +26,7 @@ import { useCrm } from "./context";
 import { useSameLeadRows } from "@/components/crm2/lead-rows";
 import { assignableOpts, canAssignOwner, dialLead } from "./leads";
 import { ProposalEmailModal } from "./ProposalEmailModal";
+import { EmailCompose } from "./EmailCompose";
 import { Avatar, Icon, Pill, Popover, Win, cap, fdate, fdt, toneStyle, usePop, useToast } from "./ui";
 
 type Activity = { id: string; activity_type: string; note: string | null; created_at: string; actor: string; follow_up_at: string | null; edited_at?: string | null; edited_by_name?: string | null; metadata?: { attachments?: UploadedLeadFile[]; follow_up_note?: string | null; cancellation_note?: string | null; direction?: string | null; duration_seconds?: number | null; started_at?: string | null; connected?: boolean; contact_name?: string | null; matched_phone?: string | null; dialled_number?: string | null; call_id?: string | number | null } | null };
@@ -124,6 +125,7 @@ function LeadWindowLayouts({ row, list, onClose, onNav, draft, v2, toggleV2 }: L
   const [contactsFor, setContactsFor] = useState<{ key: string; data: ContactOpt[] } | null>(null); const contactOpts = contactsFor?.key === actKey ? contactsFor.data : null;
   const [clientSel, setClientSel] = useState<Record<string, Set<string>>>({}); const [sendBusy, setSendBusy] = useState<string | null>(null);
   const [composeFor, setComposeFor] = useState<ProposalRow | null>(null);
+  const [emailOpen, setEmailOpen] = useState(false);
   const [productsFor, setProductsFor] = useState<{ leadId: string; items: Awaited<ReturnType<typeof v2LeadProductAssignments>> } | null>(null);
   const productList = productsFor?.leadId === l.leadId ? productsFor.items : null;
   const [productNonce, setProductNonce] = useState(0); const [removing, setRemoving] = useState<string | null>(null);
@@ -440,7 +442,7 @@ function LeadWindowLayouts({ row, list, onClose, onNav, draft, v2, toggleV2 }: L
           Previous/Next (there's only this one row) are all pointless here — Back/Save replace them instead. */}
       {draft && <><button type="button" className="btn" onClick={draft.onBack}><Icon n="chevl" s="s" /> Back</button>
         <button type="button" className="btn red" disabled={draft.saving || !l.first.trim() || !l.phone.trim()} onClick={() => draft.onSave(l)}><Icon n="check" s="s" /> {draft.saving ? "Saving…" : "Save lead"}</button></>}
-      {!draft && !v2 && <><button className="btn" disabled={dialling} onClick={() => { setDialling(true); dialLead(l.leadId, l.id, l.phone).then((r) => { toast(r.message); setDialling(false); }); }}><Icon n="phone" s="s" /> {dialling ? "Calling…" : "Call"}</button><a className="btn" href={`https://wa.me/91${l.phone.replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noopener noreferrer"><Icon n="wa" s="s" /> WhatsApp</a>{l.email && <a className="btn" href={`mailto:${l.email}`}><Icon n="mail" s="s" /> Email</a>}<button className="btn" onClick={() => setGmeetOpen(true)} title="Schedule a Google Meet"><Icon n="video" s="s" /> Google Meet</button><button className="btn" onClick={() => setZoomOpen(true)} title="Schedule a Zoom meeting"><Icon n="video" s="s" /> Zoom</button></>}
+      {!draft && !v2 && <><button className="btn" disabled={dialling} onClick={() => { setDialling(true); dialLead(l.leadId, l.id, l.phone).then((r) => { toast(r.message); setDialling(false); }); }}><Icon n="phone" s="s" /> {dialling ? "Calling…" : "Call"}</button><a className="btn" href={`https://wa.me/91${l.phone.replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noopener noreferrer"><Icon n="wa" s="s" /> WhatsApp</a><button type="button" className="btn" onClick={() => setEmailOpen(true)} title="Write an email to this lead"><Icon n="mail" s="s" /> Email</button><button className="btn" onClick={() => setGmeetOpen(true)} title="Schedule a Google Meet"><Icon n="video" s="s" /> Google Meet</button><button className="btn" onClick={() => setZoomOpen(true)} title="Schedule a Zoom meeting"><Icon n="video" s="s" /> Zoom</button></>}
       {!draft && !v2 && <a className="btn" href={`/dashboard/leads?lead=${l.leadId}`} title="Open in classic CRM (meetings, transcripts, attachments)"><Icon n="ext" s="s" /> Classic</a>}
       {!draft && <button type="button" className={`btn ${v2 ? "on" : ""}`} onClick={toggleV2} title="Switch between the classic lead screen and the new lead screen — same data either way"><Icon n="spark" s="s" /> {v2 ? "New lead screen" : "Classic lead screen"}</button>}
       {/* In the new lead screen, Previous/Next move down to the top of the sidebar instead (see .lp-nav below) —
@@ -469,7 +471,7 @@ function LeadWindowLayouts({ row, list, onClose, onNav, draft, v2, toggleV2 }: L
         {!draft && <div className="lp-actions">
           <button type="button" className="lp-action call" disabled={dialling} title={dialling ? "Calling…" : "Call"} onClick={() => { setDialling(true); dialLead(l.leadId, l.id, l.phone).then((r) => { toast(r.message); setDialling(false); }); }}><Icon n="phone" /><span className="lp-action-label">Call</span></button>
           <a className="lp-action wa" title="WhatsApp" href={`https://wa.me/91${l.phone.replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noopener noreferrer"><Icon n="wa" /><span className="lp-action-label">WhatsApp</span></a>
-          <a className="lp-action mail" title="Email" href={l.email ? `mailto:${l.email}` : undefined} aria-disabled={!l.email}><Icon n="mail" /><span className="lp-action-label">Email</span></a>
+          <button type="button" className="lp-action mail" title="Write an email" onClick={() => setEmailOpen(true)}><Icon n="mail" /><span className="lp-action-label">Email</span></button>
           <button type="button" className="lp-action gmeet" title="Schedule a Google Meet" onClick={() => setGmeetOpen(true)}><Icon n="video" /><span className="lp-action-label">Meet</span></button>
           <button type="button" className="lp-action zoom" title="Schedule a Zoom meeting" onClick={() => setZoomOpen(true)}><Icon n="video" /><span className="lp-action-label">Zoom</span></button>
         </div>}
@@ -675,6 +677,9 @@ function LeadWindowLayouts({ row, list, onClose, onNav, draft, v2, toggleV2 }: L
       </div>}
     </div>
     </div></div>
+    {emailOpen && <EmailCompose lead={{ leadId: l.leadId, assignmentId: l.id, name: l.name, first: l.first, email: l.email, company: l.company, product: l.product, custom: l.custom }}
+      me={ws.people.find((p) => p.id === ws.me)?.name ?? ""} onClose={() => setEmailOpen(false)}
+      onSent={(message) => { toast(message); setEmailOpen(false); setActivitiesNonce((n) => n + 1); ctx.refresh(); }} />}
     {composeFor && <ProposalEmailModal leadId={l.leadId} assignmentId={l.id} proposalId={composeFor.id} proposalFileName={composeFor.fileName} leadName={l.name}
       defaultTo={(contactOpts ?? []).filter((c) => (clientSel[composeFor.id] ?? new Set<string>()).has(c.id) && c.email).map((c) => c.email!)}
       onClose={() => setComposeFor(null)}

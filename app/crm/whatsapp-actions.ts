@@ -13,7 +13,7 @@ import { requireWaAccount, requireWaUser, WaError } from "@/app/lib/whatsapp/gua
 import type { MobileUser } from "@/app/lib/auth-token";
 import { explainGraphError, markRead } from "@/app/lib/whatsapp/meta-client";
 import { sendMediaMessage, sendTemplateMessage, sendTextMessage, type TemplateRow } from "@/app/lib/whatsapp/send";
-import { createTemplateForAccount, syncTemplates } from "@/app/lib/whatsapp/templates";
+import { createTemplateForAccount, submitDraftTemplate, syncTemplates } from "@/app/lib/whatsapp/templates";
 import type { WaAccount } from "@/app/lib/whatsapp/types";
 
 export type WaResult = { ok: boolean; message: string };
@@ -329,6 +329,19 @@ export async function waCreateTemplate(input: {
     }, user.userId);
     return { ok: report.ok, message: report.message };
   } catch (e) { return fail(e, "The template could not be created."); }
+}
+
+/** Submit one of the prepared draft templates (from the template library) to Meta for review. Same gate as
+ * creating a template: admin or Marketing Manager only. Runs only when a person presses Submit. */
+export async function waSubmitDraftTemplate(input: { accountId: string; templateId: string }, presetUser?: MobileUser): Promise<WaResult> {
+  try {
+    const user = await requireWaUser(presetUser);
+    if (!user.canManageAccounts) throw new WaError("Only an admin or Marketing Manager can submit a template.", 403);
+    const account = await requireWaAccount(input.accountId || null);
+    if (!account) throw new WaError("Connect a WhatsApp account first.", 409);
+    const report = await submitDraftTemplate(account, input.templateId);
+    return { ok: report.ok, message: report.message };
+  } catch (e) { return fail(e, "The template could not be submitted."); }
 }
 
 /** Start a chat with a number that has never written in — the "new conversation" button in Chats.

@@ -13,12 +13,13 @@ export function CrmTopBar({ mods }: { mods: Mods }) {
   const pick = (id: string) => {
     const m = mods.find((x) => x.id === id);
     if (m?.ext) { window.open(m.ext, "_blank", "noopener"); return; }
-    if (id === "marketing-kpi") return;
+    // Marketing Manager (the merged Marketing module) is where this bar is shown, so its tab stays here.
+    if (id === "marketing" || id === "marketing-kpi") return;
     // Leaving Marketing Manager for another part of the CRM is a full page load into the CRM app.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = `/crm/${id}`;
   };
-  return <div className="crm2 mm-crmbar"><ModuleBar mods={mods} cur="marketing-kpi" onPick={pick} /></div>;
+  return <div className="crm2 mm-crmbar"><ModuleBar mods={mods} cur="marketing" onPick={pick} /></div>;
 }
 
 function ModuleBar({ mods, cur, onPick }: { mods: Mods; cur: string; onPick: (id: string) => void }) {

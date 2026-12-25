@@ -23,6 +23,7 @@ import { getLinkedContacts } from "@mm/lib/contact-links";
 import { registerRound4 } from "@mm/lib/api/v1-round4";
 import { registerInbox } from "@mm/lib/api/v1-inbox";
 import { registerSocialCalendars } from "@mm/lib/api/v1-social-calendars";
+import { registerLibrary } from "@mm/lib/api/v1-library";
 import { enrollCampaign } from "@mm/lib/engine";
 import { overrideTimeline } from "@mm/lib/send-guard";
 import { mmFeatureFor, mmFeatures } from "@/app/lib/mm-api-features";
@@ -569,6 +570,7 @@ registerRound2();
 registerRound4();
 registerInbox();
 registerSocialCalendars();
+registerLibrary();
 export const routeTable = () => routes.map((r) => ({ method: r.method, path: r.parts.join("/"), doc: r.doc }));
 
 export async function dispatch(db: Database, request: Request, path: string[], caller: Caller) {

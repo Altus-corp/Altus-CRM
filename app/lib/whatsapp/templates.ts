@@ -159,3 +159,32 @@ export async function createTemplateForAccount(account: WaAccountRow, draft: Tem
   if (error) return { ok: true, message: `"${name}" was submitted to Meta, but could not be saved locally. Use Sync from Meta.`, status };
   return { ok: true, message: `"${name}" submitted to Meta — status ${status}. It cannot be sent until Meta approves it.`, status };
 }
+
+/** Submit a template that was prepared in the CRM (status DRAFT, components already in Meta's shape — the
+ * template library seeds these) to Meta for review. Nothing is sent to anyone; Meta decides approval.
+ * Only a DRAFT row on this account is accepted, and the row keeps its id so the template library's link
+ * to it stays valid. */
+export async function submitDraftTemplate(account: WaAccountRow, templateId: string): Promise<CreateReport> {
+  const db = waDb();
+  const { data: row, error } = await db.from(WA.templates)
+    .select("id,name,language,category,status,components").eq("id", templateId).eq("whatsapp_account_id", account.id).maybeSingle();
+  if (error || !row) return { ok: false, message: "That draft template is no longer available on this account.", status: "" };
+  if (String(row.status).toUpperCase() !== "DRAFT") return { ok: false, message: `"${row.name}" was already submitted (status ${row.status}).`, status: String(row.status) };
+  const components = (Array.isArray(row.components) ? row.components : []) as TemplateDraftComponent[];
+  const body = bodyOf(components);
+  if (!/^[a-z0-9_]{1,512}$/.test(String(row.name))) return { ok: false, message: "Template names must be lowercase letters, numbers and underscores.", status: "" };
+  if (!body || body.length > 1024) return { ok: false, message: "The message text must be 1 to 1,024 characters.", status: "" };
+  let created: Awaited<ReturnType<typeof createTemplate>>;
+  try {
+    const creds = await accountCredentials(account);
+    created = await createTemplate(creds.wabaId, creds.token, { name: row.name, language: row.language, category: String(row.category).toUpperCase(), components });
+  } catch (e) {
+    return { ok: false, message: explainGraphError(e, "create templates on this WhatsApp Business Account"), status: "" };
+  }
+  const status = String(created.status || "PENDING").toUpperCase();
+  await db.from(WA.templates).update({
+    meta_template_id: created.id ? String(created.id) : null, status,
+    category: String(created.category || row.category).toUpperCase(), rejection_reason: "", synced_at: new Date().toISOString(),
+  }).eq("id", row.id);
+  return { ok: true, message: `"${row.name}" submitted to Meta — status ${status}. It cannot be sent until Meta approves it.`, status };
+}

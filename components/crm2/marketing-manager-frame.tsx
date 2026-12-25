@@ -7,7 +7,7 @@ import { useEffect } from "react";
 
 const MM_URL = "/marketing-manager";
 
-export function MarketingManagerFrame() {
-  useEffect(() => { window.location.replace(MM_URL); }, []);
+export function MarketingManagerFrame({ to }: { to?: string }) {
+  useEffect(() => { window.location.replace(to || MM_URL); }, [to]);
   return <div className="soonbox"><div className="tile" style={{ padding: 20, textAlign: "center" }}><span className="ts">Opening Marketing Manager…</span></div></div>;
 }

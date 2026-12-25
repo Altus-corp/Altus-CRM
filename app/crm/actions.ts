@@ -26,6 +26,7 @@ import {
   saveLeadChannelPartners,
   searchLeadMergeCandidates,
   sendLeadProposalEmail,
+  sendLeadComposedEmail,
   setLeadProposalApproval,
   syncLeadCallTranscripts,
   updateLeadBantField,
@@ -440,6 +441,19 @@ export async function v2SendProposalEmail(t: Target, proposalId: string, input: 
   f.set("subject", input.subject); f.set("body", input.body);
   f.set("extraAttachments", JSON.stringify(input.extraAttachments));
   return sendLeadProposalEmail(f);
+}
+export type LeadEmailInput = { to: string[]; cc: string[]; bcc: string[]; subject: string; body: string; html?: string; templateKey?: string; extraAttachments: { url: string; name: string; mime: string; size: number }[] };
+export async function v2SendLeadEmail(t: Target, input: LeadEmailInput): Promise<ActionResult> {
+  const f = new FormData();
+  f.set("leadId", t.leadId); f.set("assignmentId", t.assignmentId);
+  input.to.forEach((e) => f.append("to", e));
+  input.cc.forEach((e) => f.append("cc", e));
+  input.bcc.forEach((e) => f.append("bcc", e));
+  f.set("subject", input.subject); f.set("body", input.body);
+  if (input.html) f.set("html", input.html);
+  if (input.templateKey) f.set("templateKey", input.templateKey);
+  f.set("extraAttachments", JSON.stringify(input.extraAttachments));
+  return sendLeadComposedEmail(f);
 }
 export async function v2LogProposalWhatsAppShare(t: Target, proposalId: string, contactLabel: string): Promise<ActionResult> {
   return logLeadProposalWhatsAppShare(fd({ leadId: t.leadId, assignmentId: t.assignmentId, proposalId, contactLabel }));

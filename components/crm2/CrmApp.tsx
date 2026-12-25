@@ -3,7 +3,7 @@
 // lead window, mobile bottom nav. Navigation is client-side (data loads once), so any page is ≤ 2 clicks.
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { DASHES, DEFAULT_DASH, PERIODS, dashesFor, modulesFor, primaryRole } from "@/app/lib/crm2/config";
+import { DASHES, DEFAULT_DASH, PERIODS, dashesFor, mmPagePath, modulesFor, primaryRole } from "@/app/lib/crm2/config";
 import * as M from "@/app/lib/crm2/metrics";
 import type { LeadRow, Workspace } from "@/app/lib/crm2/types";
 import { refreshWorkspace, v2ClaimLead, v2CreateAmbassadorLead, v2CreateLead, v2LeadRowsFor } from "@/app/crm/actions";
@@ -54,7 +54,8 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
   const go = useCallback((r: Partial<Route> & { module: string }) => {
     // Marketing Manager is its own full page (/marketing-manager), so its tab goes straight there.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    if (r.module === "marketing-kpi") { window.location.href = "/marketing-manager"; return; }
+    if (r.module === "marketing-kpi" || (r.module === "marketing" && !r.page)) { window.location.href = "/marketing-manager"; return; }
+    if (r.module === "marketing" && r.page?.startsWith("mm-")) { window.location.href = mmPagePath(r.page); return; }
     const mod = r.module; const first = mod === "dashboards" ? DEFAULT_DASH[role] ?? dashesFor(ws.roles)[0]?.id ?? "ai" : r.page ?? (mod === "lms" ? lmsNav(ws)[0]?.id ?? "" : "");
     const page = r.page ?? first; const next = { module: mod, page };
     setRoute(next); setSheet(null); window.history.pushState(null, "", `/crm/${mod}/${page}`);

@@ -30,6 +30,7 @@ import { useCrm } from "@/components/crm2/context";
 import { useSameLeadRows } from "@/components/crm2/lead-rows";
 import { assignableOpts, canAssignOwner, dialLead } from "@/components/crm2/leads";
 import { ProposalEmailModal } from "@/components/crm2/ProposalEmailModal";
+import { EmailCompose } from "@/components/crm2/EmailCompose";
 import { Avatar, Icon, Pill, Popover, Win, cap, fdate, fdt, toneStyle, usePop, useToast } from "@/components/crm2/ui";
 
 /** Marketing Manager's email history for the lead (see mm-src/lib/lead-engagement.ts). */
@@ -105,6 +106,7 @@ export function LeadScreen({ row, list, position, onClose, onNav, emails, backHr
   const [contactsFor, setContactsFor] = useState<{ key: string; data: ContactOpt[] } | null>(null); const contactOpts = contactsFor?.key === actKey ? contactsFor.data : null;
   const [clientSel, setClientSel] = useState<Record<string, Set<string>>>({}); const [sendBusy, setSendBusy] = useState<string | null>(null);
   const [composeFor, setComposeFor] = useState<ProposalRow | null>(null);
+  const [emailOpen, setEmailOpen] = useState(false);
   const [productsFor, setProductsFor] = useState<{ leadId: string; items: Awaited<ReturnType<typeof v2LeadProductAssignments>> } | null>(null);
   const productList = productsFor?.leadId === l.leadId ? productsFor.items : null;
   const [productNonce, setProductNonce] = useState(0); const [removing, setRemoving] = useState<string | null>(null);
@@ -531,11 +533,13 @@ export function LeadScreen({ row, list, position, onClose, onNav, emails, backHr
         </div>
       </div>
       <div className="mml-actions">
+        <button type="button" className="btn" onClick={() => setEmailOpen(true)} title="Write an email to this lead"><Icon n="mail" s="s" /> Email</button>
         <div style={{ position: "relative" }}>
           <button type="button" className="btn mml-sq" title="More actions" onClick={() => setMoreMenu((v) => !v)}>⋯</button>
           {moreMenu && <div className="mml-menu" onMouseLeave={() => setMoreMenu(false)}>
             <button type="button" disabled={dialling || !l.phone} onClick={() => { setMoreMenu(false); call(); }}><Icon n="phone" s="s" /> {dialling ? "Calling…" : "Call"}</button>
             <a href={phoneDigits ? `https://wa.me/91${phoneDigits}` : undefined} aria-disabled={!phoneDigits} target="_blank" rel="noopener noreferrer" onClick={() => setMoreMenu(false)}><Icon n="wa" s="s" /> WhatsApp</a>
+            <button type="button" onClick={() => { setMoreMenu(false); setEmailOpen(true); }}><Icon n="mail" s="s" /> Write an email</button>
             <a href={l.email ? `mailto:${l.email}` : undefined} aria-disabled={!l.email} onClick={() => setMoreMenu(false)}><Icon n="mail" s="s" /> Email from your mail app</a>
             <button type="button" onClick={() => { setMoreMenu(false); setGmeetOpen(true); }}><Icon n="video" s="s" /> Schedule a Google Meet</button>
             <button type="button" onClick={() => { setMoreMenu(false); setZoomOpen(true); }}><Icon n="video" s="s" /> Schedule a Zoom meeting</button>
@@ -726,6 +730,9 @@ export function LeadScreen({ row, list, position, onClose, onNav, emails, backHr
         </section>
       </aside>
     </div>
+    {emailOpen && <EmailCompose lead={{ leadId: l.leadId, assignmentId: l.id, name: l.name, first: l.first, email: l.email, company: l.company, product: l.product, custom: l.custom }}
+      me={ws.people.find((p) => p.id === ws.me)?.name ?? ""} onClose={() => setEmailOpen(false)}
+      onSent={(message) => { toast(message); setEmailOpen(false); setActivitiesNonce((n) => n + 1); ctx.refresh(); }} />}
     {composeFor && <ProposalEmailModal leadId={l.leadId} assignmentId={l.id} proposalId={composeFor.id} proposalFileName={composeFor.fileName} leadName={l.name}
       defaultTo={(contactOpts ?? []).filter((c) => (clientSel[composeFor.id] ?? new Set<string>()).has(c.id) && c.email).map((c) => c.email!)}
       onClose={() => setComposeFor(null)}

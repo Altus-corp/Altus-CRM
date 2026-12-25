@@ -10,7 +10,7 @@ import {
   parseBounceNotice, parseMime, parseOptoutHit, targetsForReply, textOf, messageTime,
 } from "@mm/lib/inbox-parse";
 
-export const INBOX_ACCOUNTS = ["altus", "unleashed", "ps", "bss"] as const;
+export const INBOX_ACCOUNTS = ["altus", "unleashed", "ps", "bss", "mananvasa"] as const;
 const HEADER_FIELDS = ["from", "date", "subject", "message-id", "in-reply-to", "references", "auto-submitted", "x-autoreply", "x-autorespond", "x-auto-reply", "x-autoresponse", "precedence"];
 const SOURCE_LIMIT = 1_500_000;
 const clean = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/(pass(word)?|token|key|secret)\S*[=:]\s*\S+/gi, "$1=[hidden]").replace(/postgres(ql)?:\/\/\S+/g, "<db>").slice(0, 300);
@@ -218,7 +218,7 @@ export async function inboxStatus(db: Sql) {
 
 type Item = { kind: "reply" | "opt_out" | "bounce"; email: string; account: string | null; at: string; day: string; detail: string };
 const dayIst = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: IST, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
-const ACC_BY_EMAIL: Record<string, string> = { "manan@altuscorp.in": "altus", "mananvasa@unleashed.in": "unleashed", "manan@productivityshastra.com": "ps", "manan@businessscaleupshastra.com": "bss" };
+const ACC_BY_EMAIL: Record<string, string> = { "manan@altuscorp.in": "altus", "mananvasa@unleashed.in": "unleashed", "manan@productivityshastra.com": "ps", "manan@businessscaleupshastra.com": "bss", "manan@mananvasa.com": "mananvasa" };
 
 export async function compareInbox(db: Sql, days = 7) {
   days = Math.min(30, Math.max(1, days));

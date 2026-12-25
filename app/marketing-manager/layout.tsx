@@ -25,6 +25,7 @@ import "@mm/styles/side-menu.css";
 import "@mm/styles/align.css";
 import "@/app/crm/crm-unified.css";
 import "@mm/styles/crm-leads-embed.css";
+import "@mm/styles/library.css";
 
 // Not a root layout: the CRM's app/layout.tsx owns <html>/<body>. Marketing Manager's own stylesheets
 // (mm-src/styles, moved over unchanged) load only for pages under /marketing-manager, so they never reach
