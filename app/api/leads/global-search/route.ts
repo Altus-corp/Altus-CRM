@@ -15,26 +15,27 @@ export async function GET(request: NextRequest) {
   const user = await requireUser();
   const admin = createAdminClient();
 
+  // Which leads match, and how well (0 = name starts with it, 1 = name contains it, 2 = only matches via
+  // phone/email/company/lead number) — searched over EVERY lead via the pg_trgm index on
+  // crm2_lead_search_text(), not just whichever rows happened to load first. See crm2_global_lead_search.
+  const { data: hits, error: searchError } = await admin.rpc("crm2_global_lead_search", { q: query, lim: 200 });
+  if (searchError) return Response.json({ ok: false, error: searchError.message }, { status: 500 });
+  const rankByLeadId = new Map((hits ?? []).map((h: { lead_id: string; rank: number }) => [h.lead_id, h.rank]));
+  if (rankByLeadId.size === 0) return Response.json({ ok: true, results: [], people: [] });
+
   const { data, error } = await admin
     .from("lead_product_assignments")
-    .select("id, lead_id, assigned_to, is_ambassador, product:lead_products(code), stage:lead_stages(name), lead:leads(first_name, last_name, email, phone, lead_number, custom_data, ambassador_imported_by)")
+    .select("id, lead_id, assigned_to, is_ambassador, product:lead_products(code), lead:leads(first_name, last_name, email, phone, lead_number, custom_data, ambassador_imported_by)")
     .eq("is_active", true)
-    .limit(4000);
+    .in("lead_id", [...rankByLeadId.keys()]);
   if (error) return Response.json({ ok: false, error: error.message }, { status: 500 });
 
-  // Rank 0 = the lead's own name matches (what you're almost always looking for); rank 2 = the term only
-  // turns up inside custom_data (e.g. an "Introducer Name" field naming some well-known ambassador on dozens
-  // of OTHER leads) — without this, a popular name could bury the one lead you actually typed it for.
   const matches = (data ?? []).flatMap((row) => {
     const lead = Array.isArray(row.lead) ? row.lead[0] : row.lead;
     const product = Array.isArray(row.product) ? row.product[0] : row.product;
-    const stage = Array.isArray(row.stage) ? row.stage[0] : row.stage;
     if (!lead) return [];
     const name = [lead.first_name, lead.last_name].filter(Boolean).join(" ") || "Unnamed lead";
-    const nameLower = name.toLowerCase();
-    const otherHaystack = [lead.email, lead.phone, lead.lead_number ? `L-${lead.lead_number}` : "", product?.code, stage?.name, JSON.stringify(lead.custom_data ?? {})].map(text).join(" ").toLowerCase();
-    const rank = nameLower.startsWith(query) ? 0 : nameLower.includes(query) ? 1 : otherHaystack.includes(query) ? 2 : -1;
-    if (rank === -1) return [];
+    const rank = rankByLeadId.get(row.lead_id) ?? 2;
     return [{
       rank, assignmentId: row.id, leadId: row.lead_id, name,
       phone: lead.phone ?? null, email: lead.email ?? null,
