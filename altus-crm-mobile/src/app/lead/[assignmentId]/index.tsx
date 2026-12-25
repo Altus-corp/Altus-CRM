@@ -25,7 +25,7 @@ import { useData } from '@/lib/data-context';
 import { fetchLeadExtras, type DetailField, type LeadExtras } from '@/lib/lead-detail';
 import { neighbours } from '@/lib/lead-nav';
 import { productLabel, type IconName } from '@/lib/table';
-import { BucketTone } from '@/constants/theme';
+import { BucketTone, CardShadow } from '@/constants/theme';
 import { isManager, seesTeam, type BantField, type MobileLeadDetail, type MyLeadRow } from '@/types/api';
 
 const TABS = [
@@ -109,11 +109,11 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/home'));
   const go = (id: string) => router.replace(`/lead/${id}`);
   const header = (
-    <View style={{ backgroundColor: theme.accent, paddingTop: insets.top }}>
-      <View style={[styles.bar, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
+    <View style={{ backgroundColor: theme.background, paddingTop: insets.top }}>
+      <View style={[styles.bar, { backgroundColor: theme.background }]}>
         <Pressable onPress={leave} style={styles.back} hitSlop={8} accessibilityLabel="Back">
-          <Ionicons name="chevron-back" size={20} color={theme.accent} />
-          <ThemedText style={styles.barTitle} themeColor="accent">Lead</ThemedText>
+          <Ionicons name="chevron-back" size={20} color={theme.text} />
+          <ThemedText style={styles.barTitle}>Lead</ThemedText>
         </Pressable>
         {!!lead && <BarButton icon="ellipsis-horizontal" label="More for this lead" onPress={() => setSheet('more')} />}
         {near && (
@@ -160,8 +160,8 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
             {products.map((p) => {
               const on = p.assignmentId === assignmentId;
               return (
-                <Pressable key={p.assignmentId} disabled={on} onPress={() => go(p.assignmentId)} accessibilityState={{ selected: on }} style={[styles.product, { borderColor: on ? theme.accent : theme.border, backgroundColor: on ? theme.accentTint : theme.card }]}>
-                  <ThemedText style={styles.productText} themeColor={on ? 'accent' : 'ink2'}>{productLabel(p.product)}</ThemedText>
+                <Pressable key={p.assignmentId} disabled={on} onPress={() => go(p.assignmentId)} accessibilityState={{ selected: on }} style={[styles.product, { borderColor: on ? theme.active : theme.border, backgroundColor: on ? theme.active : theme.card }]}>
+                  <ThemedText style={styles.productText} themeColor={on ? 'activeText' : 'ink2'}>{productLabel(p.product)}</ThemedText>
                 </Pressable>
               );
             })}
@@ -185,8 +185,8 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
         <View style={[styles.tabs, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabRow}>
             {TABS.map(([key, label]) => (
-              <Pressable key={key} onPress={() => setTab(key)} accessibilityRole="tab" accessibilityState={{ selected: tab === key }} style={[styles.tab, tab === key && { borderBottomColor: theme.accent }]}>
-                <ThemedText style={styles.tabText} themeColor={tab === key ? 'accent' : 'textSecondary'}>{label}</ThemedText>
+              <Pressable key={key} onPress={() => setTab(key)} accessibilityRole="tab" accessibilityState={{ selected: tab === key }} style={[styles.tab, tab === key && { borderBottomColor: theme.text }]}>
+                <ThemedText style={styles.tabText} themeColor={tab === key ? 'text' : 'textSecondary'}>{label}</ThemedText>
               </Pressable>
             ))}
           </ScrollView>
@@ -280,7 +280,7 @@ function LeadScreen({ assignmentId }: { assignmentId: string }) {
 function BarButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
   const theme = useTheme();
   return (
-    <Pressable onPress={onPress} accessibilityLabel={label} hitSlop={4} style={[styles.barButton, { borderColor: theme.border }]}>
+    <Pressable onPress={onPress} accessibilityLabel={label} hitSlop={4} style={[styles.barButton, CardShadow, { backgroundColor: theme.card }]}>
       <Ionicons name={icon} size={17} color={theme.text} />
     </Pressable>
   );
@@ -326,10 +326,10 @@ function NoteSheet({ assignmentId, onClose, onSaved }: { assignmentId: string; o
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   white: { color: '#fff' },
-  bar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 8, borderBottomWidth: 1 },
+  bar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8 },
   back: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  barTitle: { fontSize: 15.5, lineHeight: 21, fontWeight: '700' },
-  barButton: { width: 34, height: 34, borderRadius: 9, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  barTitle: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.2 },
+  barButton: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   small: { fontSize: 12, lineHeight: 16 },
   page: { paddingBottom: 24 },
   profile: { padding: 12, gap: 12 },
@@ -340,8 +340,8 @@ const styles = StyleSheet.create({
   product: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
   productText: { fontSize: 12, lineHeight: 17, fontWeight: '700' },
   actions: { flexDirection: 'row', gap: 8 },
-  owner: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 },
-  action: { flex: 1, alignItems: 'center', gap: 3, borderWidth: 1, borderRadius: 10, paddingVertical: 9 },
+  owner: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9 },
+  action: { flex: 1, alignItems: 'center', gap: 3, borderWidth: 1, borderRadius: 16, paddingVertical: 9 },
   actionText: { fontSize: 11, lineHeight: 15, fontWeight: '700' },
   tabs: { borderBottomWidth: 1 },
   tabRow: { paddingHorizontal: 6 },
@@ -350,7 +350,7 @@ const styles = StyleSheet.create({
   content: { padding: 8, gap: 8 },
   loading: { padding: 32 },
   bottom: { flexDirection: 'row', gap: 10, paddingHorizontal: 12, paddingTop: 10, borderTopWidth: 1 },
-  button: { flex: 1, flexDirection: 'row', height: 44, gap: 7, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  button: { flex: 1, flexDirection: 'row', height: 44, gap: 7, borderRadius: 999, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   buttonText: { fontSize: 14.5, lineHeight: 20, fontWeight: '700' },
-  input: { borderWidth: 1, borderRadius: 9, padding: 12, margin: 16, minHeight: 110, textAlignVertical: 'top', fontSize: 14.5 },
+  input: { borderWidth: 1, borderRadius: 12, padding: 12, margin: 16, minHeight: 110, textAlignVertical: 'top', fontSize: 14.5 },
 });

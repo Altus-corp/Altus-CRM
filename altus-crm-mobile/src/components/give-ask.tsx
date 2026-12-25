@@ -131,7 +131,7 @@ function IntroducerDetail({ introducer, db, setDb, onBack, onSaved }: DetailProp
         {field('ln', 'Last name *')}
         {field('cell', 'Cell no. *', { keyboardType: 'phone-pad', placeholder: '10-digit mobile' })}
         {field('email', 'Email (optional)', { keyboardType: 'email-address' })}
-        {!!err && <ThemedText style={ui.small} themeColor="accent">{err}</ThemedText>}
+        {!!err && <ThemedText style={ui.small} themeColor="danger">{err}</ThemedText>}
         <View style={ui.line}>
           {introducer && <SmallButton icon="trash-outline" label="Delete introducer" onPress={remove} />}
           <SmallButton icon="checkmark" label={busy ? 'Saving…' : 'Save introducer'} active onPress={() => void save()} />
@@ -251,7 +251,7 @@ function Gives({ introducer, setDb }: { introducer: Introducer; setDb: (db: GaDb
       <Note>New give · fill at least one field</Note>
       <DraftFields draft={draft} setDraft={(d) => { setDraft(d); setErr(''); }} />
       <View style={ui.line}><Switch value={lead} onValueChange={setLead} /><Note>Transfer to lead on save</Note></View>
-      {!!err && <ThemedText style={ui.small} themeColor="accent">{err}</ThemedText>}
+      {!!err && <ThemedText style={ui.small} themeColor="danger">{err}</ThemedText>}
       <SmallButton icon="add" label={busy ? 'Saving…' : '+ Add another give (saves this one)'} onPress={() => void add()} />
     </Card>
   );
@@ -284,7 +284,7 @@ function Asks({ introducer, setDb }: { introducer: Introducer; setDb: (db: GaDb)
       }) : <Note>No asks yet.</Note>}
       <Note>New ask · fill at least one field</Note>
       <DraftFields draft={draft} setDraft={(d) => { setDraft(d); setErr(''); }} />
-      {!!err && <ThemedText style={ui.small} themeColor="accent">{err}</ThemedText>}
+      {!!err && <ThemedText style={ui.small} themeColor="danger">{err}</ThemedText>}
       <SmallButton icon="add" label={busy ? 'Saving…' : '+ Add another ask (saves this one)'} onPress={() => void add()} />
       <Note>Asks stay with the introducer and are not sent to the CRM.</Note>
     </Card>

@@ -10,20 +10,31 @@ import '@/global.css';
 
 import { Platform } from 'react-native';
 
+// Since 23 Dec 2026 the web CRM wears the Marketing Manager look (app/crm/crm-unified.css on top of crm.css, tokens
+// from mm-src/styles/tokens.css): green accent, cream frame, black active pills. The values below follow it; the
+// names stay the same so every screen picks the new look up from here.
 const palette = {
-  text: '#141414', // --ink
-  ink2: '#3B3B3B', // --ink-2 (secondary headings)
-  textSecondary: '#6B7280', // --muted
-  faint: '#9CA3AF', // --faint
-  background: '#F6F6F7', // --bg (page background)
-  card: '#FFFFFF', // --card (surfaces)
-  backgroundElement: '#F0F0F2', // --line-2 (hover / subtle fill)
-  backgroundSelected: '#FDECEF', // --red-50 (selected / active state)
-  border: '#E7E7EA', // --line
-  accent: '#C8102E', // --red
-  accentDark: '#A00D25', // --red-d
-  accentTint: '#FDECEF', // --red-50
-  accentTint2: '#F9D3DA', // --red-100
+  text: '#141414', // --rd-ink
+  ink2: '#3B3B3B', // --rd-ink-2 (secondary headings)
+  textSecondary: '#6E6A60', // --mm-muted
+  faint: '#A39F94', // --faint
+  background: '#F6F4EF', // --rd-frame (the app frame / page background)
+  card: '#FFFFFF', // --rd-card (surfaces)
+  backgroundElement: '#F0EBDD', // --mm-line-2 (hover / subtle fill)
+  backgroundSelected: '#F1F8F3', // --rd-accent-tint (selected row)
+  border: '#E8E1CF', // --mm-line
+  cream: '#FAF6EC', // --rd-cream (table headers, group rows)
+  accent: '#1F6B45', // --mm-green (the web's --red is now this green)
+  accentDark: '#17543A', // --red-d
+  accentTint: '#E3F1E8', // --mm-green-tint
+  accentTint2: '#CFE6D7', // --mm-green-tint-2
+  active: '#141414', // --rd-active: the open page, selected chips and tabs, the + button
+  activeText: '#FFFFFF', // --rd-active-ink
+  highlight: '#C9A227', // --rd-highlight (--mm-gold): unread badges
+  highlightText: '#1D1600',
+  danger: '#B4233C', // --rd-bad: errors and destructive actions stay red
+  dangerTint: '#FBEAED',
+  dangerLine: '#F3C9D1',
 } as const;
 
 export const Colors = { light: palette, dark: palette } as const;
@@ -65,13 +76,15 @@ export const BantTone: Record<string, { bg: string; ink: string }> = {
   High: { bg: '#DCFCE7', ink: '#065F46' },
 };
 
-export const Radius = { card: 10, small: 7, pill: 999 } as const;
+// --rd-radius-md / --rd-radius-sm (cards and tiles on the phone web are 16px; inner boxes 12px).
+export const Radius = { card: 16, small: 12, pill: 999 } as const;
+// --rd-shadow: 0 1px 2px rgba(20,20,20,.03), 0 10px 30px rgba(20,20,20,.045) — soft and wide.
 export const CardShadow = {
-  shadowColor: '#101014',
-  shadowOffset: { width: 0, height: 1 },
+  shadowColor: '#141414',
+  shadowOffset: { width: 0, height: 6 },
   shadowOpacity: 0.06,
-  shadowRadius: 2,
-  elevation: 1,
+  shadowRadius: 14,
+  elevation: 2,
 } as const;
 
 export const Fonts = Platform.select({

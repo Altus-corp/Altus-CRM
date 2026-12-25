@@ -216,7 +216,7 @@ function LmsForm({ initialRoles, initialUrl, reload }: { initialRoles: string[];
 export const styles = StyleSheet.create({
   flex: { flex: 1 },
   content: { padding: 8, gap: 8, paddingBottom: ADD_LEAD_SPACE },
-  card: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
+  card: { borderWidth: 1, borderRadius: 16, padding: 12, gap: 8, shadowColor: '#141414', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 2 },
   title: { fontSize: 15, lineHeight: 20, fontWeight: '800' },
   name: { fontSize: 14, lineHeight: 19, fontWeight: '700' },
   label: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
@@ -225,8 +225,8 @@ export const styles = StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8 },
   pad: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 },
-  input: { borderWidth: 1, borderRadius: 10, height: 44, paddingHorizontal: 12, fontSize: 15 },
-  button: { height: 48, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  input: { borderWidth: 1, borderRadius: 12, height: 44, paddingHorizontal: 12, fontSize: 15 },
+  button: { height: 48, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   buttonText: { color: '#fff', fontSize: 15, fontWeight: '700' },
   pressed: { opacity: 0.7 },
 });

@@ -111,7 +111,7 @@ export default function LoginScreen() {
         </ThemedView>
 
         {error && (
-          <ThemedText type="small" style={[styles.error, { color: theme.accent }]}>
+          <ThemedText type="small" style={[styles.error, { color: theme.danger }]}>
             {error}
           </ThemedText>
         )}

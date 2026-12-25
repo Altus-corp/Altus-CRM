@@ -245,9 +245,9 @@ function Arrow({ name, label, disabled, onPress }: { name: IconName; label: stri
 
 export function SmallButton({ icon, label, active, onPress }: { icon: IconName; label: string; active?: boolean; onPress: () => void }) {
   const theme = useTheme();
-  const color = active ? theme.accent : theme.ink2;
+  const color = active ? theme.activeText : theme.ink2;
   return (
-    <Pressable onPress={onPress} style={[styles.smallBtn, { borderColor: active ? theme.accent : theme.border, backgroundColor: active ? theme.accentTint : theme.card }]}>
+    <Pressable onPress={onPress} style={[styles.smallBtn, { borderColor: active ? theme.active : theme.border, backgroundColor: active ? theme.active : theme.card }]}>
       <Ionicons name={icon} size={14} color={color} />
       <ThemedText style={[styles.legendText, styles.bold, { color }]}>{label}</ThemedText>
     </Pressable>
@@ -258,19 +258,19 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   grow: { flexGrow: 1 },
   bold: { fontWeight: '700' },
-  panel: { borderWidth: 1, borderRadius: 12 },
+  panel: { borderWidth: 1, borderRadius: 16, shadowColor: '#141414', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 2 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 12, paddingVertical: 9, borderBottomWidth: 1 },
-  headIcon: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  headIcon: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 16, lineHeight: 22, fontWeight: '500' },
   caption: { fontSize: 12, lineHeight: 17 },
   body: { padding: 10, gap: 10 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  tile: { flexBasis: '47%', flexGrow: 1, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, gap: 2 },
+  tile: { flexBasis: '47%', flexGrow: 1, borderWidth: 1, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 9, gap: 2, shadowColor: '#141414', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 2 },
   tileHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   tileLabel: { flex: 1, fontSize: 10.5, lineHeight: 15, fontWeight: '700', letterSpacing: 0.7 },
   tileValue: { fontSize: 21, lineHeight: 27, fontWeight: '700' },
   tileSub: { fontSize: 11, lineHeight: 15, opacity: 0.85 },
-  block: { borderWidth: 1, borderRadius: 10, padding: 10, gap: 9 },
+  block: { borderWidth: 1, borderRadius: 16, padding: 10, gap: 9 },
   blockHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   blockTitle: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '700' },
   stack: { flexDirection: 'row', height: 24, borderRadius: 6, overflow: 'hidden', gap: 2 },
@@ -292,9 +292,9 @@ const styles = StyleSheet.create({
   progress: { width: 70, height: 7, borderRadius: 4, overflow: 'hidden' },
   progressWide: { width: '100%' },
   progressFill: { height: '100%', borderRadius: 4 },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 9, paddingHorizontal: 7, paddingVertical: 3, alignSelf: 'flex-start', maxWidth: '100%' },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 999, paddingHorizontal: 7, paddingVertical: 3, alignSelf: 'flex-start', maxWidth: '100%' },
   pillText: { flexShrink: 1, fontSize: 11, lineHeight: 14, fontWeight: '700' },
-  table: { flexDirection: 'row', borderWidth: 1, borderRadius: 10, overflow: 'hidden' },
+  table: { flexDirection: 'row', borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
   headRow: { height: 38 },
   headText: { fontSize: 11, lineHeight: 14, fontWeight: '700', textAlign: 'center' },
   cellLabel: { justifyContent: 'center', alignItems: 'flex-start', paddingHorizontal: 8, borderBottomWidth: 1 },
@@ -304,6 +304,6 @@ const styles = StyleSheet.create({
   cellText: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
   arrange: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 9, borderBottomWidth: 1 },
   arrangeLabel: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 32 },
-  arrow: { width: 34, height: 32, borderRadius: 8, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  smallBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1 },
+  arrow: { width: 34, height: 32, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  smallBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingHorizontal: 10, borderRadius: 999, borderWidth: 1 },
 });

@@ -97,7 +97,7 @@ function Form({ saved, reload }: { saved: ReportingSetup; reload: () => Promise<
 
       <View style={box}>
         <ThemedText style={styles.label}>Send at — India time (IST)</ThemedText>
-        <TextInput value={time} onChangeText={setTime} maxLength={5} placeholder="19:30" placeholderTextColor={theme.textSecondary} keyboardType="numbers-and-punctuation" style={[styles.input, styles.time, { color: theme.text, borderColor: validTime(time) ? theme.border : '#e11d48' }]} />
+        <TextInput value={time} onChangeText={setTime} maxLength={5} placeholder="19:30" placeholderTextColor={theme.textSecondary} keyboardType="numbers-and-punctuation" style={[styles.input, styles.time, { color: theme.text, borderColor: validTime(time) ? theme.border : theme.danger }]} />
         <Note>{`24-hour time, HH:MM. This is always IST (Asia/Kolkata), regardless of your own device's time zone — it's ${now} in India right now.`}</Note>
       </View>
 
@@ -136,14 +136,14 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   gap: { gap: 6, alignItems: 'flex-start' },
   line: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  card: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
+  card: { borderWidth: 1, borderRadius: 16, padding: 12, gap: 8, shadowColor: '#141414', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 2 },
   title: { fontSize: 16, lineHeight: 21, fontWeight: '800' },
   label: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
   text: { fontSize: 14, lineHeight: 20 },
   bold: { fontWeight: '800' },
-  input: { borderWidth: 1, borderRadius: 10, height: 44, paddingHorizontal: 12, fontSize: 15 },
+  input: { borderWidth: 1, borderRadius: 12, height: 44, paddingHorizontal: 12, fontSize: 15 },
   time: { width: 120 },
-  button: { height: 48, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  button: { height: 48, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   buttonText: { color: '#fff', fontSize: 15, fontWeight: '700' },
   pressed: { opacity: 0.7 },
 });

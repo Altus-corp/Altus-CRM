@@ -152,11 +152,11 @@ export default function NewLeadScreen() {
   const card = [styles.card, { backgroundColor: theme.card, borderColor: theme.border }];
   return (
     <View style={[styles.flex, { backgroundColor: theme.background }]}>
-      <View style={{ backgroundColor: theme.accent, paddingTop: insets.top }}>
-        <View style={[styles.bar, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
+      <View style={{ backgroundColor: theme.background, paddingTop: insets.top }}>
+        <View style={[styles.bar, { backgroundColor: theme.background }]}>
           <Pressable onPress={leave} hitSlop={8} accessibilityLabel="Back" style={styles.row}>
-            <Ionicons name="chevron-back" size={20} color={theme.accent} />
-            <ThemedText style={styles.title} themeColor="accent">{scanning ? 'Upload visiting card' : 'Add lead'}</ThemedText>
+            <Ionicons name="chevron-back" size={20} color={theme.text} />
+            <ThemedText style={styles.title}>{scanning ? 'Upload visiting card' : 'Add lead'}</ThemedText>
           </Pressable>
         </View>
       </View>
@@ -221,8 +221,8 @@ export default function NewLeadScreen() {
                 {options.products.map((p) => {
                   const on = productIds.includes(p.id);
                   return (
-                    <Pressable key={p.id} onPress={() => toggle(p.id)} accessibilityRole="checkbox" accessibilityState={{ checked: on }} style={[styles.chip, { borderColor: on ? theme.accent : theme.border, backgroundColor: on ? theme.accentTint : theme.card }]}>
-                      <ThemedText style={styles.chipText} themeColor={on ? 'accent' : 'ink2'}>{productLabel(p.code)}</ThemedText>
+                    <Pressable key={p.id} onPress={() => toggle(p.id)} accessibilityRole="checkbox" accessibilityState={{ checked: on }} style={[styles.chip, { borderColor: on ? theme.active : theme.border, backgroundColor: on ? theme.active : theme.card }]}>
+                      <ThemedText style={styles.chipText} themeColor={on ? 'activeText' : 'ink2'}>{productLabel(p.code)}</ThemedText>
                     </Pressable>
                   );
                 })}
@@ -240,7 +240,7 @@ export default function NewLeadScreen() {
             ))}
           </ScrollView>
           <View style={[styles.footer, { backgroundColor: theme.card, borderTopColor: theme.border, paddingBottom: (typing ? 0 : insets.bottom) + 10 }]}>
-            {!!error && <ThemedText style={styles.error} themeColor="accent">{error}</ThemedText>}
+            {!!error && <ThemedText style={styles.error} themeColor="danger">{error}</ThemedText>}
             <Pressable disabled={busy} onPress={() => void save()} style={[styles.save, { backgroundColor: theme.accent, opacity: busy ? 0.6 : 1 }]}>
               <ThemedText style={styles.saveText}>{busy ? 'Saving…' : 'Save lead'}</ThemedText>
             </Pressable>
@@ -279,14 +279,14 @@ export default function NewLeadScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  bar: { height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, borderBottomWidth: 1 },
+  bar: { height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12 },
   title: { fontSize: 16, lineHeight: 22, fontWeight: '700' },
   page: { padding: 10, gap: 10, paddingBottom: 24 },
-  card: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 12 },
-  list: { borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
+  card: { borderWidth: 1, borderRadius: 16, padding: 12, gap: 12, shadowColor: '#141414', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 2 },
+  list: { borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
   heading: { fontSize: 14.5, lineHeight: 20, fontWeight: '700', paddingHorizontal: 16, paddingVertical: 10 },
   label: { fontSize: 12.5, lineHeight: 17, fontWeight: '700', marginBottom: 4 },
-  input: { borderWidth: 1, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
+  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   hint: { fontSize: 12.5, lineHeight: 17, marginTop: 4 },
   note: { fontSize: 13, lineHeight: 18, paddingHorizontal: 4 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
@@ -294,7 +294,7 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
   footer: { paddingHorizontal: 12, paddingTop: 10, gap: 8, borderTopWidth: 1 },
   error: { fontSize: 13.5, lineHeight: 19, fontWeight: '700' },
-  save: { height: 46, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  save: { height: 46, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   saveText: { color: '#fff', fontSize: 15, lineHeight: 20, fontWeight: '700' },
   find: { padding: 16 },
 });

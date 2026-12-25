@@ -483,7 +483,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   strong: { fontSize: 13.5, lineHeight: 19, fontWeight: '700' },
-  medal: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: 10, padding: 12 },
+  medal: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: 16, padding: 12, shadowColor: '#141414', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 2 },
   medalIcon: { fontSize: 24, lineHeight: 32 },
   sheetBody: { paddingHorizontal: 16 },
   item: { paddingVertical: 10, borderBottomWidth: 1 },

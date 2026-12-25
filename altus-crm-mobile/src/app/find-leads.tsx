@@ -94,6 +94,6 @@ export default function FindLeadsScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  search: { flexDirection: 'row', alignItems: 'center', gap: 8, margin: 8, paddingHorizontal: 12, borderWidth: 1, borderRadius: 10 },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, margin: 8, paddingHorizontal: 12, borderWidth: 1, borderRadius: 999 },
   input: { flex: 1, fontSize: 15, paddingVertical: 11 },
 });

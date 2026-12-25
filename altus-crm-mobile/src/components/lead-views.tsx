@@ -109,8 +109,8 @@ export function LeadCalendar({ leads }: { leads: MyLeadRow[] }) {
           const count = byDay.get(key)?.length ?? 0;
           const on = key === day;
           return (
-            <Pressable key={key} onPress={() => setDay(key)} accessibilityLabel={`${i + 1} ${MONTHS[m - 1]}, ${count} follow-ups`} style={[styles.day, on && { backgroundColor: theme.accentTint, borderColor: theme.accent }]}>
-              <ThemedText style={[styles.dayText, key === today && styles.bold]} themeColor={key === today || on ? 'accent' : 'text'}>{i + 1}</ThemedText>
+            <Pressable key={key} onPress={() => setDay(key)} accessibilityLabel={`${i + 1} ${MONTHS[m - 1]}, ${count} follow-ups`} style={[styles.day, on && { backgroundColor: theme.active, borderColor: theme.active }]}>
+              <ThemedText style={[styles.dayText, key === today && styles.bold]} themeColor={on ? 'activeText' : key === today ? 'accent' : 'text'}>{i + 1}</ThemedText>
               {count > 0 ? (
                 <View style={[styles.count, { backgroundColor: key < today ? Tones.rose.mark : Tones.sky.mark }]}><ThemedText style={styles.countText}>{count}</ThemedText></View>
               ) : (
@@ -128,13 +128,13 @@ export function LeadCalendar({ leads }: { leads: MyLeadRow[] }) {
 
 const styles = StyleSheet.create({
   bold: { fontWeight: '700' },
-  mini: { borderWidth: 1, borderLeftWidth: 3, borderRadius: 9, padding: 10, gap: 5 },
+  mini: { borderWidth: 1, borderLeftWidth: 3, borderRadius: 16, padding: 10, gap: 5 },
   name: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
   small: { fontSize: 12, lineHeight: 16 },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
   board: { gap: 8, paddingVertical: 8, alignItems: 'flex-start' },
-  column: { width: 250, borderWidth: 1, borderRadius: 11, padding: 9, gap: 8 },
-  more: { borderWidth: 1, borderRadius: 9, paddingVertical: 9, alignItems: 'center' },
+  column: { width: 250, borderWidth: 1, borderRadius: 16, padding: 9, gap: 8, shadowColor: '#141414', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 2 },
+  more: { borderWidth: 1, borderRadius: 12, paddingVertical: 9, alignItems: 'center' },
   calendar: { borderWidth: 1, borderTopWidth: 0, borderBottomLeftRadius: 12, borderBottomRightRadius: 12, padding: 12, gap: 10 },
   monthBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   month: { fontSize: 15, lineHeight: 20, fontWeight: '700' },

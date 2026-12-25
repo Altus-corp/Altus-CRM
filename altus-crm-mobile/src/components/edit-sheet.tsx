@@ -72,7 +72,7 @@ export function EditSheet({ assignmentId, field, saveLabel = 'Save', onClose, on
           </Pressable>
         )
       }>
-      {!!error && <ThemedText style={styles.message} themeColor="accent">{error}</ThemedText>}
+      {!!error && <ThemedText style={styles.message} themeColor="danger">{error}</ThemedText>}
       {listed ? (
         <>
           {busy && <ThemedText style={styles.message} themeColor="textSecondary">Saving…</ThemedText>}
@@ -117,11 +117,11 @@ export function EditSheet({ assignmentId, field, saveLabel = 'Save', onClose, on
 
 const styles = StyleSheet.create({
   form: { padding: 16, gap: 12 },
-  input: { borderWidth: 1, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 11, fontSize: 14.5 },
+  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 11, fontSize: 14.5 },
   tall: { minHeight: 110, textAlignVertical: 'top' },
   clear: { fontSize: 13.5, lineHeight: 19, fontWeight: '700' },
   hint: { paddingHorizontal: 16, paddingTop: 12, fontSize: 12.5, lineHeight: 18 },
   message: { paddingHorizontal: 16, paddingVertical: 12, fontSize: 13.5, lineHeight: 19, fontWeight: '700' },
-  save: { flex: 1, height: 44, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  save: { flex: 1, height: 44, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   saveText: { color: '#fff', fontSize: 14.5, lineHeight: 20, fontWeight: '700' },
 });

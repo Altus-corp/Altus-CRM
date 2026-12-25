@@ -49,9 +49,9 @@ export default function FocusedScreen() {
   }
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.accent }]} edges={['top']}>
-      <ThemedView style={[styles.topBar, { borderBottomColor: theme.border, backgroundColor: theme.card }]} type="card">
-        <ThemedText type="smallBold" themeColor="accent" style={styles.topBarTitle}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]} edges={['top']}>
+      <ThemedView style={[styles.topBar, { borderBottomColor: theme.border, backgroundColor: theme.background }]}>
+        <ThemedText type="smallBold" style={styles.topBarTitle}>
           Focused
         </ThemedText>
         {!!focused.length && (
@@ -63,7 +63,7 @@ export default function FocusedScreen() {
         )}
       </ThemedView>
       {error && (
-        <ThemedText type="small" themeColor="accent" style={styles.error}>
+        <ThemedText type="small" themeColor="danger" style={styles.error}>
           {error}
         </ThemedText>
       )}
@@ -82,7 +82,7 @@ export default function FocusedScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  topBar: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, borderBottomWidth: StyleSheet.hairlineWidth },
+  topBar: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
   topBarTitle: { fontSize: 15, letterSpacing: 0.3 },
   countChip: { paddingHorizontal: Spacing.two, paddingVertical: 2, borderRadius: Radius.pill },
   countChipText: { fontWeight: '700' },

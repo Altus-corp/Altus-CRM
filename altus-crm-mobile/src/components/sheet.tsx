@@ -8,7 +8,7 @@ import { useKeyboardSpace } from '@/hooks/use-keyboard-space';
 import { useTheme } from '@/hooks/use-theme';
 import type { IconName } from '@/lib/table';
 
-// The PWA's bottom sheet (.win.sm on a phone): rounded top, title, close button, scrolling body.
+// The PWA's bottom sheet (.win.sm on a phone, new look): 26px top corners, title, round close button, scrolling body.
 export function Sheet({ title, onClose, children, footer, ownScroll }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; /** The children scroll themselves (a FlatList). */ ownScroll?: boolean }) {
   const theme = useTheme();
   const insets = useInsets();
@@ -21,9 +21,9 @@ export function Sheet({ title, onClose, children, footer, ownScroll }: { title: 
         <View style={styles.wrap}>
           <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
           <View style={[styles.sheet, { backgroundColor: theme.card }]}>
-            <View style={[styles.head, { borderBottomColor: theme.border }]}>
+            <View style={[styles.head, { borderBottomColor: theme.backgroundElement }]}>
               <ThemedText style={styles.title} numberOfLines={1}>{title}</ThemedText>
-              <Pressable onPress={onClose} accessibilityLabel="Close" hitSlop={8} style={[styles.close, { borderColor: theme.border }]}>
+              <Pressable onPress={onClose} accessibilityLabel="Close" hitSlop={8} style={[styles.close, { backgroundColor: theme.backgroundElement }]}>
                 <Ionicons name="close" size={20} color={theme.text} />
               </Pressable>
             </View>
@@ -32,7 +32,7 @@ export function Sheet({ title, onClose, children, footer, ownScroll }: { title: 
                 {children}
               </ScrollView>
             )}
-            {!!footer && <View style={[styles.footer, { paddingBottom: bottom + 12, borderTopColor: theme.border }]}>{footer}</View>}
+            {!!footer && <View style={[styles.footer, { paddingBottom: bottom + 12, borderTopColor: theme.backgroundElement }]}>{footer}</View>}
           </View>
         </View>
       </View>
@@ -44,10 +44,10 @@ type RowProps = { label: string; hint?: string; icon?: IconName; trailing?: Reac
 export function SheetRow({ label, hint, icon, trailing, active, onPress }: RowProps) {
   const theme = useTheme();
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.row, { borderBottomColor: theme.backgroundElement, backgroundColor: pressed ? theme.backgroundElement : theme.card }]}>
-      {icon && <Ionicons name={icon} size={19} color={active ? theme.accent : theme.text} />}
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.row, { borderBottomColor: theme.backgroundElement, backgroundColor: pressed || active ? theme.cream : theme.card }]}>
+      {icon && <Ionicons name={icon} size={19} color={active ? theme.accent : theme.ink2} />}
       {!!hint && <ThemedText style={styles.rowHint} themeColor="textSecondary">{hint}</ThemedText>}
-      <ThemedText style={styles.rowLabel} themeColor={active ? 'accent' : 'text'} numberOfLines={1}>{label}</ThemedText>
+      <ThemedText style={styles.rowLabel} themeColor="text" numberOfLines={1}>{label}</ThemedText>
       {typeof trailing === 'string' || typeof trailing === 'number' ? <ThemedText style={styles.rowHint} themeColor="textSecondary">{trailing}</ThemedText> : trailing}
     </Pressable>
   );
@@ -56,14 +56,14 @@ export function SheetRow({ label, hint, icon, trailing, active, onPress }: RowPr
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   wrap: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(20,20,24,0.38)' },
-  sheet: { maxHeight: '85%', borderTopLeftRadius: 18, borderTopRightRadius: 18, overflow: 'hidden' },
-  head: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1 },
-  title: { flex: 1, fontSize: 18, lineHeight: 24, fontWeight: '500' },
-  close: { width: 36, height: 36, borderRadius: 9, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(20,20,20,0.28)' },
+  sheet: { maxHeight: '85%', borderTopLeftRadius: 26, borderTopRightRadius: 26, overflow: 'hidden' },
+  head: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1 },
+  title: { flex: 1, fontSize: 18, lineHeight: 24, fontWeight: '700', letterSpacing: -0.2 },
+  close: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   body: { flexGrow: 0, flexShrink: 1 },
   footer: { paddingHorizontal: 16, paddingTop: 12, borderTopWidth: 1, flexDirection: 'row', gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 13, borderBottomWidth: 1 },
-  rowLabel: { flex: 1, fontSize: 14.5, lineHeight: 20, fontWeight: '700' },
+  rowLabel: { flex: 1, fontSize: 14.5, lineHeight: 20, fontWeight: '600' },
   rowHint: { fontSize: 13.5, lineHeight: 20 },
 });

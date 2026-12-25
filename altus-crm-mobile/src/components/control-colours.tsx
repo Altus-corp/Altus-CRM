@@ -61,7 +61,7 @@ export function ControlColours() {
 const styles = StyleSheet.create({
   content: { padding: 8, gap: 8, paddingBottom: ADD_LEAD_SPACE },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tile: { width: '48.5%', borderWidth: 1, borderRadius: 12, padding: 12, gap: 6 },
+  tile: { width: '48.5%', borderWidth: 1, borderRadius: 16, padding: 12, gap: 6, shadowColor: '#141414', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 2 },
   title: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   swatch: { width: 12, height: 12, borderRadius: 4 },
   name: { fontSize: 13, lineHeight: 18, fontWeight: '700' },

@@ -48,12 +48,12 @@ export function FilterBar<T>({ defs, rows, state, onChange, query, onQuery, lead
           </View>
         )}
         {defs.length > 0 && (
-          <Pressable onPress={() => setSheet('')} accessibilityLabel={on ? `Filters, ${applied.length} applied` : 'Filters'} style={[styles.button, { borderColor: on ? theme.accent : theme.border, backgroundColor: on ? theme.accentTint : theme.card }]}>
-            <Ionicons name="options-outline" size={18} color={on ? theme.accent : theme.text} />
-            <ThemedText style={styles.buttonText} themeColor={on ? 'accent' : 'text'}>Filters</ThemedText>
+          <Pressable onPress={() => setSheet('')} accessibilityLabel={on ? `Filters, ${applied.length} applied` : 'Filters'} style={[styles.button, { borderColor: on ? theme.active : theme.border, backgroundColor: on ? theme.active : theme.card }]}>
+            <Ionicons name="options-outline" size={18} color={on ? theme.activeText : theme.text} />
+            <ThemedText style={styles.buttonText} themeColor={on ? 'activeText' : 'text'}>Filters</ThemedText>
             {on && (
-              <View style={[styles.badge, { backgroundColor: theme.accent }]}>
-                <ThemedText style={styles.badgeText}>{applied.length}</ThemedText>
+              <View style={[styles.badge, { backgroundColor: theme.highlight }]}>
+                <ThemedText style={[styles.badgeText, { color: theme.highlightText }]}>{applied.length}</ThemedText>
               </View>
             )}
           </Pressable>
@@ -63,12 +63,12 @@ export function FilterBar<T>({ defs, rows, state, onChange, query, onQuery, lead
       {on && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.applied} keyboardShouldPersistTaps="handled">
           {applied.map((def) => (
-            <View key={def.key} style={[styles.chip, { borderColor: theme.accent, backgroundColor: theme.accentTint }]}>
+            <View key={def.key} style={[styles.chip, { borderColor: theme.active, backgroundColor: theme.active }]}>
               <Pressable onPress={() => setSheet(def.key)} accessibilityLabel={`Change ${def.label}`}>
-                <ThemedText style={styles.chipText} themeColor="accent">{`${def.label}: ${summary(def, state[def.key])}`}</ThemedText>
+                <ThemedText style={styles.chipText} themeColor="activeText">{`${def.label}: ${summary(def, state[def.key])}`}</ThemedText>
               </Pressable>
               <Pressable hitSlop={10} accessibilityLabel={`Clear ${def.label}`} onPress={() => onChange({ ...state, [def.key]: [] })}>
-                <Ionicons name="close" size={15} color={theme.accent} />
+                <Ionicons name="close" size={15} color={theme.activeText} />
               </Pressable>
             </View>
           ))}
@@ -139,10 +139,10 @@ function FilterSheet<T>({ defs, rows, state, start, onChange, onClose }: SheetPr
                 {options.map(({ value, count }) => {
                   const picked = chosen.includes(value);
                   return (
-                    <Pressable key={value} onPress={() => toggle(def, value)} accessibilityState={{ selected: picked }} style={[styles.option, { borderColor: picked ? theme.accent : theme.border, backgroundColor: picked ? theme.accentTint : theme.card }]}>
-                      {picked && <Ionicons name="checkmark" size={15} color={theme.accent} />}
-                      <ThemedText style={styles.optionText} themeColor={picked ? 'accent' : 'text'}>{nameOf(def, value)}</ThemedText>
-                      {count !== undefined && <ThemedText style={styles.optionCount} themeColor={picked ? 'accent' : 'textSecondary'}>{count}</ThemedText>}
+                    <Pressable key={value} onPress={() => toggle(def, value)} accessibilityState={{ selected: picked }} style={[styles.option, { borderColor: picked ? theme.active : theme.border, backgroundColor: picked ? theme.active : theme.card }]}>
+                      {picked && <Ionicons name="checkmark" size={15} color={theme.activeText} />}
+                      <ThemedText style={styles.optionText} themeColor={picked ? 'activeText' : 'text'}>{nameOf(def, value)}</ThemedText>
+                      {count !== undefined && <ThemedText style={styles.optionCount} themeColor={picked ? 'activeText' : 'textSecondary'}>{count}</ThemedText>}
                     </Pressable>
                   );
                 })}
@@ -198,9 +198,9 @@ export function KpiBar<T>({ kpis, active, onPick }: { kpis: Kpi<T>[]; active: st
 const styles = StyleSheet.create({
   bar: { gap: 8 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
-  search: { flex: 1, minWidth: 160, flexDirection: 'row', alignItems: 'center', gap: 8, height: 42, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12 },
+  search: { flex: 1, minWidth: 160, flexDirection: 'row', alignItems: 'center', gap: 8, height: 42, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12 },
   input: { flex: 1, minWidth: 0, fontSize: 14, paddingVertical: 0 },
-  button: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 42, paddingHorizontal: 13, borderRadius: 10, borderWidth: 1 },
+  button: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 42, paddingHorizontal: 13, borderRadius: 999, borderWidth: 1 },
   buttonText: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
   badge: { minWidth: 19, height: 19, borderRadius: 10, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center' },
   badgeText: { color: '#fff', fontSize: 11, lineHeight: 15, fontWeight: '700' },
@@ -216,7 +216,7 @@ const styles = StyleSheet.create({
   option: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1 },
   optionText: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
   optionCount: { fontSize: 12.5, lineHeight: 17 },
-  btn: { flex: 1, height: 44, borderRadius: 9, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  btn: { flex: 1, height: 44, borderRadius: 999, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   btnText: { fontSize: 14, lineHeight: 19, fontWeight: '700' },
   white: { color: '#fff' },
   kpis: { gap: 6 },

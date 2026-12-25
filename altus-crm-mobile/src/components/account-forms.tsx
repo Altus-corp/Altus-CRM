@@ -142,10 +142,10 @@ function SignatureForm({ saved, onClose }: { saved: { url: string | null; design
 const styles = StyleSheet.create({
   body: { padding: 16, gap: 10 },
   row: { flexDirection: 'row' },
-  image: { height: 130, borderWidth: 1, borderRadius: 10, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  image: { height: 130, borderWidth: 1, borderRadius: 16, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   fill: { width: '100%', height: '100%' },
   label: { fontSize: 12.5, lineHeight: 17, fontWeight: '700' },
-  input: { borderWidth: 1, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
-  save: { flex: 1, height: 46, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
+  save: { flex: 1, height: 46, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   saveText: { color: '#fff', fontSize: 15, lineHeight: 20, fontWeight: '700' },
 });

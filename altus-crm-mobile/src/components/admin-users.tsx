@@ -369,7 +369,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   content: { padding: 8, gap: 8, paddingBottom: ADD_LEAD_SPACE },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  card: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
+  card: { borderWidth: 1, borderRadius: 16, padding: 12, gap: 8, shadowColor: '#141414', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 2 },
   person: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   name: { fontSize: 15, lineHeight: 20, fontWeight: '700' },
   small: { fontSize: 12.5, lineHeight: 17 },
@@ -377,7 +377,7 @@ const styles = StyleSheet.create({
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
   pad: { padding: 16 },
   gap: { gap: 10 },
-  button: { flex: 1, height: 46, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  button: { flex: 1, height: 46, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   buttonText: { color: '#fff', fontSize: 14.5, fontWeight: '700' },
   pressed: { opacity: 0.7 },
 });

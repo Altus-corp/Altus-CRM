@@ -163,6 +163,6 @@ const styles = StyleSheet.create({
   action: { flex: 1, alignItems: 'center', gap: 3, paddingVertical: 4 },
   actionText: { fontSize: 11.5, lineHeight: 15, fontWeight: '700' },
   list: { flexGrow: 0, flexShrink: 1 },
-  input: { borderWidth: 1, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 11, fontSize: 14.5, minHeight: 84, textAlignVertical: 'top' },
+  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 11, fontSize: 14.5, minHeight: 84, textAlignVertical: 'top' },
   person: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1 },
 });

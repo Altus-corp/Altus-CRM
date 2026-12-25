@@ -171,10 +171,10 @@ export function UnassignedLeads() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
-  card: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 8, marginBottom: 8, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 11 },
+  card: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 8, marginBottom: 8, borderWidth: 1, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 11, shadowColor: '#141414', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 2 },
   name: { fontSize: 15, lineHeight: 20, fontWeight: '700' },
   line: { fontSize: 13, lineHeight: 18 },
-  take: { minWidth: 64, height: 36, borderRadius: 9, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+  take: { minWidth: 64, height: 36, borderRadius: 999, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
   takeText: { color: '#fff', fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
   more: { padding: 16 },
 });

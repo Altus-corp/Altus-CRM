@@ -73,7 +73,7 @@ export function ScanCard({ onRead, onSkip }: { onRead: (fields: CardFields, deta
         <ThemedText style={styles.note} themeColor="textSecondary">Lay the card flat in good light. You can correct everything before the lead is saved.</ThemedText>
       </ScrollView>
       <View style={[styles.footer, { backgroundColor: theme.card, borderTopColor: theme.border, paddingBottom: insets.bottom + 10 }]}>
-        {!!error && <ThemedText style={styles.error} themeColor="accent">{error}</ThemedText>}
+        {!!error && <ThemedText style={styles.error} themeColor="danger">{error}</ThemedText>}
         <Pressable disabled={!ready} onPress={() => void read()} style={[styles.button, { backgroundColor: theme.accent, opacity: ready ? 1 : 0.5 }]}>
           <ThemedText style={styles.buttonText}>{reading ? 'Reading the card…' : 'Read card'}</ThemedText>
         </Pressable>
@@ -89,14 +89,14 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   page: { padding: 10, gap: 10, paddingBottom: 24 },
-  card: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 12 },
+  card: { borderWidth: 1, borderRadius: 16, padding: 12, gap: 12, shadowColor: '#141414', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 2 },
   title: { fontSize: 14, lineHeight: 19, fontWeight: '700' },
-  photo: { height: 170, borderRadius: 10, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  photo: { height: 170, borderRadius: 16, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   image: { width: '100%', height: '100%' },
   note: { fontSize: 13, lineHeight: 18, paddingHorizontal: 4 },
   footer: { paddingHorizontal: 12, paddingTop: 10, gap: 8, borderTopWidth: 1 },
   error: { fontSize: 13.5, lineHeight: 19, fontWeight: '700' },
-  button: { height: 46, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  button: { height: 46, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   buttonText: { color: '#fff', fontSize: 15, lineHeight: 20, fontWeight: '700' },
   skip: { alignItems: 'center', paddingVertical: 6 },
 });

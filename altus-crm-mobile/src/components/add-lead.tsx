@@ -20,7 +20,7 @@ export function AddLeadButton() {
   };
   return (
     <>
-      <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel="Add lead" style={({ pressed }) => [styles.fab, { backgroundColor: pressed ? theme.accentDark : theme.accent }]}>
+      <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel="Add lead" style={({ pressed }) => [styles.fab, { backgroundColor: theme.active, opacity: pressed ? 0.85 : 1 }]}>
         <Ionicons name="add" size={26} color="#fff" />
       </Pressable>
       {open && (
@@ -35,5 +35,5 @@ export function AddLeadButton() {
 }
 
 const styles = StyleSheet.create({
-  fab: { position: 'absolute', right: 16, bottom: 16, width: 54, height: 54, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 6, shadowColor: '#C8102E', shadowOpacity: 0.35, shadowRadius: 10, shadowOffset: { width: 0, height: 6 } },
+  fab: { position: 'absolute', right: 16, bottom: 16, width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', elevation: 8, shadowColor: '#141414', shadowOpacity: 0.12, shadowRadius: 25, shadowOffset: { width: 0, height: 18 } },
 });

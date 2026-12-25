@@ -201,7 +201,7 @@ function Thread({ props, conversationId, onBack }: { props: ThreadProps; convers
       )}
       <ScrollView ref={scroller} style={styles.flex} contentContainerStyle={styles.msgs} onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}>
         {loading && <Note>Loading…</Note>}
-        {!loading && !!error && <ThemedText style={ui.small} themeColor="accent">{error}</ThemedText>}
+        {!loading && !!error && <ThemedText style={ui.small} themeColor="danger">{error}</ThemedText>}
         {!loading && !error && messages.length === 0 && <Note>No messages yet</Note>}
         {messages.map((m, i) => {
           const out = m.direction === 'outbound';
@@ -216,7 +216,7 @@ function Thread({ props, conversationId, onBack }: { props: ThreadProps; convers
                   {new Date(m.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
                   {out ? `  ${tick}` : ''}
                 </ThemedText>
-                {!!m.error && <ThemedText style={styles.time} themeColor="accent">{m.error}</ThemedText>}
+                {!!m.error && <ThemedText style={styles.time} themeColor="danger">{m.error}</ThemedText>}
               </View>
             </View>
           );
@@ -274,5 +274,5 @@ const styles = StyleSheet.create({
   time: { fontSize: 10.5, lineHeight: 14, alignSelf: 'flex-end' },
   pad: { paddingHorizontal: 10, paddingBottom: 4 },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, padding: 8, borderTopWidth: StyleSheet.hairlineWidth },
-  input: { flex: 1, borderWidth: 1, borderRadius: 10, minHeight: 40, maxHeight: 120, paddingHorizontal: 10, paddingVertical: 8, fontSize: 15 },
+  input: { flex: 1, borderWidth: 1, borderRadius: 12, minHeight: 40, maxHeight: 120, paddingHorizontal: 10, paddingVertical: 8, fontSize: 15 },
 });

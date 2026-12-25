@@ -48,14 +48,14 @@ export default function MeetingsScreen() {
   }
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.accent }]} edges={['top']}>
-      <ThemedView style={[styles.topBar, { borderBottomColor: theme.border, backgroundColor: theme.card }]} type="card">
-        <ThemedText type="smallBold" themeColor="accent" style={styles.topBarTitle}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]} edges={['top']}>
+      <ThemedView style={[styles.topBar, { borderBottomColor: theme.border, backgroundColor: theme.background }]}>
+        <ThemedText type="smallBold" style={styles.topBarTitle}>
           Meetings
         </ThemedText>
       </ThemedView>
       {error && (
-        <ThemedText type="small" themeColor="accent" style={styles.error}>
+        <ThemedText type="small" themeColor="danger" style={styles.error}>
           {error}
         </ThemedText>
       )}
@@ -94,7 +94,7 @@ function MeetingRowView({ item }: { item: MeetingRow }) {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  topBar: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, borderBottomWidth: StyleSheet.hairlineWidth },
+  topBar: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
   topBarTitle: { fontSize: 15, letterSpacing: 0.3 },
   error: { paddingHorizontal: Spacing.three, paddingTop: Spacing.two, fontWeight: '600' },
   empty: { padding: Spacing.five, textAlign: 'center' },

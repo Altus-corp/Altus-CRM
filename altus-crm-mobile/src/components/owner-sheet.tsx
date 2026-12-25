@@ -59,5 +59,5 @@ export function OwnerSheet({ lead, onClose, onSaved }: { lead: MyLeadRow; onClos
 
 const styles = StyleSheet.create({
   form: { padding: 16 },
-  input: { borderWidth: 1, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 11, fontSize: 14.5 },
+  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 11, fontSize: 14.5 },
 });

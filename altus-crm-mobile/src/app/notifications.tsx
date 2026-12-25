@@ -62,7 +62,7 @@ const styles = StyleSheet.create({
   header: { gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  card: { borderWidth: 1, borderLeftWidth: 3, borderRadius: 10, padding: 12, gap: 3 },
+  card: { borderWidth: 1, borderLeftWidth: 3, borderRadius: 16, padding: 12, gap: 3, shadowColor: '#141414', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 2 },
   title: { fontSize: 14, lineHeight: 19, fontWeight: '700' },
   text: { fontSize: 12.5, lineHeight: 17 },
 });

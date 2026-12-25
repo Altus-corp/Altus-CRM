@@ -91,7 +91,7 @@ const styles = StyleSheet.create({
   page: { flex: 1 },
   intro: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   showing: { flex: 1, fontSize: 14, lineHeight: 19, fontWeight: '700' },
-  card: { margin: 8, paddingBottom: 24, borderWidth: 1, borderRadius: 12, alignItems: 'center' },
+  card: { margin: 8, paddingBottom: 24, borderWidth: 1, borderRadius: 16, alignItems: 'center', shadowColor: '#141414', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 2 },
   heading: { fontSize: 12.5, lineHeight: 17, fontWeight: '700', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6 },
   note: { fontSize: 12.5, lineHeight: 18, padding: 16 },
 });

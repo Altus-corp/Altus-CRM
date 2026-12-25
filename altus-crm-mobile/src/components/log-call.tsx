@@ -130,7 +130,7 @@ export function LogCall({ assignmentId, title, options: known, onClose, onSaved,
           </Pressable>
         )
       }>
-      {!!error && <ThemedText style={styles.message} themeColor="accent">{error}</ThemedText>}
+      {!!error && <ThemedText style={styles.message} themeColor="danger">{error}</ThemedText>}
       {picked ? (
         <View style={styles.form}>
           <Pressable onPress={() => setPicked(null)} style={[styles.input, styles.row, { borderColor: theme.accent, backgroundColor: theme.accentTint }]}>
@@ -177,13 +177,13 @@ export function LogCall({ assignmentId, title, options: known, onClose, onSaved,
 const styles = StyleSheet.create({
   form: { padding: 16, gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  input: { borderWidth: 1, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 11, fontSize: 14.5 },
+  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 11, fontSize: 14.5 },
   note: { minHeight: 84, textAlignVertical: 'top' },
   text: { flex: 1, fontSize: 14.5, lineHeight: 20 },
   bold: { fontWeight: '700' },
   small: { fontSize: 12.5, lineHeight: 17, fontWeight: '700' },
   message: { paddingHorizontal: 16, paddingVertical: 12, fontSize: 13.5, lineHeight: 19, fontWeight: '700' },
   loading: { padding: 32 },
-  save: { flex: 1, height: 44, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  save: { flex: 1, height: 44, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   saveText: { color: '#fff', fontSize: 14.5, lineHeight: 20, fontWeight: '700' },
 });

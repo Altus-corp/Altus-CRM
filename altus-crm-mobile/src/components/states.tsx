@@ -18,8 +18,8 @@ export function LoadingView() {
 export function ErrorNotice({ message, onRetry }: { message: string; onRetry?: () => void }) {
   const theme = useTheme();
   return (
-    <ThemedView style={[styles.error, { backgroundColor: theme.accentTint, borderColor: theme.accentTint2 }]}>
-      <ThemedText type="small" themeColor="accentDark" style={styles.errorText}>
+    <ThemedView style={[styles.error, { backgroundColor: theme.dangerTint, borderColor: theme.dangerLine }]}>
+      <ThemedText type="small" themeColor="danger" style={styles.errorText}>
         {message}
       </ThemedText>
       {onRetry && (

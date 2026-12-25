@@ -97,12 +97,12 @@ export default function BulkUploadScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   page: { padding: 8, gap: 10 },
-  card: { borderWidth: 1, borderRadius: 12, padding: 14, gap: 10 },
+  card: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 10, shadowColor: '#141414', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 2 },
   title: { fontSize: 15, lineHeight: 20, fontWeight: '700' },
   text: { fontSize: 13, lineHeight: 18 },
   row: { flexDirection: 'row' },
-  drop: { borderWidth: 1.5, borderStyle: 'dashed', borderRadius: 12, alignItems: 'center', gap: 6, padding: 22 },
+  drop: { borderWidth: 1.5, borderStyle: 'dashed', borderRadius: 16, alignItems: 'center', gap: 6, padding: 22 },
   name: { fontSize: 14.5, lineHeight: 20, fontWeight: '700', textAlign: 'center' },
-  save: { flexDirection: 'row', gap: 8, height: 48, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  save: { flexDirection: 'row', gap: 8, height: 48, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   saveText: { color: '#fff', fontSize: 15, lineHeight: 20, fontWeight: '700' },
 });

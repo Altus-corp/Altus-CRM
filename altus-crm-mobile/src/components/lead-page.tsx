@@ -267,9 +267,9 @@ export function LeadPage({ pid, rows, group: defaultGroup, sort: defaultSort = {
 function Tool({ icon, label, value, active, onPress }: { icon: IconName; label: string; value?: string; /** An on/off tool, without the menu arrow. */ active?: boolean; onPress: () => void }) {
   const theme = useTheme();
   return (
-    <Pressable onPress={onPress} accessibilityLabel={label} accessibilityState={active === undefined ? undefined : { selected: active }} style={[styles.tool, { borderColor: active ? theme.accent : theme.border }, active && { backgroundColor: theme.accentTint }]}>
-      <Ionicons name={icon} size={14} color={theme.text} />
-      <ThemedText style={styles.toolText}>{label}</ThemedText>
+    <Pressable onPress={onPress} accessibilityLabel={label} accessibilityState={active === undefined ? undefined : { selected: active }} style={[styles.tool, { borderColor: active ? theme.active : theme.border }, active && { backgroundColor: theme.active }]}>
+      <Ionicons name={icon} size={14} color={active ? theme.activeText : theme.text} />
+      <ThemedText style={styles.toolText} themeColor={active ? 'activeText' : 'text'}>{label}</ThemedText>
       {!!value && <ThemedText style={styles.toolText} themeColor="accent">{value}</ThemedText>}
       {active === undefined && <Ionicons name="chevron-down" size={13} color={theme.text} />}
     </Pressable>
@@ -285,9 +285,9 @@ const styles = StyleSheet.create({
   tools: { alignItems: 'center', gap: 8, padding: 8 },
   tool: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1 },
   toolText: { fontSize: 13, lineHeight: 18, fontWeight: '700' },
-  views: { flexDirection: 'row', borderWidth: 1, borderRadius: 9, overflow: 'hidden' },
+  views: { flexDirection: 'row', borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
   view: { width: 36, height: 31, alignItems: 'center', justifyContent: 'center' },
-  group: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: '#F4F4F6', borderWidth: 1, borderTopWidth: 0 },
+  group: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: '#FAF6EC', borderWidth: 1, borderTopWidth: 0 },
   groupTitle: { flexShrink: 1, fontSize: 13, lineHeight: 18, fontWeight: '700' },
   groupCount: { fontSize: 13, lineHeight: 18 },
   emptyBox: { borderWidth: 1, borderTopWidth: 0, borderBottomLeftRadius: 12, borderBottomRightRadius: 12, overflow: 'hidden' },

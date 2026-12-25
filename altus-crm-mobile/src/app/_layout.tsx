@@ -29,7 +29,7 @@ function useProtectedRoute() {
 function RootLayoutNav() {
   useProtectedRoute();
   return (
-    <Stack screenOptions={{ headerStyle: { backgroundColor: Colors.light.accent }, headerTintColor: '#fff' }}>
+    <Stack screenOptions={{ headerStyle: { backgroundColor: Colors.light.background }, headerTintColor: Colors.light.text, headerShadowVisible: false }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="login" options={{ headerShown: false }} />
       <Stack.Screen name="lead/[assignmentId]/index" options={{ headerShown: false }} />
@@ -52,7 +52,7 @@ export default function RootLayout() {
     <AuthProvider>
       <DataProvider>
         <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-          <StatusBar style="light" />
+          <StatusBar style="dark" />
           <AnimatedSplashOverlay />
           <RootLayoutNav />
           <UpdateNotice />

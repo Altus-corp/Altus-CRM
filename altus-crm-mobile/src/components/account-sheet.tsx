@@ -71,6 +71,6 @@ const styles = StyleSheet.create({
   roles: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
   role: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
   roleText: { fontSize: 12, lineHeight: 17, fontWeight: '700' },
-  signOut: { flex: 1, height: 46, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  signOut: { flex: 1, height: 46, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   signOutText: { color: '#fff', fontSize: 15, lineHeight: 20, fontWeight: '700' },
 });

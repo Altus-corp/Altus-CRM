@@ -95,7 +95,7 @@ export function FormSheet({ title, intro, fields, initial = {}, files, submit, b
       onClose={close}
       footer={
         <View style={styles.flex}>
-          {!!error && <ThemedText style={styles.error} themeColor="accent">{error}</ThemedText>}
+          {!!error && <ThemedText style={styles.error} themeColor="danger">{error}</ThemedText>}
           <Pressable disabled={busy} onPress={() => void send()} style={[styles.submit, { backgroundColor: theme.accent, opacity: busy ? 0.6 : 1 }]}>
             <ThemedText style={styles.submitText}>{busy ? busyLabel : submit}</ThemedText>
           </Pressable>
@@ -144,8 +144,8 @@ function Input({ field, value, onChange }: { field: FormField; value: string; on
         {choices.map((o) => {
           const on = o.value === value;
           return (
-            <Pressable key={o.value} onPress={() => onChange(on && !field.required && kind === 'select' ? '' : o.value)} accessibilityRole="radio" accessibilityState={{ checked: on }} style={[styles.chip, { borderColor: on ? theme.accent : theme.border, backgroundColor: on ? theme.accentTint : theme.card }]}>
-              <ThemedText style={styles.text} themeColor={on ? 'accent' : 'ink2'}>{o.label}</ThemedText>
+            <Pressable key={o.value} onPress={() => onChange(on && !field.required && kind === 'select' ? '' : o.value)} accessibilityRole="radio" accessibilityState={{ checked: on }} style={[styles.chip, { borderColor: on ? theme.active : theme.border, backgroundColor: on ? theme.active : theme.card }]}>
+              <ThemedText style={styles.text} themeColor={on ? 'activeText' : 'ink2'}>{o.label}</ThemedText>
             </Pressable>
           );
         })}
@@ -233,13 +233,13 @@ const styles = StyleSheet.create({
   label: { fontSize: 12.5, lineHeight: 17, fontWeight: '700' },
   hint: { fontSize: 12.5, lineHeight: 17 },
   text: { fontSize: 14.5, lineHeight: 20 },
-  input: { borderWidth: 1, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
+  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   long: { minHeight: 90, textAlignVertical: 'top' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 7 },
-  list: { borderWidth: 1, borderRadius: 9, overflow: 'hidden' },
+  list: { borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
   option: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 11 },
   error: { fontSize: 13.5, lineHeight: 19, fontWeight: '700', marginBottom: 8 },
-  submit: { height: 46, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  submit: { height: 46, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   submitText: { color: '#fff', fontSize: 15, lineHeight: 20, fontWeight: '700' },
 });

@@ -312,5 +312,5 @@ export function ControlDropdowns() {
 }
 
 const styles = StyleSheet.create({
-  input: { borderWidth: 1, borderRadius: 10, height: 44, paddingHorizontal: 12, fontSize: 15 },
+  input: { borderWidth: 1, borderRadius: 12, height: 44, paddingHorizontal: 12, fontSize: 15 },
 });

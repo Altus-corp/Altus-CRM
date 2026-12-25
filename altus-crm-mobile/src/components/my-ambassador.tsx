@@ -213,7 +213,7 @@ const styles = StyleSheet.create({
   value: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
   field: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   detail: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 2 },
-  round: { width: 36, height: 36, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  round: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   pager: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 },
   pageBtn: { borderWidth: 1, borderRadius: Radius.small, paddingHorizontal: 14, paddingVertical: 8 },
 });

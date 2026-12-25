@@ -144,7 +144,7 @@ const styles = StyleSheet.create({
   header: { gap: 8 },
   top: { height: 10, borderWidth: 1, borderBottomWidth: 0, borderTopLeftRadius: 12, borderTopRightRadius: 12 },
   empty: { borderWidth: 1, borderTopWidth: 0, borderBottomLeftRadius: 12, borderBottomRightRadius: 12, overflow: 'hidden' },
-  group: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: '#F4F4F6', borderWidth: 1 },
+  group: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: '#FAF6EC', borderWidth: 1 },
   groupTitle: { fontSize: 13, lineHeight: 18, fontWeight: '700' },
   row: { flexDirection: 'row', gap: 10, borderWidth: 1, borderTopWidth: 0, borderLeftWidth: 3, paddingHorizontal: 12, paddingVertical: 11 },
   body: { flex: 1, gap: 4 },

@@ -31,9 +31,9 @@ export function ModuleGrid({ current, onPicked }: { current?: string; onPicked?:
               else if (typeof m.href === 'string') router.dismissTo(m.href);
               else if (m.href) router.navigate(m.href);
             }}
-            style={[styles.tile, { borderColor: on ? theme.accent : theme.border, backgroundColor: on ? theme.accentTint : theme.card }]}>
-            <Ionicons name={m.icon} size={22} color={on ? theme.accent : theme.ink2} />
-            <ThemedText style={styles.label} themeColor={on ? 'accent' : 'ink2'} numberOfLines={1}>{m.label}</ThemedText>
+            style={[styles.tile, { borderColor: on ? theme.active : theme.border, backgroundColor: on ? theme.active : theme.card }]}>
+            <Ionicons name={m.icon} size={22} color={on ? theme.activeText : theme.ink2} />
+            <ThemedText style={styles.label} themeColor={on ? 'activeText' : 'ink2'} numberOfLines={1}>{m.label}</ThemedText>
             {m.soon && (
               <View style={[styles.soon, { backgroundColor: theme.backgroundElement }]}>
                 <ThemedText style={styles.soonText} themeColor="textSecondary">SOON</ThemedText>
@@ -48,7 +48,7 @@ export function ModuleGrid({ current, onPicked }: { current?: string; onPicked?:
 
 const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tile: { width: '31.5%', height: 76, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 4 },
+  tile: { width: '31.5%', height: 76, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 4, shadowColor: '#141414', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 2 },
   label: { fontSize: 12, lineHeight: 16, fontWeight: '700' },
   soon: { position: 'absolute', top: 4, right: 4, borderRadius: 5, paddingHorizontal: 5 },
   soonText: { fontSize: 8, lineHeight: 13, fontWeight: '700' },

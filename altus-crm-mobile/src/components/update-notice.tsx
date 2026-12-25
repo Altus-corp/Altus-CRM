@@ -51,9 +51,9 @@ function Notice() {
 }
 
 const styles = StyleSheet.create({
-  card: { position: 'absolute', left: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 13, paddingLeft: 14, paddingRight: 8, paddingVertical: 8, elevation: 10, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
+  card: { position: 'absolute', left: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 16, paddingLeft: 14, paddingRight: 8, paddingVertical: 8, elevation: 10, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
   text: { flex: 1, fontSize: 14, lineHeight: 19, fontWeight: '700' },
-  button: { borderRadius: 9, paddingHorizontal: 12, paddingVertical: 9 },
+  button: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 9 },
   label: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
   onAccent: { color: '#fff' },
 });

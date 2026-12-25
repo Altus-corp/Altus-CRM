@@ -156,7 +156,7 @@ function Wizard({ state, accountId, onClose, onSaved }: WaProps & { onClose: () 
       onClose={() => !busy && onClose()}
       footer={
         <View style={styles.footer}>
-          {!!error && <ThemedText style={ui.small} themeColor="accent">{error}</ThemedText>}
+          {!!error && <ThemedText style={ui.small} themeColor="danger">{error}</ThemedText>}
           <Note>Opted-out numbers are removed from every campaign automatically.</Note>
           <View style={ui.line}>
             {step > 0 && <SmallButton icon="chevron-back" label="Back" onPress={() => setStep(step - 1)} />}
@@ -247,5 +247,5 @@ const styles = StyleSheet.create({
   footer: { flex: 1, gap: 6 },
   area: { height: 110, textAlignVertical: 'top', paddingTop: 10 },
   choice: { height: undefined, paddingVertical: 8, gap: 2 },
-  preview: { borderWidth: 1, borderRadius: 10, padding: 10, backgroundColor: '#F5F5F7' },
+  preview: { borderWidth: 1, borderRadius: 16, padding: 10, backgroundColor: '#FAF6EC' },
 });

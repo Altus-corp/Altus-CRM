@@ -107,7 +107,7 @@ const styles = StyleSheet.create({
   content: { padding: 8, gap: 8, paddingBottom: ADD_LEAD_SPACE },
   header: { gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  card: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
+  card: { borderWidth: 1, borderRadius: 16, padding: 12, gap: 8, shadowColor: '#141414', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 2 },
   name: { fontSize: 14.5, lineHeight: 20, fontWeight: '700' },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   body: { fontSize: 13.5, lineHeight: 19 },

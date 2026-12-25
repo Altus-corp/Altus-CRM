@@ -193,5 +193,5 @@ function RoundRobin({ data, reload }: { data: LeadConfig; reload: () => Promise<
 }
 
 const styles = StyleSheet.create({
-  num: { width: 70, height: 40, borderWidth: 1, borderRadius: 9, textAlign: 'center', fontSize: 15 },
+  num: { width: 70, height: 40, borderWidth: 1, borderRadius: 12, textAlign: 'center', fontSize: 15 },
 });

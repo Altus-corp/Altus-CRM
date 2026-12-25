@@ -78,8 +78,8 @@ export function SectionNav({ module, page, pushed }: Props) {
   };
 
   return (
-    <View style={[styles.bar, { backgroundColor: theme.card, borderTopColor: theme.border, paddingBottom: insets.bottom }]}>
-      <Pressable onPress={() => setAll(true)} accessibilityLabel={`All ${sections.length} sections`} style={[styles.all, { borderRightColor: theme.border }]}>
+    <View style={[styles.bar, { backgroundColor: theme.card, paddingBottom: insets.bottom }]}>
+      <Pressable onPress={() => setAll(true)} accessibilityLabel={`All ${sections.length} sections`} style={[styles.all, { borderRightColor: theme.backgroundElement }]}>
         <Ionicons name="menu-outline" size={22} color={theme.textSecondary} />
         <ThemedText style={styles.label} themeColor="textSecondary">All</ThemedText>
       </Pressable>
@@ -95,7 +95,7 @@ export function SectionNav({ module, page, pushed }: Props) {
         onScroll={(e) => { if (dragged.current) offsets[module] = e.nativeEvent.contentOffset.x; }}>
         {sections.map((s) => {
           const on = s.id === page;
-          const color = on ? theme.accent : theme.textSecondary;
+          const color = on ? theme.text : theme.textSecondary;
           return (
             <Pressable
               key={s.id}
@@ -105,12 +105,12 @@ export function SectionNav({ module, page, pushed }: Props) {
               accessibilityLabel={s.count ? `${s.label}, ${s.count}` : s.label}
               accessibilityState={{ selected: on }}
               style={styles.item}>
-              <View style={[styles.marker, on && { backgroundColor: theme.accent }]} />
+              <View style={[styles.marker, on && { backgroundColor: theme.active }]} />
               <View>
                 <Ionicons name={s.group && s.icon === 'chevron-forward' ? 'cube-outline' : s.icon} size={21} color={color} />
                 {!!s.count && (
-                  <View style={[styles.badge, { backgroundColor: on ? theme.accent : theme.backgroundElement }]}>
-                    <ThemedText style={[styles.badgeText, { color: on ? '#fff' : theme.ink2 }]}>{s.count > 999 ? '999+' : s.count}</ThemedText>
+                  <View style={[styles.badge, { backgroundColor: on ? theme.active : theme.backgroundElement }]}>
+                    <ThemedText style={[styles.badgeText, { color: on ? theme.activeText : theme.ink2 }]}>{s.count > 999 ? '999+' : s.count}</ThemedText>
                   </View>
                 )}
               </View>
@@ -140,10 +140,11 @@ export function SectionNav({ module, page, pushed }: Props) {
 }
 
 const styles = StyleSheet.create({
-  bar: { flexDirection: 'row', marginTop: 'auto', borderTopWidth: 1 },
+  // .mnav: white, no top line, a soft shadow above.
+  bar: { flexDirection: 'row', marginTop: 'auto', shadowColor: '#141414', shadowOffset: { width: 0, height: -6 }, shadowOpacity: 0.06, shadowRadius: 20, elevation: 12 },
   all: { width: 52, height: 58, alignItems: 'center', justifyContent: 'center', gap: 3, borderRightWidth: 1 },
   item: { minWidth: 76, maxWidth: 112, height: 58, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  marker: { position: 'absolute', top: 0, left: 14, right: 14, height: 3, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 },
+  marker: { position: 'absolute', top: 0, left: 22, right: 22, height: 3, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 },
   label: { fontSize: 11.5, lineHeight: 15, fontWeight: '700' },
   badge: { position: 'absolute', top: -5, left: 13, minWidth: 16, height: 15, borderRadius: 8, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
   badgeText: { fontSize: 9.5, lineHeight: 13, fontWeight: '700' },

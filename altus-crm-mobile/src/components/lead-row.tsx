@@ -38,7 +38,7 @@ export function LeadRow({ item, onPress }: { item: MyLeadRow; onPress: () => voi
           <Pill tone="slate" label={item.product} />
           {!!item.resolution && <Pill tone={item.bucket} label={item.resolution} />}
         </View>
-        <ThemedText type="small" themeColor={overdue ? 'accent' : 'faint'} style={[styles.followUp, overdue && styles.followUpOverdue]}>
+        <ThemedText type="small" themeColor={overdue ? 'danger' : 'faint'} style={[styles.followUp, overdue && styles.followUpOverdue]}>
           {item.nextFollowUp ? `${overdue ? 'Overdue · ' : ''}FU ${fdate(item.nextFollowUp)}` : ago(item.lastCalledAt)}
         </ThemedText>
       </View>
