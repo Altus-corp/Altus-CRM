@@ -4,7 +4,8 @@ export type JsonSchema = Record<string, unknown>;
 
 export type ToolDefinition = { name: string; description: string; parameters: JsonSchema };
 
-export type ToolCall = { id: string; name: string; arguments: Record<string, unknown> };
+// thoughtSignature: Gemini-only (undefined from every other provider) — see providers/gemini.ts.
+export type ToolCall = { id: string; name: string; arguments: Record<string, unknown>; thoughtSignature?: string };
 
 export type ConversationTurn =
   | { role: "user"; content: string }

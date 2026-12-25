@@ -24,7 +24,10 @@ function schemaFor(def: ToolDefinition) {
       : p.type === "number" || p.type === "integer" ? z.number()
       : p.type === "boolean" ? z.boolean() : z.string();
     if (p.description) s = s.describe(p.description);
-    shape[key] = required.has(key) ? s : s.optional();
+    // .nullable() too, not just .optional(): a model asked for an optional field it has no value for often
+    // passes null rather than omitting the key outright, and a strict provider (Groq) rejects null against a
+    // plain "type": "string" schema with a hard validation error instead of treating it as "not given".
+    shape[key] = required.has(key) ? s : s.nullable().optional();
   }
   return z.object(shape);
 }
