@@ -66,7 +66,14 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
   // A refresh keeps the workspace's kind: without the lead rows while only lead lists have been open.
   const isFull = ws.full !== false;
   const refresh = useCallback(async () => { try { setWs(await refreshWorkspace({ lite: !isFull })); toast("Data refreshed"); } catch { toast("Refresh failed"); } }, [toast, isFull]);
-  useEffect(() => { const t = setInterval(() => { refreshWorkspace({ lite: !isFull }).then(setWs).catch(() => {}); }, 5 * 60_000); return () => clearInterval(t); }, [isFull]);
+  // The quiet refresh every 5 minutes runs only while this tab is in front: a CRM left open in a background tab
+  // used to reload every lead every 5 minutes for nobody. Coming back to the tab after 5 minutes refreshes once.
+  useEffect(() => {
+    let last = Date.now();
+    const tick = () => { if (document.visibilityState !== "visible" || Date.now() - last < 5 * 60_000) return; last = Date.now(); refreshWorkspace({ lite: !isFull }).then(setWs).catch(() => {}); };
+    const t = setInterval(tick, 60_000); document.addEventListener("visibilitychange", tick);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", tick); };
+  }, [isFull]);
   // Pages other than the lead lists work over every lead, so they load the rest of the workspace first.
   const [wantFull, setWantFull] = useState(false);
   const ensureFull = useCallback(() => setWantFull(true), []);

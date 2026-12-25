@@ -41,6 +41,41 @@ async function pageAll<T>(build: (from: number, to: number) => PromiseLike<{ dat
   return { data: out, error: null };
 }
 
+/** Profile photos come from WMS (another app, over the internet) and the auth user list. Both change rarely, so
+ * they are kept in this server instance for 15 minutes instead of being fetched on every page open, and a slow
+ * WMS can't hold a page up: after 2.5 s the page goes on with the last photos it had (or initials). */
+type PhotoSource = { emailById: Map<string, string>; wms: Awaited<ReturnType<typeof getWmsAttendance>> };
+let photoCache: { at: number; value: PhotoSource } | null = null;
+let photoInflight: Promise<PhotoSource> | null = null;
+const PHOTO_TTL = 15 * 60_000;
+async function photoSource(db: ReturnType<typeof createAdminClient>): Promise<PhotoSource | null> {
+  if (photoCache && Date.now() - photoCache.at < PHOTO_TTL) return photoCache.value;
+  photoInflight ??= Promise.all([db.auth.admin.listUsers({ page: 1, perPage: 1000 }), getWmsAttendance()])
+    .then(([{ data: authUsers }, wms]) => {
+      const value = { emailById: new Map((authUsers?.users ?? []).map((u) => [u.id, u.email ?? ""])), wms };
+      photoCache = { at: Date.now(), value }; return value;
+    })
+    .finally(() => { photoInflight = null; });
+  const wait = new Promise<null>((res) => setTimeout(() => res(null), 2500));
+  const got = await Promise.race([photoInflight.catch(() => null), wait]);
+  return got ?? photoCache?.value ?? null;
+}
+
+/** Rows of a small table for many ids: when there are many ids, read the whole table once (a few pages) and keep
+ * the wanted rows, instead of dozens of one-after-another requests of 300 ids each. Same rows either way. */
+async function rowsForIds(ids: string[], key: string, build: (batch: string[] | null, from: number, to: number) => PromiseLike<{ data: Raw[] | null; error: { message: string } | null }>): Promise<Raw[]> {
+  if (!ids.length) return [];
+  if (ids.length > 900) {
+    const want = new Set(ids);
+    const all = await pageAll<Raw>((from, to) => build(null, from, to), 200000);
+    return all.data.filter((r) => want.has(s(r[key])));
+  }
+  const batches: string[][] = [];
+  for (let i = 0; i < ids.length; i += 300) batches.push(ids.slice(i, i + 300));
+  const res = await Promise.all(batches.map((b) => build(b, 0, 9999)));
+  return res.flatMap((r) => r.data ?? []);
+}
+
 /** `unassignedPage`: load just one page of Unassigned Leads (newest first, in a stable order) instead of the whole
  * workspace — used by v2UnassignedLeadsPage, so the Unassigned Leads page loads page by page. Every other
  * caller loads the workspace exactly as before. */
@@ -67,6 +102,21 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
     myAgreementLink = myAsg?.ambassador_signed_agreement_link ? s(myAsg.ambassador_signed_agreement_link) : null;
   }
 
+  /* config (started now, read below: it doesn't depend on people) */
+  const configP = Promise.all([
+    db.from("lead_products").select("id, code, name, is_active").eq("is_active", true),
+    db.from("lead_stages").select("id, product_id, name, position, is_active").eq("is_active", true).order("position"),
+    db.from("lead_resolutions").select("id, name, is_active").eq("is_active", true),
+    db.from("lead_table_columns").select("field_key, label, source, position, field_type, options, computed_from").order("position"),
+    db.from("crm_resolution_buckets").select("resolution_id, bucket"),
+    db.from("crm_hygiene_rules").select("field_key, label, from_bucket, weight, is_active").eq("is_active", true),
+    db.from("crm_targets").select("user_id, demos, references_per_week, ambassadors, calls_per_day, leads, meetings, focused_calls, activity_targets"),
+    db.from("lead_product_resolutions").select("product_id, resolution_id").eq("is_active", true),
+  ]);
+  // Photos and the LMS rules don't depend on anything either; they are read at the end.
+  const photoP = page ? Promise.resolve(null) : photoSource(db).catch(() => null);
+  const lmsP = loadLmsSettings().catch(() => ({ ready: false, settings: sanitizeLmsSettings({}) }));
+
   /* people + roles */
   const [{ data: profiles }, { data: roleRows }, { data: teamRows }] = await Promise.all([
     db.from("profiles").select("id, first_name, last_name, full_name, is_suspended"),
@@ -81,17 +131,15 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
 
   /* real profile photos, same source as the classic CRM's WmsProfileAvatar — matched by email, never fatal if WMS is unreachable */
   const photos: Record<string, string> = {};
-  // A page of Unassigned Leads only needs lead rows, not people's profile photos.
-  if (!page) try {
-    const [{ data: authUsers }, wms] = await Promise.all([db.auth.admin.listUsers({ page: 1, perPage: 1000 }), getWmsAttendance()]);
-    const emailById = new Map((authUsers?.users ?? []).map((u) => [u.id, u.email ?? ""]));
+  // A page of Unassigned Leads only needs lead rows, not people's profile photos (photoP is null then).
+  const fillPhotos = (src: PhotoSource | null) => { if (src) try {
     people.forEach((p) => {
-      const email = emailById.get(p.id);
-      const record = email ? attendanceForEmail(wms, email) : null;
+      const email = src.emailById.get(p.id);
+      const record = email ? attendanceForEmail(src.wms, email) : null;
       const url = record ? toWmsProfileImageUrl(record.profileImage) : null;
       if (url) photos[p.id] = url;
     });
-  } catch { /* WMS/profile photos are a nice-to-have — initials remain the fallback. */ }
+  } catch { /* WMS/profile photos are a nice-to-have — initials remain the fallback. */ } };
 
   /* scope: who this viewer may see */
   let scope: string[];
@@ -100,16 +148,7 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
   else scope = [user.userId];
 
   /* config */
-  const [{ data: prodRows }, { data: stageRows }, { data: resRows }, { data: colRows }, bucketRes, hygRes, tgtRes, { data: prodResRows }] = await Promise.all([
-    db.from("lead_products").select("id, code, name, is_active").eq("is_active", true),
-    db.from("lead_stages").select("id, product_id, name, position, is_active").eq("is_active", true).order("position"),
-    db.from("lead_resolutions").select("id, name, is_active").eq("is_active", true),
-    db.from("lead_table_columns").select("field_key, label, source, position, field_type, options, computed_from").order("position"),
-    db.from("crm_resolution_buckets").select("resolution_id, bucket"),
-    db.from("crm_hygiene_rules").select("field_key, label, from_bucket, weight, is_active").eq("is_active", true),
-    db.from("crm_targets").select("user_id, demos, references_per_week, ambassadors, calls_per_day, leads, meetings, focused_calls, activity_targets"),
-    db.from("lead_product_resolutions").select("product_id, resolution_id").eq("is_active", true),
-  ]);
+  const [{ data: prodRows }, { data: stageRows }, { data: resRows }, { data: colRows }, bucketRes, hygRes, tgtRes, { data: prodResRows }] = await configP;
   if (bucketRes.error || hygRes.error || tgtRes.error) warnings.push("Run supabase/migrations/20261117_crm_v2_ui.sql and 20261123_add_target_product_meeting_calls.sql to enable editable buckets, hygiene rules and targets (defaults in use).");
   const bucketOverride = new Map((bucketRes.data ?? []).map((b: Raw) => [s(b.resolution_id), b.bucket as BucketKey]));
   const resolutions: ResolutionDef[] = (resRows ?? []).map((r: Raw) => ({ id: s(r.id), name: s(r.name), bucket: bucketOverride.get(s(r.id)) ?? DEFAULT_RESOLUTION_BUCKETS[s(r.name).trim().toLowerCase()] ?? "approach" }));
@@ -148,6 +187,15 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
     partnerFocusByLead = new Map((partnerRows ?? []).map((r: Raw) => [s(r.lead_id), r.focused_on ? s(r.focused_on) : null]));
     ambassadorLeadIds = [...new Set([...(importedRows ?? []).map((r: Raw) => s(r.id)), ...partnerFocusByLead.keys()])];
   }
+  const callsQ = () => pageAll<Raw>((from, to) => {
+    let q = db.from("lead_call_log").select("user_id, called_at, is_connected, direction, duration_seconds, lead_product_assignment_id").gte("called_at", since60);
+    if (page) q = q.in("lead_product_assignment_id", asgIdsForCalls.length ? asgIdsForCalls : ["00000000-0000-0000-0000-000000000000"]);
+    else if (!isAdmin && !isMarketingOnly) q = q.in("user_id", isAmbassadorOnly ? [user.userId] : scope);
+    return q.order("called_at", { ascending: false }).range(from, to) as unknown as PromiseLike<{ data: Raw[] | null; error: { message: string } | null }>;
+  }, 60000);
+  let asgIdsForCalls: string[] = [];
+  // Outside a page load the calls don't depend on the lead rows, so both are asked for at once.
+  const callsEarly = page ? null : callsQ();
   const asg = page ? await (async () => {
     // One page of Unassigned Leads: id breaks ties, so leads that share a created_at (a bulk import) can't
     // swap places between pages and get skipped or shown twice.
@@ -180,12 +228,8 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
   const asgIds = asg.data.map((a) => s(a.id));
 
   /* calls (60 d) + call activities (last-called date) */
-  const calls = await pageAll<Raw>((from, to) => {
-    let q = db.from("lead_call_log").select("user_id, called_at, is_connected, direction, duration_seconds, lead_product_assignment_id").gte("called_at", since60);
-    if (page) q = q.in("lead_product_assignment_id", asgIds.length ? asgIds : ["00000000-0000-0000-0000-000000000000"]);
-    else if (!isAdmin && !isMarketingOnly) q = q.in("user_id", isAmbassadorOnly ? [user.userId] : scope);
-    return q.order("called_at", { ascending: false }).range(from, to) as unknown as PromiseLike<{ data: Raw[] | null; error: { message: string } | null }>;
-  }, 60000);
+  asgIdsForCalls = asgIds;
+  const calls = callsEarly ? await callsEarly : await callsQ();
   const callEv: CallEv[] = calls.data.map((c) => ({ u: s(c.user_id), t: s(c.called_at), c: !!c.is_connected, out: c.direction !== "incoming", d: Number(c.duration_seconds) || 0, a: c.lead_product_assignment_id ? s(c.lead_product_assignment_id) : null }));
   const lastCall = new Map<string, string>(); const callCount = new Map<string, [number, number]>();
   // Days-since-last-touch for Lead Ageing needs ANY activity (notes, attachments, proposals, resolution
@@ -214,23 +258,20 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
   const cpByLead = new Map<string, string>();
   type ContactRec = { firstName: string; lastName: string; phone: string; email: string };
   const contactsByLead = new Map<string, ContactRec[]>();
-  for (let i = 0; i < leadIdsForCp.length; i += 300) {
-    const batch = leadIdsForCp.slice(i, i + 300);
-    const [{ data }, { data: contactRows }] = await Promise.all([
-      db.from("lead_channel_partners").select("lead_id, ambassador_id").in("lead_id", batch),
-      db.from("lead_contacts").select("lead_id, first_name, last_name, phone, email").in("lead_id", batch),
-    ]);
-    (data ?? []).forEach((r: Raw) => { if (!cpByLead.has(s(r.lead_id))) cpByLead.set(s(r.lead_id), s(r.ambassador_id)); });
-    (contactRows ?? []).forEach((r: Raw) => { const id = s(r.lead_id); const list = contactsByLead.get(id) ?? []; list.push({ firstName: s(r.first_name), lastName: s(r.last_name), phone: s(r.phone), email: s(r.email) }); contactsByLead.set(id, list); });
-  }
   /** A contact's uploaded photo, keyed by phone (lead_photos) — shared across every lead/assignment with
    * that same number, not just the one it was uploaded from. */
   const photoByPhone = new Map<string, string>();
   const phoneKeysForPhotos = [...new Set(asg.data.map((a) => s((a.lead as Raw)?.phone_key)).filter(Boolean))];
-  for (let i = 0; i < phoneKeysForPhotos.length; i += 300) {
-    const { data } = await db.from("lead_photos").select("phone_key, photo_url").in("phone_key", phoneKeysForPhotos.slice(i, i + 300));
-    (data ?? []).forEach((r: Raw) => photoByPhone.set(s(r.phone_key), s(r.photo_url)));
-  }
+  // These three tables are small; for a full load they are read whole (see rowsForIds), all at once.
+  const ordered = <T extends { order: (c: string) => T }>(q: T) => q.order("id");
+  const [cpRows0, contactRows0, photoRows0] = await Promise.all([
+    rowsForIds(leadIdsForCp, "lead_id", (b, from, to) => { const q = db.from("lead_channel_partners").select("lead_id, ambassador_id"); return (b ? q.in("lead_id", b) : q.order("lead_id").order("ambassador_id")).range(from, to) as unknown as PromiseLike<{ data: Raw[] | null; error: { message: string } | null }>; }),
+    rowsForIds(leadIdsForCp, "lead_id", (b, from, to) => { const q = db.from("lead_contacts").select("id, lead_id, first_name, last_name, phone, email"); return (b ? q.in("lead_id", b) : ordered(q)).range(from, to) as unknown as PromiseLike<{ data: Raw[] | null; error: { message: string } | null }>; }),
+    rowsForIds(phoneKeysForPhotos, "phone_key", (b, from, to) => { const q = db.from("lead_photos").select("phone_key, photo_url"); return (b ? q.in("phone_key", b) : q.order("phone_key")).range(from, to) as unknown as PromiseLike<{ data: Raw[] | null; error: { message: string } | null }>; }),
+  ]);
+  cpRows0.forEach((r: Raw) => { if (!cpByLead.has(s(r.lead_id))) cpByLead.set(s(r.lead_id), s(r.ambassador_id)); });
+  contactRows0.forEach((r: Raw) => { const id = s(r.lead_id); const list = contactsByLead.get(id) ?? []; list.push({ firstName: s(r.first_name), lastName: s(r.last_name), phone: s(r.phone), email: s(r.email) }); contactsByLead.set(id, list); });
+  photoRows0.forEach((r: Raw) => photoByPhone.set(s(r.phone_key), s(r.photo_url)));
   const buildRow = (a: Raw): LeadRow => {
     const L = (a.lead ?? {}) as Raw; const cd = (L.custom_data ?? {}) as Record<string, unknown>;
     const custom: Record<string, string> = {}; Object.entries(cd).forEach(([k, v]) => { if (v != null && typeof v !== "object") custom[k] = String(v); });
@@ -265,6 +306,7 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
     return { ...base, extraContacts: extraRows.length, extraRows, extraProducts: [] };
   };
   const rows: LeadRow[] = asg.data.map(buildRow);
+  if (page) fillPhotos(null);
   if (page) return { generatedAt: new Date().toISOString(), me: user.userId, roles: user.roles, displayName: user.displayName, scope, people, photos, products, resolutions, rows, ambassadorManagedRows: [], unassignedRows: [], unassignedCount: 0, sidebarCounts: { total: 0, focused: 0, uncategorized: 0, followUps: 0, dnd: 0, byProduct: {} }, ambassadorOwner, myAgreementLink, calls: callEv, meetings: [], references: [], ambAppointed: [], ambLeads: [], targets, hygiene, columns, warnings, lms: { visible: false, url: "" } };
 
   /* Ambassador Leads (v2-only addition): every lead from an Ambassador this viewer is the relationship manager for
@@ -303,9 +345,23 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
   // Not loaded with the workspace any more: the Unassigned Leads page loads them page by page through
   // v2UnassignedLeadsPage, since they can run to many thousands (a cap of the newest 5,000 used to hide older ones).
   // Only the count is loaded here, for the sidebar.
+  /* meetings, references, ambassador appointments, ambassador lead inflow */
+  const meetP = Promise.all([
+    db.from("lead_zoom_meetings").select("host_user_id, start_time, created_at, lead_id").gte("start_time", since60).limit(5000),
+    db.from("lead_google_meetings").select("host_user_id, start_time, created_at, lead_id").gte("start_time", since60).limit(5000),
+    db.from("leads").select("created_by, created_at, id, first_name, last_name").eq("lead_database", "reference_leads").gte("created_at", since60).limit(10000),
+    db.from("leads").select("ambassador_imported_by, created_at, id, first_name, last_name").not("ambassador_imported_by", "is", null).gte("created_at", since60).limit(10000),
+    // A lead a sales person tags to an Ambassador (Channel Partner picker / bulk-upload Ambassador dropdown)
+    // is just as much "their reference" as one the Ambassador submits themselves, but it never touches
+    // ambassador_imported_by — it only writes lead_channel_partners. Merge both sources below so an
+    // Ambassador's "Leads added" target actually counts leads assigned to them, not just self-submitted ones.
+    db.from("lead_channel_partners").select("ambassador_id, assigned_at, lead_id, lead:leads(first_name, last_name)").gte("assigned_at", since60).limit(10000),
+  ]);
   const unassignedRows: LeadRow[] = [];
+  // The counts below are asked for together with the meetings above, not one after another.
+  const unassignedP = isAmbassadorOnly ? Promise.resolve({ count: 0 }) : db.from("lead_product_assignments").select("id", { count: "exact", head: true }).eq("is_active", true).is("assigned_to", null);
   let bell: { fresh: number; overdue: number } | undefined;
-  if (lite) {
+  const bellP = !lite ? Promise.resolve(undefined) : (async () => {
     const lost = resolutions.filter((r) => r.bucket === "lost").map((r) => r.id);
     const scoped = (q: ReturnType<typeof countQ>) => (isAdmin || isMarketingOnly ? q : q.in("assigned_to", scope));
     const countQ = () => db.from("lead_product_assignments").select("id", { count: "exact", head: true }).eq("is_active", true);
@@ -313,9 +369,8 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
       scoped(countQ()).eq("is_new_inbound", true),
       scoped(countQ()).lt("next_follow_up_at", new Date(Date.now() - DAY).toISOString()).or(lost.length ? `latest_resolution_id.is.null,latest_resolution_id.not.in.(${lost.join(",")})` : "id.not.is.null"),
     ]);
-    bell = { fresh: freshRes.count ?? 0, overdue: overdueRes.count ?? 0 };
-  }
-  const unassignedCount = isAmbassadorOnly ? 0 : (await db.from("lead_product_assignments").select("id", { count: "exact", head: true }).eq("is_active", true).is("assigned_to", null)).count ?? 0;
+    return { fresh: freshRes.count ?? 0, overdue: overdueRes.count ?? 0 };
+  })();
 
   /* Sidebar badge counts (Leads Master, Focused Leads, Uncategorized, Follow-ups, Do Not Call, per product).
    * A few cheap, indexed `count: exact, head: true` queries — never the actual rows — so every badge stays
@@ -329,9 +384,9 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
   const todayInIndia = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   const sidebarScoped = () => { let q = db.from("lead_product_assignments").select("id", { count: "exact", head: true }).eq("is_active", true); if (!isAdmin && !isMarketingOnly) q = q.in("assigned_to", scope); return q; };
   const sidebarNotLost = (q: ReturnType<typeof sidebarScoped>) => lostResolutionIds.length ? q.or(`latest_resolution_id.is.null,latest_resolution_id.not.in.(${lostResolutionIds.join(",")})`) : q;
-  const sidebarCounts = isAmbassadorOnly
-    ? { total: 0, focused: 0, uncategorized: 0, followUps: 0, dnd: 0, byProduct: {} as Record<string, number> }
-    : await (async () => {
+  const sidebarP = isAmbassadorOnly
+    ? Promise.resolve({ total: 0, focused: 0, uncategorized: 0, followUps: 0, dnd: 0, byProduct: {} as Record<string, number> })
+    : (async () => {
       const [totalRes, focusedRes, uncatRes, followRes, dndRes, ...productRes] = await Promise.all([
         sidebarNotLost(sidebarScoped()),
         sidebarNotLost(sidebarScoped()).eq("focused_on", todayInIndia),
@@ -345,19 +400,11 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
         byProduct: Object.fromEntries(products.map((p, i) => [p.code, productRes[i]?.count ?? 0])),
       };
     })();
+  const unassignedCount = (await unassignedP).count ?? 0;
+  const sidebarCounts = await sidebarP;
+  bell = await bellP;
 
-  /* meetings, references, ambassador appointments, ambassador lead inflow */
-  const [zoom, meet, refs, ambL, ambCp] = await Promise.all([
-    db.from("lead_zoom_meetings").select("host_user_id, start_time, created_at, lead_id").gte("start_time", since60).limit(5000),
-    db.from("lead_google_meetings").select("host_user_id, start_time, created_at, lead_id").gte("start_time", since60).limit(5000),
-    db.from("leads").select("created_by, created_at, id, first_name, last_name").eq("lead_database", "reference_leads").gte("created_at", since60).limit(10000),
-    db.from("leads").select("ambassador_imported_by, created_at, id, first_name, last_name").not("ambassador_imported_by", "is", null).gte("created_at", since60).limit(10000),
-    // A lead a sales person tags to an Ambassador (Channel Partner picker / bulk-upload Ambassador dropdown)
-    // is just as much "their reference" as one the Ambassador submits themselves, but it never touches
-    // ambassador_imported_by — it only writes lead_channel_partners. Merge both sources below so an
-    // Ambassador's "Leads added" target actually counts leads assigned to them, not just self-submitted ones.
-    db.from("lead_channel_partners").select("ambassador_id, assigned_at, lead_id, lead:leads(first_name, last_name)").gte("assigned_at", since60).limit(10000),
-  ]);
+  const [zoom, meet, refs, ambL, ambCp] = await meetP;
   const t0 = Date.now();
   const meetings: MeetEv[] = [...(zoom.data ?? []).map((m: Raw) => ({ ...m, kind: "Zoom" })), ...(meet.data ?? []).map((m: Raw) => ({ ...m, kind: "Google Meet" }))].map((m: Raw) => ({ u: s(m.host_user_id), t: s(m.start_time), sentAt: s(m.created_at) || s(m.start_time), kind: s(m.kind), leadId: s(m.lead_id), upcoming: new Date(s(m.start_time)).getTime() > t0 }));
   const leadName = (r: Raw) => [r.first_name, r.last_name].filter(Boolean).join(" ") || "Lead";
@@ -389,7 +436,8 @@ export async function loadWorkspace(user: User, opts: { unassignedPage?: { from:
   // Resolved here so the module bar and sidebar need no second round-trip. Until the foundation
   // migration has run, only an admin sees the module (with a notice explaining what to run).
   const lmsRole = lmsRoleOf(user.roles);
-  const lmsState = await loadLmsSettings().catch(() => ({ ready: false, settings: sanitizeLmsSettings({}) }));
+  const lmsState = await lmsP;
+  fillPhotos(await photoP);
   const lmsNav = lmsPages(lmsRole, lmsState.settings.access);
   const lms = { visible: lmsState.ready ? lmsNav.length > 0 : lmsRole === "admin", url: "", ready: lmsState.ready, role: lmsRole, access: lmsState.settings.access };
 
