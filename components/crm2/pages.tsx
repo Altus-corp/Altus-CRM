@@ -30,7 +30,7 @@ import { DataTable, ShareWhatsApp, type Col } from "./DataTable";
 import { UserWindow } from "./UserWindow";
 import { FilterBar, KpiBar } from "./bars";
 import { applyFilters, groupLeadsByProduct, hiddenWithCustom, leadBulk, leadBulkAddValue, leadCard, leadCols, leadEditor, leadFilters, leadKpis, leadTone, useLeadEditor, type FilterDef, type FilterState, type Kpi } from "./leads";
-import { Avatar, Icon, Pill, Popover, Win, cap, fdt, toneStyle, usePop, useToast } from "./ui";
+import { Avatar, Icon, Pill, Popover, TableSkeleton, Win, cap, fdt, toneStyle, usePop, useToast } from "./ui";
 
 // Self-contained BNI-style referral module (own Supabase tables, own CSS) — loaded only when its page is
 // actually opened, same lazy-loading pattern the module itself already uses for its own sub-views.
@@ -190,8 +190,11 @@ function ServerLeadList({ list, pid, filters, kpis, table, trail, initialQ }: { 
   const note = cur.failed ? "Some leads couldn't load. Refresh to try again."
     : !cur.counts && !cur.done ? "Loading…"
     : cur.rows.length < total ? (cur.done ? `Showing the newest ${fmt(cur.rows.length)} of ${fmt(total)}. Use filters or search to narrow it down.` : `Loading ${fmt(cur.rows.length)} of ${fmt(total)}…`) : "";
+  // Before the very first page of rows has arrived, show a skeleton table instead of the real (empty) one — an
+  // empty table/KPI-bar at 0 would otherwise flash as "no leads match" for a moment on every page load.
+  const firstLoad = cur.rows.length === 0 && !cur.counts && !cur.done && !cur.failed;
   return <><FilterBar defs={defs} rows={cur.rows} state={f} setState={setF} q={q} setQ={setQ} trail={<>{trail}{note && <span style={{ color: "var(--muted)", fontSize: 12 }}>{note}</span>}</>} />
-    {kp.length > 0 && <KpiBar kpis={kp} active={kk ? k : null} onPick={setK} />}<div key={pid} style={{ display: "contents" }}>{table(shown, "")}</div></>;
+    {firstLoad ? <TableSkeleton /> : <>{kp.length > 0 && <KpiBar kpis={kp} active={kk ? k : null} onPick={setK} />}<div key={pid} style={{ display: "contents" }}>{table(shown, "")}</div></>}</>;
 }
 
 /* ---------- My Customized Leads: pick the data source, which filters/KPIs show, and which columns show —

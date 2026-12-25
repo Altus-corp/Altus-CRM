@@ -20,7 +20,7 @@ import { applyFilters, assignableOpts, canAssignOwner, leadFilters, ownerOpts, t
 import { BulkImportLeadsDialog } from "@/components/leads/admin-lead-import";
 import { displayProductCode } from "@/app/lib/product-display";
 import { SignatureMenuItem } from "@/components/dashboard/signature-menu-item";
-import { Avatar, Icon, Pill, Popover, PortalCtx, ToastHost, Win, cap, fmt, toneStyle, usePop, useToast } from "./ui";
+import { Avatar, Icon, Pill, Popover, PortalCtx, TableSkeleton, ToastHost, Win, cap, fmt, toneStyle, usePop, useToast } from "./ui";
 import { CardReviewStep, CardUploadStep, useCardScanState, type ScannedFields } from "./VisitingCardScan";
 
 export function CrmApp({ initial, initialRoute }: { initial: Workspace; initialRoute: Route }) {
@@ -108,7 +108,7 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
         {ws.warnings.length > 0 && <div className="sample" style={{ flex: "none" }}>{ws.warnings.join(" · ")}</div>}
         {/* An open lead shows here, in place of the page (which stays loaded underneath, so its filters and scroll
             are kept), or full screen; see LeadWindow. */}
-        <div className="crm-pagebody">{ws.full === false && !isLiteRoute(route.module, route.page) ? <div style={{ padding: 40, textAlign: "center", color: "var(--muted)", fontSize: 13 }}>Loading…</div> : isDash ? <DashArea key={dashId} dashId={dashId} lockDash={mod.id !== "dashboards"} onList={(t, r) => setListWin({ title: t, rows: r })} /> : <PageBody mod={mod.id} page={route.page} />}</div>
+        <div className="crm-pagebody">{ws.full === false && !isLiteRoute(route.module, route.page) ? <WorkspaceSkeleton /> : isDash ? <DashArea key={dashId} dashId={dashId} lockDash={mod.id !== "dashboards"} onList={(t, r) => setListWin({ title: t, rows: r })} /> : <PageBody mod={mod.id} page={route.page} />}</div>
         {lead && <LeadWindow row={lead.row} list={lead.list} onClose={closeLead} onNav={(row) => setLead({ row, list: lead.list })} />}
       </main></div>
     <nav className="mnav">{mobileTabs(role).map(([m, p, ic, l]) => <button key={l} className={route.module === m && (!p || route.page === p) ? "on" : ""} onClick={() => (m === "more" ? setSheet("modules") : go({ module: m, page: p || undefined }))}><Icon n={ic} s="l" />{l}</button>)}</nav>
@@ -122,6 +122,15 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
     {addMode === "manual" && <AddLead onClose={closeAdd} prefill={addPrefill} initial={addDraft ?? undefined} onMoreDetails={(d) => { setAddDraft(d); setAddMode("details"); }} />}
     {addMode === "details" && addDraft && <AddLeadDetails draft={addDraft} onClose={closeAdd} onBack={() => setAddMode("manual")} />}
   </div></CrmCtx.Provider>;
+}
+
+/** Stand-in for a page while the rest of the workspace loads behind a "lite" page (see needFull above) — shaped
+ * like a typical list page (KPI tiles + a table) so it doesn't flash as a layout jump once the real content lands. */
+function WorkspaceSkeleton() {
+  return <div aria-hidden="true">
+    <div className="skel-kpis">{Array.from({ length: 4 }, (_, i) => <div key={i} className="skel-kpi"><div className="skel" /><div className="skel big" /></div>)}</div>
+    <TableSkeleton />
+  </div>;
 }
 
 /** Grouped nav items (e.g. "Products") collapse into a dropdown — closed by default, auto-opens if it holds the current page. */

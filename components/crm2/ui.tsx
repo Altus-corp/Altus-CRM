@@ -48,6 +48,12 @@ export function Avatar({ name, photo }: { name: string; photo?: string | null })
   if (photo) return <span className="av" role="img" aria-label={name} style={{ backgroundImage: `url(${photo})`, backgroundSize: "cover", backgroundPosition: "center" }} />;
   return <span className="av" style={{ background: t.bg, color: t.ink }}>{name.split(" ").map((x) => x[0]).slice(0, 2).join("").toUpperCase()}</span>;
 }
+/** Shimmering placeholder rows, shaped like a lead table — shown before any rows have arrived (ServerLeadList's
+ * first load, CrmApp's whole-page WorkspaceSkeleton) so the page doesn't flash an empty/"no results" table while
+ * data is still loading. Styling is in app/crm/crm-unified.css (.skel, .skel-table, .skel-row). */
+export function TableSkeleton({ rows = 8 }: { rows?: number }) {
+  return <div className="skel-table" aria-hidden="true">{Array.from({ length: rows }, (_, i) => <div key={i} className="skel-row"><div className="skel c1" /><div className="skel c2" /><div className="skel c3" /><div className="skel c4" /><div className="skel c5" /></div>)}</div>;
+}
 export type TileDef = { label: string; value: ReactNode; sub?: ReactNode; tone: Tone; icon?: string; onClick?: () => void };
 export function Tiles({ items }: { items: TileDef[] }) {
   const span = Math.max(2, Math.floor(12 / Math.max(1, items.length)));

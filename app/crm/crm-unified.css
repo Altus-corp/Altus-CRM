@@ -146,6 +146,24 @@
 .crm2.crm-u .toast { border-radius: 999px; padding: 11px 20px; background: var(--rd-active); }
 .crm2.crm-u .drawer { border-radius: 26px 0 0 26px; }
 
+/* ---------- loading skeleton (CrmApp.tsx WorkspaceSkeleton, while the rest of the workspace loads) ---------- */
+.crm2.crm-u .skel { border-radius: 10px; background: linear-gradient(90deg, rgba(20,20,20,.06) 25%, rgba(20,20,20,.1) 37%, rgba(20,20,20,.06) 63%); background-size: 400% 100%; animation: skel-pulse 1.4s ease-in-out infinite; }
+@keyframes skel-pulse { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+@media (prefers-reduced-motion: reduce) { .crm2.crm-u .skel { animation: none; background-position: 50% 50%; } }
+.crm2.crm-u .skel-kpis { display: flex; gap: 14px; padding: 16px 20px 0; }
+.crm2.crm-u .skel-kpi { flex: 1; border-radius: var(--rd-radius-md); box-shadow: var(--rd-shadow); background: var(--rd-card); padding: 14px 16px; }
+.crm2.crm-u .skel-kpi .skel { height: 11px; width: 55%; margin-bottom: 12px; }
+.crm2.crm-u .skel-kpi .skel.big { height: 20px; width: 38%; margin-bottom: 0; }
+.crm2.crm-u .skel-table { margin: 16px 20px; border-radius: var(--rd-radius); box-shadow: var(--rd-shadow); background: var(--rd-card); overflow: hidden; }
+.crm2.crm-u .skel-row { display: flex; align-items: center; gap: 16px; padding: 14px 18px; border-bottom: 1px solid var(--mm-line); }
+.crm2.crm-u .skel-row:last-child { border-bottom: 0; }
+.crm2.crm-u .skel-row .skel { height: 12px; }
+.crm2.crm-u .skel-row .skel.c1 { flex: none; width: 28px; height: 28px; border-radius: 50%; }
+.crm2.crm-u .skel-row .skel.c2 { width: 22%; }
+.crm2.crm-u .skel-row .skel.c3 { width: 16%; }
+.crm2.crm-u .skel-row .skel.c4 { width: 12%; }
+.crm2.crm-u .skel-row .skel.c5 { width: 18%; margin-left: auto; }
+
 /* ---------- dashboards, tiles, panels, boards ---------- */
 .crm2.crm-u .dgrid { gap: 14px; padding: 14px; }
 .crm2.crm-u .tile { border-radius: var(--rd-radius-md); padding: 14px 16px; box-shadow: var(--rd-shadow); }
