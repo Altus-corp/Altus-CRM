@@ -1,7 +1,7 @@
 "use client";
 import { mmHref, mmPath } from "@mm/lib/base";
 import { usePathname, useRouter, useSearchParams } from "@mm/lib/nav";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { BotFace, type BotExpression } from "@mm/components/bot-face";
 
 type PendingAction = {
@@ -225,7 +225,9 @@ const ALTUS_CSS = `
 @keyframes altusFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @keyframes altusRing { 0% { box-shadow: 0 0 0 0 rgba(110,231,249,.45); } 100% { box-shadow: 0 0 0 12px rgba(110,231,249,0); } }
 @keyframes altusBlink { 50% { opacity: 0; } }
-@media (max-width: 767px) { body:has(.crm2 .mnav) .altus-agent-dock { bottom: 140px !important; right: 14px !important; } }
+@media (max-width: 767px) { body:has(.crm2 .mnav) .altus-agent-dock.auto-pos { bottom: 140px !important; right: 14px !important; } }
+.altus-orb-btn { touch-action: none; cursor: grab; }
+.altus-orb-btn:active { cursor: grabbing; }
 .altus-panel { transform-origin: bottom right; animation: altusPanelIn 200ms cubic-bezier(.2,.9,.3,1.2) both; }
 .altus-panel.closing { animation: altusPanelOut 150ms ease-in both; }
 .altus-msg { animation: altusMsgIn 180ms ease-out both; }
@@ -304,6 +306,58 @@ export function FloatingAgentBot() {
   const recRef = useRef<SpeechRecognitionLike | null>(null);
   const mediaRef = useRef<MediaRecorder | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // Drag the dock (face button + panel, they share this one fixed-position box) anywhere on screen; the chosen
+  // spot is remembered per browser, same as the other "mm.agent.*" preferences below, so the bot stays put.
+  const dockRef = useRef<HTMLDivElement | null>(null);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const dragStart = useRef<{ px: number; py: number; left: number; top: number } | null>(null);
+  const draggedRef = useRef(false);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("mm.agent.pos") || "null");
+      if (saved && typeof saved.x === "number" && typeof saved.y === "number") setPos(saved);
+    } catch { /* ignore */ }
+  }, []);
+  const clampPos = useCallback((x: number, y: number) => {
+    const el = dockRef.current;
+    const w = el?.offsetWidth ?? 58, h = el?.offsetHeight ?? 58;
+    return { x: Math.min(Math.max(x, 4), Math.max(4, window.innerWidth - w - 4)), y: Math.min(Math.max(y, 4), Math.max(4, window.innerHeight - h - 4)) };
+  }, []);
+  const onDragStart = useCallback((e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    const rect = dockRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    dragStart.current = { px: e.clientX, py: e.clientY, left: rect.left, top: rect.top };
+    draggedRef.current = false;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }, []);
+  const onDragMove = useCallback((e: ReactPointerEvent<HTMLButtonElement>) => {
+    const start = dragStart.current;
+    if (!start) return;
+    const dx = e.clientX - start.px, dy = e.clientY - start.py;
+    if (!draggedRef.current && Math.hypot(dx, dy) < 4) return;
+    draggedRef.current = true;
+    setPos(clampPos(start.left + dx, start.top + dy));
+  }, [clampPos]);
+  const onDragEnd = useCallback(() => {
+    if (draggedRef.current) {
+      const rect = dockRef.current?.getBoundingClientRect();
+      if (rect) {
+        const next = clampPos(rect.left, rect.top);
+        setPos(next);
+        try { localStorage.setItem("mm.agent.pos", JSON.stringify(next)); } catch { /* ignore */ }
+      }
+    }
+    dragStart.current = null;
+  }, [clampPos]);
+  // Keep it on-screen if the window is resized or rotated after it was dragged somewhere.
+  useEffect(() => {
+    if (!pos) return;
+    const onResize = () => setPos((p) => (p ? clampPos(p.x, p.y) : p));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [pos, clampPos]);
 
   const scrollToEnd = useCallback(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -773,7 +827,11 @@ export function FloatingAgentBot() {
   if (pathname === "/login") return null;
 
   return (
-    <div className="altus-agent-dock" style={{ position: "fixed", right: 18, bottom: 18, zIndex: 60, fontFamily: "inherit" }}>
+    <div
+      ref={dockRef}
+      className={`altus-agent-dock${pos ? "" : " auto-pos"}`}
+      style={{ position: "fixed", zIndex: 60, fontFamily: "inherit", ...(pos ? { left: pos.x, top: pos.y } : { right: 18, bottom: 18 }) }}
+    >
       <style>{ALTUS_CSS}</style>
       {open && (
         <section
@@ -1080,10 +1138,15 @@ export function FloatingAgentBot() {
       <div style={{ display: "flex", justifyContent: "flex-end" }}>
         <button
           type="button"
-          onClick={() => { if (open) closePanel(); else setOpen(true); flashMood("playful", 1200); }}
+          className="altus-orb-btn"
+          onPointerDown={onDragStart}
+          onPointerMove={onDragMove}
+          onPointerUp={onDragEnd}
+          onPointerCancel={onDragEnd}
+          onClick={() => { if (draggedRef.current) { draggedRef.current = false; return; } if (open) closePanel(); else setOpen(true); flashMood("playful", 1200); }}
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
-          title={`Altus Agent · ${pageInfo.label}`}
+          title={`Altus Agent · ${pageInfo.label} · drag to move`}
           aria-label={open ? "Minimize Altus Agent" : "Open Altus Agent"}
           style={{
             position: "relative",
