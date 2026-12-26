@@ -119,6 +119,7 @@ export async function loadWaState(user: WaUser, opts: { accountId?: string | nul
       category: String(t.category), status: String(t.status) as never, variableCount: Number(t.variable_count ?? 0),
       rejectionReason: String(t.rejection_reason || ""), syncedAt: (t.synced_at as string) ?? null,
       body: String((Array.isArray(t.components) ? (t.components as { type?: string; text?: string }[]).find((c) => c.type?.toUpperCase() === "BODY")?.text : "") ?? ""),
+      ...previewParts(t.components),
     })),
     consent: ((cons.data ?? []) as Record<string, unknown>[]).map((c) => ({
       id: String(c.id), accountId: (c.whatsapp_account_id as string) ?? null, phone: String(c.phone),
@@ -132,5 +133,19 @@ export async function loadWaState(user: WaUser, opts: { accountId?: string | nul
       isEstimated: Boolean(b.is_estimated), messages: 1,
       campaignName: String(campaignRows.find((c) => c.id === b.campaign_id)?.name ?? "—"),
     })),
+  };
+}
+
+/** Header, footer, buttons and example values out of Meta's template components, for the template preview. */
+function previewParts(components: unknown) {
+  type C = { type?: string; format?: string; text?: string; example?: { body_text?: unknown[][] }; buttons?: { type?: string; text?: string; url?: string; phone_number?: string }[] };
+  const list = (Array.isArray(components) ? components : []) as C[];
+  const find = (type: string) => list.find((c) => c.type?.toUpperCase() === type);
+  const header = find("HEADER"); const body = find("BODY"); const buttons = find("BUTTONS");
+  return {
+    header: header && (header.format ?? "TEXT").toUpperCase() === "TEXT" ? String(header.text ?? "") : header ? `[${String(header.format).toLowerCase()}]` : "",
+    footer: String(find("FOOTER")?.text ?? ""),
+    examples: (Array.isArray(body?.example?.body_text?.[0]) ? body!.example!.body_text![0] : []).map((v) => String(v)),
+    buttons: (buttons?.buttons ?? []).map((b) => ({ type: String(b.type ?? ""), text: String(b.text ?? ""), url: b.url ? String(b.url) : undefined, phone: b.phone_number ? String(b.phone_number) : undefined })),
   };
 }

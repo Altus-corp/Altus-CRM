@@ -47,6 +47,8 @@ export type WaTemplate = {
   id: string; accountId: string; name: string; language: string; category: string;
   status: "DRAFT" | "PENDING" | "APPROVED" | "REJECTED" | "PAUSED" | "DISABLED";
   body: string; variableCount: number; rejectionReason: string; syncedAt: string | null;
+  /** For the template preview: the other parts of Meta's components and the example values for {{1}}, {{2}}… */
+  header?: string; footer?: string; examples?: string[]; buttons?: { type: string; text: string; url?: string; phone?: string }[];
 };
 
 export type WaCampaign = {

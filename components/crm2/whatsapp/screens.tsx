@@ -2,7 +2,7 @@
 // Dashboard · Campaigns (+ the 5-step builder) · Scheduled · Templates · Consent · Analytics · Billing.
 // Every screen reads only the selected account's slice of WaState and uses the CRM's own components
 // (Tiles, DataTable, Bars/Donut, Pill, Win), so nothing here introduces a second design language.
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import * as M from "@/app/lib/crm2/metrics";
 import type { Tone } from "@/app/lib/crm2/config";
 import { displayProductCode } from "@/app/lib/product-display";
@@ -309,6 +309,10 @@ export function TemplatesScreen({ state, account, reload }: WaScreenProps) {
     if (r.ok) await reload();
   };
   const drafts = state.templates.filter((t) => t.status === "DRAFT").length;
+  // List (the table) or Preview (each template as it shows on a phone, with its example values filled in).
+  const [view, setView] = useState<"list" | "preview">("preview");
+  const [find, setFind] = useState("");
+  const shown = state.templates.filter((t) => !find.trim() || (t.name + " " + t.body).toLowerCase().includes(find.trim().toLowerCase()));
   const cols: Col<WaTemplate>[] = [
     { k: "name", label: "Template", group: false, render: (r) => <b>{r.name}</b> },
     { k: "status", label: "Status", groupTone: (r) => TEMPLATE_TONE[r.status] ?? "slate", render: (r) => <Pill tone={TEMPLATE_TONE[r.status] ?? "slate"}>{cap(r.status)}</Pill> },
@@ -325,6 +329,11 @@ export function TemplatesScreen({ state, account, reload }: WaScreenProps) {
   return <>
     <div className="bar" style={{ flex: "none" }}>
       <span className="lbl">{state.templates.length} templates{drafts ? ` · ${drafts} drafts ready to submit` : ""}</span>
+      <span className="wa-seg" role="tablist" aria-label="View">
+        <button type="button" role="tab" aria-selected={view === "preview"} className={view === "preview" ? "on" : ""} onClick={() => setView("preview")}>Preview</button>
+        <button type="button" role="tab" aria-selected={view === "list"} className={view === "list" ? "on" : ""} onClick={() => setView("list")}>List</button>
+      </span>
+      {view === "preview" && <input className="wa-find" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a template" aria-label="Find a template" />}
       <span className="sample" style={{ marginLeft: "auto" }}>Templates belong to {account?.name ?? "this account"} — an approval here does not apply to another account.</span>
       {state.canManageAccounts && <button type="button" className="btn sm" disabled={busy || !state.accountId} onClick={() => setComposing(true)}><Icon n="plus" s="s" /> New template</button>}
       <button type="button" className="btn red sm" disabled={busy} onClick={() => void sync()}><Icon n="refresh" s="s" /> {busy ? "Syncing…" : "Sync from Meta"}</button>
@@ -333,8 +342,39 @@ export function TemplatesScreen({ state, account, reload }: WaScreenProps) {
       onCreated={async (message) => { setComposing(false); toast(message); await reload(); }} />}
     {state.templates.length === 0
       ? <div className="empty">No templates for this account yet. Use <b>Sync from Meta</b> to pull the ones already approved for this WABA, or <b>New template</b> to write one and submit it for review.</div>
-      : <DataTable<WaTemplate> id="wa-templates" rows={state.templates} cols={cols} frozen={1} group="status" exportName="WhatsApp templates" />}
+      : view === "list"
+        ? <DataTable<WaTemplate> id="wa-templates" rows={state.templates} cols={cols} frozen={1} group="status" exportName="WhatsApp templates" />
+        : <div className="wa-tpl-grid">{shown.map((t) => <TemplatePreview key={t.id} t={t}
+            action={state.canManageAccounts && t.status === "DRAFT" ? <button type="button" className="btn sm" disabled={!!submitting} onClick={() => void submit(t)}><Icon n="send" s="s" /> {submitting === t.id ? "Submitting…" : "Submit to Meta"}</button> : null} />)}
+          {!shown.length && <div className="empty">No template matches that.</div>}</div>}
   </>;
+}
+
+/** One template as a WhatsApp message on a phone: header, body with the example values in place of {{1}}, {{2}}…,
+ * footer and buttons. Only for looking; nothing is sent from here. */
+function TemplatePreview({ t, action }: { t: WaTemplate; action: ReactNode }) {
+  const parts = t.body.split(/(\{\{\s*\d+\s*\}\})/g);
+  const fill = (p: string) => { const m = p.match(/^\{\{\s*(\d+)\s*\}\}$/); if (!m) return p; const v = t.examples?.[Number(m[1]) - 1]; return v ? <mark key={p + v} title={`Variable ${m[1]}`}>{v}</mark> : <mark key={p}>{p}</mark>; };
+  // WhatsApp's own formatting: *bold* and _italic_.
+  const rich = (text: string, k: string) => text.split(/(\*[^*\n]+\*|_[^_\n]+_)/g).map((x, i) => (/^\*[^*]+\*$/.test(x) ? <b key={k + i}>{x.slice(1, -1)}</b> : /^_[^_]+_$/.test(x) ? <i key={k + i}>{x.slice(1, -1)}</i> : x));
+  return <article className="wa-tpl">
+    <div className="wa-tpl-h">
+      <b title={t.name}>{t.name}</b>
+      <Pill tone={TEMPLATE_TONE[t.status] ?? "slate"}>{cap(t.status)}</Pill>
+    </div>
+    <div className="wa-tpl-meta">{cap(t.category.toLowerCase())} · {t.language}{t.variableCount ? ` · ${t.variableCount} variable${t.variableCount > 1 ? "s" : ""}` : ""}</div>
+    <div className="wa-phone">
+      <div className="wa-bubble">
+        {t.header && <div className="wa-bh">{t.header}</div>}
+        <div className="wa-bb">{parts.map((p, i) => <Fragment key={i}>{/^\{\{/.test(p) ? fill(p) : rich(p, "p" + i)}</Fragment>)}</div>
+        {t.footer && <div className="wa-bf">{t.footer}</div>}
+        <div className="wa-bt">12:30</div>
+      </div>
+      {(t.buttons ?? []).map((b, i) => <div key={i} className="wa-bbtn"><Icon n={b.type === "URL" ? "ext" : b.type === "PHONE_NUMBER" ? "phone" : "chevr"} s="s" />{b.text}</div>)}
+    </div>
+    {t.rejectionReason && <div className="wa-tpl-why">Meta said: {t.rejectionReason}</div>}
+    {action && <div className="wa-tpl-f">{action}</div>}
+  </article>;
 }
 
 /** Writes a template and submits it to Meta for review.
