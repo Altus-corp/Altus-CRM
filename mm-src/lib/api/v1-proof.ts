@@ -89,8 +89,10 @@ export function registerProof() {
 
   route("GET", "proof/stats", "What is working: for each moment, how often each ready message and proof item led to an open, a view, a click or a lead moving forward", async ({ db }) => {
     const [msgs, assets, totals] = await Promise.all([
-      db.query(`select m.id, m.situation, m.channel, m.variant, m.name, coalesce(r.trials,0) trials, coalesce(r.wins,0) wins
-        from quick_messages m left join reco_stats r on r.arm_type = 'message' and r.arm_id = m.id and r.context = m.situation order by m.situation, m.channel, m.variant`),
+      db.query(`select m.id, m.track, m.situation, m.channel, m.variant, m.name, coalesce(r.trials,0) trials, coalesce(r.wins,0) wins
+        from quick_messages m left join reco_stats r on r.arm_type = 'message' and r.arm_id = m.id
+          and r.context = case when m.track = 'session' then m.situation else m.track || '/' || m.situation end
+        order by m.track desc, m.situation, m.channel, m.variant`),
       db.query(`select a.id, a.kind, a.person, sum(r.trials) trials, sum(r.wins) wins from reco_stats r join proof_assets a on a.id = r.arm_id
         where r.arm_type = 'asset' and position('|' in r.context) = 0 group by a.id order by sum(r.wins) / nullif(sum(r.trials),0) desc nulls last limit 30`),
       db.query(`select count(*)::int sent, count(opened_at)::int opened, count(viewed_at)::int viewed, count(clicked_at)::int clicked, count(progressed_at)::int moved,

@@ -45,7 +45,18 @@ export function situationFor(f: LeadFacts): { key: Situation; why: string } {
   return { key: f.lastConnectedAt ? "follow_up" : "no_answer", why: f.lastConnectedAt ? "Spoke on the last call" : "Last call didn't connect" };
 }
 
-export const programFor = (product: string) => (/^BSS/i.test(product) ? { key: "BSS" as const, name: "Business Scale-Up Shastra", settings: "BSSO" } : { key: "PSO" as const, name: "Productivity Shastra", settings: "PSO" });
+/** Which set of messages a product uses: the sessions (PSO, BSSO, PS, BSS), Ambassadors, or consulting
+ * (Retainer, Altus OS, Keynote and enquiries from mananvasa.com and altuscorp.in). */
+export type Track = "session" | "ambassador" | "consulting";
+export const trackFor = (product: string): Track => (/^AMBASSADOR$/i.test(product) ? "ambassador" : /^(RETAINER|ALTUS_OS|OS|KEYNOTE)$/i.test(product) ? "consulting" : "session");
+export const programFor = (product: string) => {
+  const t = trackFor(product);
+  if (t === "ambassador") return { key: "AMB" as const, track: t, name: "the Ambassador program", settings: "" };
+  if (t === "consulting") return { key: "CONS" as const, track: t, name: /KEYNOTE/i.test(product) ? "a keynote session" : /OS/i.test(product) ? "Altus OS" : "business consulting", settings: "" };
+  return /^BSS/i.test(product) ? { key: "BSS" as const, track: t, name: "Business Scale-Up Shastra", settings: "BSSO" } : { key: "PSO" as const, track: t, name: "Productivity Shastra", settings: "PSO" };
+};
+// Moments a track has no messages of its own for use another of its messages.
+const FALLBACK: Record<string, string> = { registered: "follow_up", missed_session: "follow_up", meeting_set: "follow_up", blocked: "follow_up" };
 
 // ---------- learning ----------
 /** A stable random number in [0,1) for this lead, day and arm, so the screen doesn't reshuffle on every click. */
@@ -67,7 +78,7 @@ const draw = (st: Stat | undefined, seed: string) => betaDraw(1 + (st?.wins ?? 0
 
 // ---------- data ----------
 export type Asset = { id: number; kind: "google_review" | "linkedin_review" | "video"; person: string; headline: string | null; body: string | null; rating: number | null; image_path: string | null; thumb_path: string | null; video_link: string | null; industries: string[]; quality: number };
-export type QuickMessage = { id: number; situation: string; channel: "email" | "whatsapp"; variant: number; name: string; subject: string | null; body: string };
+export type QuickMessage = { id: number; track: string; situation: string; channel: "email" | "whatsapp"; variant: number; name: string; subject: string | null; body: string };
 type Niche = { value: string; match_words: string | null; pso_line: string | null; bss_line: string | null; video_name: string | null; video_link: string | null };
 
 // The review photos and videos ship with the code (public/proof, app/lib/proof/assets-seed.json, made by
@@ -98,7 +109,7 @@ export async function loadLibrary() {
   await seeded;
   const [assets, messages, niches, stats, settings, rating] = await Promise.all([
     db.query<Asset>(`select id, kind, person, headline, body, rating, image_path, thumb_path, video_link, industries, quality from proof_assets where active order by position, id`),
-    db.query<QuickMessage>(`select id, situation, channel, variant, name, subject, body from quick_messages where active order by situation, channel, variant`),
+    db.query<QuickMessage>(`select id, track, situation, channel, variant, name, subject, body from quick_messages where active order by track, situation, channel, variant`),
     db.query<Niche>(`select value, match_words, pso_line, bss_line, video_name, video_link from template_niche_proof order by position, id`),
     db.query<{ arm_type: string; arm_id: number; context: string; trials: number; wins: number }>(`select arm_type, arm_id, context, trials, wins from reco_stats`),
     db.query<{ program: string; register_link: string | null; next_date: string | null; session_time: string | null }>(`select program, register_link, next_date::text, session_time from session_auto_settings`).catch(() => []),
@@ -115,7 +126,7 @@ function nicheFor(text: string, niches: Niche[]) {
 }
 
 export type Plan = {
-  situation: Situation; why: string; program: ReturnType<typeof programFor>; industry: string | null;
+  situation: Situation; moment: string; why: string; program: ReturnType<typeof programFor>; industry: string | null;
   proof: Asset[]; proofLine: string; email: (QuickMessage & { score: number })[]; whatsapp: (QuickMessage & { score: number })[];
   sentBefore: number[];
 };
@@ -128,7 +139,9 @@ export function planFor(f: LeadFacts, lib: Library, sentBefore: { asset_ids: num
   const industry = niche?.value ?? null;
   const day = new Date().toISOString().slice(0, 10);
   const seen = new Set(sentBefore.flatMap((s) => s.asset_ids));
-  const ctxs = [key, industry ? `${key}|${industry}` : ""].filter(Boolean);
+  // Learning is kept per moment (per track and moment for Ambassadors and consulting) and per moment and niche.
+  const moment = program.track === "session" ? key : `${program.track}/${key}`;
+  const ctxs = [moment, industry ? `${moment}|${industry}` : ""].filter(Boolean);
   const score = (type: string, id: number) => Math.max(...ctxs.map((c) => draw(lib.statMap.get(`${type}:${id}:${c}`), `${f.leadId}:${day}:${type}:${id}:${c}`)));
   const indText = norm([industry, niche?.match_words].join(" "));
   // Their own niche comes first (worth more than any learning score); learning then orders within the niche.
@@ -140,9 +153,12 @@ export function planFor(f: LeadFacts, lib: Library, sentBefore: { asset_ids: num
   const nicheVideo = niche?.video_link ? videos.find((v) => v.video_link === niche.video_link && !seen.has(v.id)) : undefined;
   const proof = [nicheVideo ?? videos[0], ...rank("google_review").slice(0, 2), ...rank("linkedin_review").slice(0, 1)].filter(Boolean) as Asset[];
   const proofLine = (program.key === "BSS" ? niche?.bss_line : niche?.pso_line) || (niche?.pso_line ?? "") || "Business owners across 200+ industries have used this to grow without working longer hours.";
-  const msgs = (ch: "email" | "whatsapp") => lib.messages.filter((m) => m.channel === ch && m.situation === (key === "blocked" ? "follow_up" : key))
+  const forTrack = lib.messages.filter((m) => (m.track ?? "session") === program.track);
+  const has = (sit: string) => forTrack.some((m) => m.situation === sit);
+  const use = key !== "blocked" && has(key) ? key : has(FALLBACK[key] ?? "") ? FALLBACK[key] : "follow_up";
+  const msgs = (ch: "email" | "whatsapp") => forTrack.filter((m) => m.channel === ch && m.situation === use)
     .map((m) => ({ ...m, score: score("message", m.id) })).sort((x, y) => y.score - x.score);
-  return { situation: key, why, program, industry, proof, proofLine, email: msgs("email"), whatsapp: msgs("whatsapp"), sentBefore: [...seen] };
+  return { situation: key, moment, why, program, industry, proof, proofLine, email: msgs("email"), whatsapp: msgs("whatsapp"), sentBefore: [...seen] };
 }
 
 // ---------- rendering ----------
@@ -159,7 +175,7 @@ export function fillValues(f: LeadFacts, plan: Plan, lib: Library, me: { name: s
   return {
     first_name: f.first || "there", Program: plan.program.name,
     Session_Line: dateText ? `It is on ${dateText}${set?.session_time ? ` at ${set.session_time}` : ""}.` : "",
-    Register_Link: set?.register_link || (plan.program.key === "BSS" ? "https://businessscaleupshastra.com" : "https://productivityshastra.com/register"),
+    Register_Link: set?.register_link || (plan.program.key === "BSS" ? "https://businessscaleupshastra.com" : plan.program.track === "session" ? "https://productivityshastra.com/register" : "https://altuscorp.in"),
     Proof_Line: plan.proofLine, Rating_Line: lib.ratingLine, Proof_Link: `${appBase()}/p/${token}`,
     My_Name: me.name, My_Phone: me.phone,
   };

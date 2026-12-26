@@ -11,7 +11,7 @@ import { Icon } from "@mm/components/ui";
 type NextRow = { leadId: string; assignmentId: string; name: string; product: string; resolution: string; owner: string | null; situation: string; situationLabel: string; why: string; industry: string | null; bestEmail: string | null; bestWhatsapp: string | null; proof: { id: number; kind: string; person: string }[]; lastCall: string | null; lastSent: string | null; daysQuiet: number };
 type Asset = { id: number; kind: string; person: string; headline: string | null; body: string | null; image_path: string | null; thumb_path: string | null; video_link: string | null; industries: string[]; active: boolean; sent: number; win_rate: number | null };
 type Send = { id: number; created_at: string; channel: string; situation: string; subject: string | null; user_name: string | null; lead_name: string; lead_id: string; message_name: string | null; opened_at: string | null; viewed_at: string | null; clicked_at: string | null; progressed_at: string | null; proof: { id: number; kind: string; person: string }[] | null };
-type Stats = { messages: { id: number; situation: string; channel: string; variant: number; name: string; trials: number; wins: number }[]; assets: { id: number; kind: string; person: string; trials: number; wins: number }[]; totals: { sent: number; opened: number; viewed: number; clicked: number; moved: number; week: number }; situations: Record<string, string> };
+type Stats = { messages: { id: number; track: string; situation: string; channel: string; variant: number; name: string; trials: number; wins: number }[]; assets: { id: number; kind: string; person: string; trials: number; wins: number }[]; totals: { sent: number; opened: number; viewed: number; clicked: number; moved: number; week: number }; situations: Record<string, string> };
 
 const KIND: Record<string, string> = { video: "YouTube testimonial", google_review: "Google review", linkedin_review: "LinkedIn review" };
 const yt = (l?: string | null) => (l ?? "").match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([A-Za-z0-9_-]{11})/)?.[1] ?? "";
@@ -94,13 +94,14 @@ function Works() {
   if (!data) return <p className="lib-small">Loading…</p>;
   const t = data.totals;
   const rate = (w: number, n: number) => (n ? `${Math.round((w / n) * 100)}%` : "Not tried yet");
-  const groups = Object.entries(data.situations).filter(([k]) => k !== "blocked");
+  const TRACK: Record<string, string> = { session: "", ambassador: "Ambassadors · ", consulting: "Consulting · " };
+  const groups = [...new Set(data.messages.map((m) => `${m.track}|${m.situation}`))].map((k) => { const [t, sit] = k.split("|"); return [k, TRACK[t] + (data.situations[sit] ?? sit)] as const; });
   return <>
     <div className="auto-stats"><span><b>{t.sent}</b> sent</span><span><b>{t.opened}</b> opened</span><span><b>{t.viewed}</b> saw the stories</span><span><b>{t.clicked}</b> played a video</span><span><b>{t.moved}</b> moved forward</span></div>
     <p className="lib-small">How it learns: three days after each send, a message and its proof get half a point when the lead opened it, saw their stories or played the video, and a full point when the lead moved forward within a week. The CRM then picks what wins more often for that moment and niche, while still trying the others now and then.</p>
     <div className="pf-works">{groups.map(([k, label]) => <div key={k} className="auto-card"><h3>{label}</h3>
       {["email", "whatsapp"].map((ch) => <div key={ch} className="pf-w"><small>{ch === "email" ? "Email" : "WhatsApp"}</small>
-        {data.messages.filter((m) => m.situation === k && m.channel === ch).map((m) => <div key={m.id} className="pf-wr"><span>{m.name}</span><span className="pf-bar-w"><i style={{ width: m.trials ? `${Math.round((m.wins / m.trials) * 100)}%` : 0 }} /></span><small>{rate(Number(m.wins), Number(m.trials))}{m.trials ? ` of ${m.trials}` : ""}</small></div>)}
+        {data.messages.filter((m) => `${m.track}|${m.situation}` === k && m.channel === ch).map((m) => <div key={m.id} className="pf-wr"><span>{m.name}</span><span className="pf-bar-w"><i style={{ width: m.trials ? `${Math.round((m.wins / m.trials) * 100)}%` : 0 }} /></span><small>{rate(Number(m.wins), Number(m.trials))}{m.trials ? ` of ${m.trials}` : ""}</small></div>)}
       </div>)}</div>)}</div>
   </>;
 }

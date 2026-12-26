@@ -36,13 +36,19 @@ function Window({ open, onClose }: { open: NextSendOpen; onClose: () => void }) 
   const [done, setDone] = useState("");
   const [compose, setCompose] = useState(false);
 
+  // Which product to write about: a lead with several products opens on the one with the newest activity.
+  const [aid, setAid] = useState(row.id);
+  const picked = useRef(false);
   const apply = useCallback((r: NextSendView, first: boolean) => {
     if (!r.ok) { setErr(r.message); return; }
-    setPlan(r); setEdited(null); setWaText(null);
+    setErr("");
+    if (first && !picked.current && r.products.length > 1 && r.products[0].assignmentId !== r.assignmentId) { picked.current = true; setAid(r.products[0].assignmentId); return; }
+    picked.current = true;
+    setPlan(r); setEdited(null); setWaText(null); setPick(0);
     if (first) { setAssets(r.proof.map((p) => p.id)); setAllProof(r.proof); }
   }, []);
-  const load = (ids: number[]) => { void v2NextSendPlan(row.id, ids).then((r) => apply(r, false)); };
-  useEffect(() => { let live = true; void v2NextSendPlan(row.id).then((r) => { if (live) apply(r, true); }); return () => { live = false; }; }, [row.id, apply]);
+  const load = (ids: number[]) => { void v2NextSendPlan(aid, ids).then((r) => apply(r, false)); };
+  useEffect(() => { let live = true; void v2NextSendPlan(aid).then((r) => { if (live) apply(r, true); }); return () => { live = false; }; }, [aid, apply]);
 
   const list = plan ? (ch === "email" ? plan.email : plan.whatsapp) : [];
   const cur = list[Math.min(pick, list.length - 1)];
@@ -53,7 +59,7 @@ function Window({ open, onClose }: { open: NextSendOpen; onClose: () => void }) 
   const send = async () => {
     if (!plan || !cur) return;
     setBusy(true);
-    const r = await v2NextSend({ assignmentId: row.id, channel: ch, messageId: cur.id, assetIds: assets ?? [], token: plan.token,
+    const r = await v2NextSend({ assignmentId: aid, channel: ch, messageId: cur.id, assetIds: assets ?? [], token: plan.token,
       text: ch === "whatsapp" ? (waText ?? undefined) : undefined, html: ch === "email" ? (edited ?? undefined) : undefined });
     setBusy(false);
     if (!r.ok) { toast(r.message); return; }
@@ -78,6 +84,9 @@ function Window({ open, onClose }: { open: NextSendOpen; onClose: () => void }) 
         <button type="button" className="ns-x" aria-label="Close" onClick={onClose}><Icon n="x" s="s" /></button>
       </div>
 
+      {plan && plan.products.length > 1 && <div className="ns-prods"><span>Write about</span>{plan.products.map((p) => <button key={p.assignmentId} type="button" className={p.assignmentId === aid ? "on" : ""}
+        onClick={() => { if (p.assignmentId === aid) return; picked.current = true; setPlan(null); setAid(p.assignmentId); }} title={`Last activity ${new Date(p.lastActivityAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`}>
+        <b>{p.product}</b>{p.resolution ? <small>{p.resolution}</small> : p.stage ? <small>{p.stage}</small> : null}</button>)}</div>}
       {err && <p className="ns-note">{err}</p>}
       {!plan && !err && <p className="ns-note">Picking the right message and proof for {row.first || "this lead"}…</p>}
       {done && <div className="ns-done"><Icon n="check" s="s" /> {done}</div>}
