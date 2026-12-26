@@ -18,10 +18,10 @@ async function Stories({ params }: { params: Promise<{ token: string }> }) {
   const bot = BOT_UA.test((await headers()).get("user-agent") ?? "");
   if (!/^[A-Za-z0-9_-]{8,40}$/.test(token)) return <Missing />;
   const db = database();
-  const [send] = await db.query<{ id: number; lead_id: string; asset_ids: number[]; situation: string; first: string | null; product: string | null }>(
+  const [send] = await db.query<{ id: number; lead_id: string; asset_ids: number[]; situation: string; industry: string | null; first: string | null; product: string | null }>(
     `update proof_sends s set viewed_at = case when $2 then s.viewed_at else coalesce(s.viewed_at, now()) end from public.leads l
       where s.token = $1 and l.id = s.lead_id
-      returning s.id, s.lead_id::text, s.asset_ids, s.situation, l.first_name first,
+      returning s.id, s.lead_id::text, s.asset_ids, s.situation, s.industry, l.first_name first,
         (select p.code from public.lead_product_assignments a join public.lead_products p on p.id = a.product_id where a.id = s.assignment_id) product`, [token, bot]).catch(() => []);
   if (!send) return <Missing />;
   const picked = await db.query<A>(`select id, kind, person, headline, image_path, video_link from proof_assets where id = any($1::int[])`, [send.asset_ids]);
@@ -29,11 +29,14 @@ async function Stories({ params }: { params: Promise<{ token: string }> }) {
   picked.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
   const more = await db.query<A>(`select id, kind, person, headline, image_path, video_link from proof_assets where active and kind <> 'video' and not (id = any($1::int[]))
     order by md5(id::text || $2) limit 8`, [send.asset_ids, token]);
+  // Two more testimonial videos from the same niche, when there are any.
+  const moreVideos = send.industry ? await db.query<A>(`select id, kind, person, headline, image_path, video_link from proof_assets
+    where active and kind = 'video' and $1 = any(industries) and not (id = any($2::int[])) order by quality desc, md5(id::text || $3) limit 2`, [send.industry, send.asset_ids, token]) : [];
   const [rating] = await db.query<{ value: string }>(`select value from proof_settings where key = 'google_rating_line'`).catch(() => []);
   const bss = /^BSS/i.test(send.product ?? "");
   const [set] = await db.query<{ register_link: string | null }>(`select register_link from session_auto_settings where program = $1`, [bss ? "BSSO" : "PSO"]).catch(() => []);
   const register = set?.register_link || (bss ? "https://businessscaleupshastra.com" : "https://productivityshastra.com/register");
-  const videos = picked.filter((a) => a.kind === "video" && yt(a.video_link));
+  const videos = [...picked, ...moreVideos].filter((a) => a.kind === "video" && yt(a.video_link));
   const reviews = [...picked.filter((a) => a.kind !== "video"), ...more].filter((a) => a.image_path);
   return <main className="pp">
     <header className="pp-h">
