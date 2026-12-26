@@ -50,6 +50,7 @@ def proof_block(bg="#F2EBD8", bar=GOLD, label="A business like yours has already
     return (f'<tr><td style="padding:0 32px 20px 32px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:{bg};border-left:4px solid {bar};border-radius:0 8px 8px 0;">'
             f'<tr><td style="padding:14px 18px 4px 18px;font-family:{F};font-size:12px;line-height:16px;color:{GREEN};font-weight:bold;letter-spacing:0.3px;">{label}</td></tr>'
             f'<tr><td style="padding:0 18px 10px 18px;font-family:{F};font-size:16px;line-height:24px;color:{INK};">{{{{Industry_Proof_Line}}}}</td></tr>'
+            f'<tr><td style="padding:2px 18px 10px 18px;"><a href="{{{{Proof_Video_Link}}}}" style="display:block;text-decoration:none;"><img src="{{{{Proof_Video_Thumb}}}}" width="500" alt="Play the video: {{{{Proof_Video_Name}}}} shares their story" style="display:block;width:100%;max-width:500px;height:auto;border:0;border-radius:10px;"></a></td></tr>'
             f'<tr><td style="padding:0 18px 14px 18px;font-family:{F};font-size:14px;line-height:20px;"><a href="{{{{Proof_Video_Link}}}}" style="color:{GREEN};font-weight:bold;text-decoration:none;">&#9654; Watch {{{{Proof_Video_Name}}}} share their story</a></td></tr></table></td></tr>')
 
 

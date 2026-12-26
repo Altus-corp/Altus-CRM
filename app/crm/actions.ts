@@ -442,7 +442,7 @@ export async function v2SendProposalEmail(t: Target, proposalId: string, input: 
   f.set("extraAttachments", JSON.stringify(input.extraAttachments));
   return sendLeadProposalEmail(f);
 }
-export type LeadEmailInput = { to: string[]; cc: string[]; bcc: string[]; subject: string; body: string; html?: string; templateKey?: string; extraAttachments: { url: string; name: string; mime: string; size: number }[] };
+export type LeadEmailInput = { to: string[]; cc: string[]; bcc: string[]; subject: string; body: string; html?: string; templateKey?: string; sendAt?: string; extraAttachments: { url: string; name: string; mime: string; size: number }[] };
 export async function v2SendLeadEmail(t: Target, input: LeadEmailInput): Promise<ActionResult> {
   const f = new FormData();
   f.set("leadId", t.leadId); f.set("assignmentId", t.assignmentId);
@@ -452,8 +452,27 @@ export async function v2SendLeadEmail(t: Target, input: LeadEmailInput): Promise
   f.set("subject", input.subject); f.set("body", input.body);
   if (input.html) f.set("html", input.html);
   if (input.templateKey) f.set("templateKey", input.templateKey);
+  if (input.sendAt) f.set("sendAt", input.sendAt);
   f.set("extraAttachments", JSON.stringify(input.extraAttachments));
   return sendLeadComposedEmail(f);
+}
+/** Emails scheduled on this lead that haven't gone yet (for the New email window). */
+export async function v2ScheduledLeadEmails(leadId: string): Promise<{ id: string; subject: string; to: string[]; sendAt: string; status: string; mine: boolean }[]> {
+  const user = await requireUser();
+  const db = createAdminClient();
+  const { data } = await db.from("lead_scheduled_emails").select("id, subject, to_emails, send_at, status, user_id").eq("lead_id", leadId).in("status", ["scheduled", "failed"]).order("send_at").limit(20);
+  return (data ?? []).map((r) => ({ id: r.id, subject: r.subject, to: r.to_emails, sendAt: r.send_at, status: r.status, mine: r.user_id === user.userId || user.roles.includes("admin") }));
+}
+export async function v2CancelScheduledLeadEmail(id: string): Promise<ActionResult> {
+  const user = await requireUser();
+  const db = createAdminClient();
+  const { data: row } = await db.from("lead_scheduled_emails").select("id, user_id, lead_id, assignment_id, subject, status").eq("id", id).maybeSingle();
+  if (!row || row.status !== "scheduled") return { ok: false, message: "That email is no longer waiting to be sent." };
+  if (row.user_id !== user.userId && !user.roles.includes("admin")) return { ok: false, message: "Only the person who scheduled it, or an admin, can cancel it." };
+  const { error } = await db.from("lead_scheduled_emails").update({ status: "cancelled" }).eq("id", id).eq("status", "scheduled");
+  if (error) return { ok: false, message: error.message };
+  await db.from("lead_activities").insert({ lead_id: row.lead_id, lead_product_assignment_id: row.assignment_id, activity_type: "note", note: `Scheduled email cancelled — ${row.subject}`, metadata: { channel: "email", scheduled: true, cancelled: true }, created_by: user.userId });
+  return { ok: true, message: "Scheduled email cancelled." };
 }
 export async function v2LogProposalWhatsAppShare(t: Target, proposalId: string, contactLabel: string): Promise<ActionResult> {
   return logLeadProposalWhatsAppShare(fd({ leadId: t.leadId, assignmentId: t.assignmentId, proposalId, contactLabel }));

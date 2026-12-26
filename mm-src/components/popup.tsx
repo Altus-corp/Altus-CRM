@@ -1,4 +1,5 @@
 "use client";
+import { DevicePreview } from "@mm/components/device-preview";
 import { useEffect, useState } from "react";
 import { useApi, ist } from "@mm/lib/client";
 import { AlertDetail } from "@mm/components/alert-detail";
@@ -41,7 +42,7 @@ function EmailFull({ id, open }: { id: string; open: (id: string) => void }) {
     <table className="list-table small"><tbody>{hdr.filter(([, v]) => v).map(([k, v]) => <tr key={k}><td className="muted" style={{ width: 140 }}>{k}</td><td className="mono">{v}</td></tr>)}</tbody></table>
     {data.suppression && <div className="notice red">On DND: {data.suppression.category} — {data.suppression.remarks}</div>}
     <div className="section-h">Body {data.body_source ? <span className="small muted">· {data.body_source}</span> : null}</div>
-    {data.html ? <iframe title="Email body" sandbox="" srcDoc={data.html} style={{ width: "100%", height: 420, border: "1px solid #ECE5D3", borderRadius: 8, background: "#fff" }} />
+    {data.html ? <DevicePreview html={data.html} maxHeight={1200} />
       : data.text ? <pre style={{ whiteSpace: "pre-wrap", background: "#fff", padding: 12, borderRadius: 8, border: "1px solid #ECE5D3" }}>{data.text}</pre> : <div className="empty">The body for this email isn’t stored.</div>}
     {data.replies.length > 0 && <><div className="section-h">Replies</div>{data.replies.map((r, i) => <div key={i} className="card small"><b>{ist(r.received_at)}</b> · {r.subject} {r.classification && <span className="pill">{r.classification}</span>}<div>{r.snippet}</div></div>)}</>}
     <div className="section-h">Thread with {data.email}</div>

@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, ist, useApi } from "@mm/lib/client";
 import { PageHeader, useMe } from "@mm/components/shell";
 import { Icon } from "@mm/components/ui";
+import { DevicePreview } from "@mm/components/device-preview";
 
 const MAILBOX_LABEL: Record<string, string> = { altus: "Altus Corp", unleashed: "Unleashed", ps: "Productivity Shastra", bss: "Business Scale-Up Shastra", mananvasa: "Manan Vasa" };
 const KIND_LABEL: Record<string, string> = { reply: "Replies", opt_out: "Opt-outs", auto_reply: "Auto-replies", bounce: "Bounces", bounce_delay: "Delayed", unresolved_bounce: "Unmatched bounces" };
@@ -181,7 +182,7 @@ export function LibraryPage({ embedded }: { embedded?: boolean } = {}) {
       <div className="lib-modal" role="dialog" aria-label="Email preview">
         <div className="lib-modal-h"><div><b>{preview.row.subject}</b><span className="lib-small">{preview.row.program} · {preview.row.stage_label} · {preview.row.design} · sample details filled in</span></div>
           <button className="lib-x" aria-label="Close" onClick={() => setPreview(null)}><Icon name="x" size={16} /></button></div>
-        <iframe title="Email preview" sandbox="" srcDoc={preview.html} />
+        <div className="lib-modal-b"><DevicePreview html={preview.html} /></div>
       </div>
     </div>}
   </div>;

@@ -3995,6 +3995,28 @@ export async function sendLeadComposedEmail(formData: FormData, presetUser?: Awa
 
     const { supabase, userId } = await getEditableLead(leadId, assignmentId, verifiedMobileUser(presetUser));
     const plain = text || (html ?? "").replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|tr|h\d)>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\n{3,}/g, "\n\n").trim();
+    // Schedule send: keep it for the scheduled run (app/lib/scheduled-lead-emails.ts), which sends it at its time
+    // from this same person's mailbox and logs it on the lead then.
+    const sendAtRaw = String(formData.get("sendAt") ?? "").trim();
+    if (sendAtRaw) {
+      const sendAt = new Date(sendAtRaw);
+      if (Number.isNaN(sendAt.getTime())) throw new Error("Pick a valid date and time to send.");
+      if (sendAt.getTime() < Date.now() + 60_000) throw new Error("Pick a time at least a minute from now.");
+      if (sendAt.getTime() > Date.now() + 90 * 86_400_000) throw new Error("Pick a time within the next 90 days.");
+      const { error: schedError } = await supabase.from("lead_scheduled_emails").insert({
+        lead_id: leadId, assignment_id: assignmentId, user_id: userId, to_emails: to, cc_emails: cc, bcc_emails: bcc,
+        subject, body_text: plain, body_html: html ?? null, template_key: templateKey, attachments: extraAttachments, send_at: sendAt.toISOString(),
+      });
+      if (schedError) throw new Error("The email could not be scheduled.");
+      const when = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(sendAt);
+      await supabase.from("lead_activities").insert({
+        lead_id: leadId, lead_product_assignment_id: assignmentId, activity_type: "note",
+        note: `Email scheduled for ${when} IST — ${subject} (To: ${to.join(", ")})`,
+        metadata: { channel: "email", scheduled: true, send_at: sendAt.toISOString(), to, cc, bcc, subject }, created_by: userId,
+      });
+      revalidatePath("/dashboard/leads");
+      return { ok: true, message: `Email scheduled for ${when} IST.` };
+    }
     try {
       await sendEmailWithUserSmtp(userId, { to, cc, bcc, subject, text: plain, html, attachments: extraAttachments.map((a) => ({ filename: a.name, path: a.url })) });
     } catch (e) {

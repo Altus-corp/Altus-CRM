@@ -352,7 +352,7 @@ function Compose({ contact, onClose, onSent }: { contact: Record<string, unknown
     {!templateId && <label className="field">Body (blank line = new paragraph)<textarea className="input" style={{ minHeight: 140 }} value={body} onChange={(e) => setBody(e.target.value)} /></label>}
     <div className="row" style={{ gap: 4 }}>{mergeFields.map((m) => <button key={m} className="pill" onClick={() => templateId ? null : setBody((b) => b + `{{${m}}}`)} title={templateId ? "Merge fields are filled from the contact" : "Insert"}>{`{{${m}}}`}</button>)}</div>
     <div className="section-h">Preview (merge fields filled from this contact)</div>
-    <DevicePreview html={preview} height={460} />
+    <DevicePreview html={preview} />
     <div className="card stack" style={{ marginTop: 12 }}>
       <div className="row"><label className="field" style={{ flex: 1 }}>Send a test to<input list="test-to" value={testTo} onChange={(e) => setTestTo(e.target.value)} /></label><datalist id="test-to">{TEST_DEFAULTS.map((t) => <option key={t} value={t} />)}</datalist>
         <button className="btn" disabled={busy || !accountId || !subject} onClick={() => send(true)}>Send test email</button></div>

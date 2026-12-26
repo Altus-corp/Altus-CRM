@@ -38,6 +38,10 @@ export const SETTING_FIELDS = ["session_time", "meeting_id", "passcode", "zoom_l
 const addDays = (iso: string, n: number) => new Date(Date.parse(iso + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
 const fmtDate = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 const hash = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+/** The CRM's picture of a proof video (YouTube thumbnail with a play button), app/api/email-thumb/[id]. */
+export function youtubeId(link?: string | null) { const m = (link ?? "").match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([A-Za-z0-9_-]{11})/); return m ? m[1] : ""; }
+const appBase = () => ((process.env.APP_URL ?? "").trim().replace(/^APP_URL=/i, "").trim() || "https://crm.altuscorp.in").replace(/\/+$/, "");
+const thumbUrl = (link?: string | null) => { const id = youtubeId(link); return id ? `${appBase()}/api/email-thumb/${id}` : ""; };
 const TAG_RE = /\{\{\s*([A-Za-z_]+)(?:\|([^}]*))?\s*\}\}/g;
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -128,6 +132,7 @@ export async function send(db: Database, opts: { dryRun?: boolean; limit?: numbe
       first_name: (d.first_name ?? "").trim(), Date: fmtDate(d.event_date), Time: s.session_time ?? "", Meeting_ID: s.meeting_id ?? "", Passcode: s.passcode ?? "",
       Zoom_Link: s.zoom_link ?? "", Register_Link: s.register_link ?? "", Next_Date: s.next_date ?? "", Executive_Name: s.executive_name ?? "", Executive_Phone: s.executive_phone ?? "",
       Industry_Proof_Line: (d.program === "BSSO" ? niche?.bss_line : niche?.pso_line) ?? "", Proof_Video_Name: niche?.video_name ?? "", Proof_Video_Link: niche?.video_link ?? "",
+      Proof_Video_Thumb: thumbUrl(niche?.video_link),
     };
     const missing = new Set<string>();
     const fill = (str: string, html: boolean) => str.replace(TAG_RE, (_m, name: string, fallback?: string) => { const v = (values[name] ?? "").trim() || (fallback ?? "").trim(); if (!v) missing.add(name.replace(/_/g, " ")); return html ? esc(v) : v; });

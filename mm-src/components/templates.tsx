@@ -43,6 +43,8 @@ function MyTemplates() {
   </>;
 }
 
+const SESSION_SAMPLE: Record<string, string> = { Date: "Saturday, 10 January", Time: "4:00 PM", Meeting_ID: "812 3456 7890", Passcode: "PS2026", Zoom_Link: "https://zoom.us/j/81234567890", Register_Link: "https://productivityshastra.com/register", Next_Date: "Saturday, 17 January", Executive_Name: "Priya", Executive_Phone: "+91 98200 00000", Industry_Proof_Line: "A jewellery exporter we worked with doubled turnover in two years.", Proof_Video_Name: "Jimit Jhaveri", Proof_Video_Link: "https://www.youtube.com/watch?v=lJh3rJW8F9o", Proof_Video_Thumb: "/api/email-thumb/lJh3rJW8F9o" };
+
 const palette: { type: Block["type"]; label: string }[] = [
   { type: "rich", label: "Rich text (write freely)" }, { type: "heading", label: "Heading" }, { type: "text", label: "Text" }, { type: "section", label: "Section" }, { type: "button", label: "Button" },
   { type: "image", label: "Image" }, { type: "divider", label: "Divider" }, { type: "spacer", label: "Spacer" },
@@ -71,6 +73,7 @@ export function TemplateEditor({ id }: { id: string }) {
   const [ai, setAi] = useState(""); const [aiBusy, setAiBusy] = useState(false);
   const [sample, setSample] = useState<Record<string, string>>({});
   const [view, setView] = useState<"write" | "blocks" | "html" | null>(null);
+  const [showCode, setShowCode] = useState(false);
   const router = useRouter();
   useEffect(() => { if (data && !t) setT(data); }, [data, t]);
   useEffect(() => { api<{ rows: { email: string; first_name: string | null; full_name: string | null; company: string | null; job_title: string | null; city: string | null }[] }>("contacts?limit=1").then((r) => {
@@ -78,7 +81,8 @@ export function TemplateEditor({ id }: { id: string }) {
   }).catch(() => {}); }, []);
   const cfg = useConfig();
   const html = useMemo(() => (t ? (t.mode === "html" ? t.html : blocksToHtml(t.blocks, cfg.email_footer)) : ""), [t, cfg.email_footer]);
-  const preview = useMemo(() => applyMerge(html, sample), [html, sample]);
+  // Sample session details for the template library's merge fields, so the preview reads like a real email.
+  const preview = useMemo(() => applyMerge(html, { ...SESSION_SAMPLE, ...sample }), [html, sample]);
   const warnings = useMemo(() => copyWarnings(html + " " + (t?.subject ?? ""), cfg), [html, t?.subject, cfg]);
   if (error) return <div className="notice red">{error}</div>;
   if (!t) return <div className="loading"><span />Loading template…</div>;
@@ -173,9 +177,15 @@ export function TemplateEditor({ id }: { id: string }) {
         </div>)}
       </div>
       <DevicePreview html={preview} />
-    </div> : <div className="grid-2">
-      <textarea className="input mono" style={{ minHeight: 600 }} value={t.html} onFocus={(e) => setFocus(e.currentTarget)} onChange={(e) => setT({ ...t, html: e.target.value })} placeholder="Paste your HTML email here" />
-      <DevicePreview html={preview} />
+    </div> : <div className="te-html">
+      {/* The email first, on the left: Edit changes its words in place, so nobody has to touch the HTML code. */}
+      <DevicePreview html={preview} onEdit={(h) => setT((cur) => (cur ? { ...cur, html: h } : cur))} editSource={t.html}
+        editHint="click any text in the email and type. Merge fields like {{first_name}} are filled in per person, so leave them as they are. Press Save when you're done." />
+      <div className="te-code">
+        <button type="button" className="btn btn-sm" onClick={() => setShowCode((x) => !x)}>{showCode ? "Hide HTML code" : "Show HTML code"}</button>
+        {showCode ? <textarea className="input mono" style={{ minHeight: 600 }} value={t.html} onFocus={(e) => setFocus(e.currentTarget)} onChange={(e) => setT({ ...t, html: e.target.value })} placeholder="Paste your HTML email here" />
+          : <p className="small muted">This email was built from a design. Use Edit on the preview to change its words safely. The HTML code is only for designers.</p>}
+      </div>
     </div>}
     <p className="small muted">Preview fills merge fields with {sample.email ? `a real contact (${sample.email})` : "nothing yet (no contacts imported)"}. Every email gets the footer line “If this isn&apos;t relevant, just reply &quot;no&quot;…” in block mode.
       {" "}<button className="link-button" onClick={() => router.refresh()}>Reload</button></p>
