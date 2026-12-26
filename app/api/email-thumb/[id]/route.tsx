@@ -14,17 +14,21 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const head = await fetch(src, { method: "HEAD" }).catch(() => null);
   if (!head || !head.ok) src = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
   const img = await fetch(src).catch(() => null);
-  if (!img || !img.ok) return new Response("Not found", { status: 404 });
-  const dataUrl = `data:image/jpeg;base64,${Buffer.from(await img.arrayBuffer()).toString("base64")}`;
+  // If YouTube can't be reached, still send a picture (green card with the play button), never a broken image,
+  // and let mail apps ask again in an hour.
+  const ok = !!img && img.ok && (img.headers.get("content-type") ?? "").startsWith("image/");
+  const dataUrl = ok ? `data:image/jpeg;base64,${Buffer.from(await img!.arrayBuffer()).toString("base64")}` : "";
+  const cache = ok ? "public, max-age=2592000, s-maxage=2592000, immutable" : "public, max-age=3600, s-maxage=3600";
   return new ImageResponse(
-    <div style={{ width: W, height: H, display: "flex", position: "relative", background: "#16251C" }}>
+    <div style={{ width: W, height: H, display: "flex", position: "relative", background: "#1F6B45" }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={dataUrl} width={W} height={H} style={{ width: W, height: H, objectFit: "cover" }} alt="" />
+      {ok ? <img src={dataUrl} width={W} height={H} style={{ width: W, height: H, objectFit: "cover" }} alt="" />
+        : <div style={{ position: "absolute", left: 0, bottom: 34, width: W, display: "flex", justifyContent: "center", color: "#FAF6EC", fontSize: 26, fontWeight: 700 }}>Watch the video</div>}
       <div style={{ position: "absolute", left: 0, top: 0, width: W, height: H, display: "flex", background: "linear-gradient(180deg, rgba(22,37,28,0) 55%, rgba(22,37,28,0.45) 100%)" }} />
       <div style={{ position: "absolute", left: W / 2 - 44, top: H / 2 - 44, width: 88, height: 88, borderRadius: 44, background: "rgba(250,246,236,0.95)", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 8px 24px rgba(0,0,0,0.35)" }}>
-        <div style={{ width: 0, height: 0, marginLeft: 8, borderTop: "18px solid transparent", borderBottom: "18px solid transparent", borderLeft: "30px solid #1F6B45", display: "flex" }} />
+        <svg width="40" height="44" viewBox="0 0 40 44" style={{ marginLeft: 8 }}><path d="M2 2 L38 22 L2 42 Z" fill="#1F6B45" /></svg>
       </div>
     </div>,
-    { width: W, height: H, headers: { "Cache-Control": "public, max-age=2592000, s-maxage=2592000, immutable" } },
+    { width: W, height: H, headers: { "Cache-Control": cache } },
   );
 }

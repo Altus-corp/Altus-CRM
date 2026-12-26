@@ -38,6 +38,9 @@ export const SETTING_FIELDS = ["session_time", "meeting_id", "passcode", "zoom_l
 const addDays = (iso: string, n: number) => new Date(Date.parse(iso + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
 const fmtDate = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 const hash = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+/** Without a thumbnail the email keeps its text link to the video and leaves the picture out (never a broken image). */
+export const dropThumb = (html: string) => html.replace(/<img\b[^>]*\{\{\s*Proof_Video_Thumb[^>]*>/g, "");
+
 /** The CRM's picture of a proof video (YouTube thumbnail with a play button), app/api/email-thumb/[id]. */
 export function youtubeId(link?: string | null) { const m = (link ?? "").match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([A-Za-z0-9_-]{11})/); return m ? m[1] : ""; }
 const appBase = () => ((process.env.APP_URL ?? "").trim().replace(/^APP_URL=/i, "").trim() || "https://crm.altuscorp.in").replace(/\/+$/, "");
@@ -136,7 +139,7 @@ export async function send(db: Database, opts: { dryRun?: boolean; limit?: numbe
     };
     const missing = new Set<string>();
     const fill = (str: string, html: boolean) => str.replace(TAG_RE, (_m, name: string, fallback?: string) => { const v = (values[name] ?? "").trim() || (fallback ?? "").trim(); if (!v) missing.add(name.replace(/_/g, " ")); return html ? esc(v) : v; });
-    const subject = fill(d.subject, false); let html = fill(d.html, true);
+    const subject = fill(d.subject, false); let html = fill(values.Proof_Video_Thumb ? d.html : dropThumb(d.html), true);
     if (missing.size) { await hold(d, "missing " + [...missing].join(", ")); continue; }
     if (accBlock) { await hold(d, accBlock); continue; }
     if (dry) { out.push({ id: d.id, email: d.email, program: d.program, stage: d.stage, result: `ready: "${subject}" from ${String(a!.email)}${gate ? ` (waits because ${gate})` : ""}` }); continue; }

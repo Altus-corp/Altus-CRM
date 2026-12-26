@@ -138,8 +138,8 @@ export function EmailCompose({ lead, me, onClose, onSent }: { lead: ComposeLead;
   }, [tpl]);
   const valueOf = (name: string, fallback?: string) => (vals[name] ?? auto[name] ?? "").trim() || (fallback ?? "");
   const fill = (s: string, html: boolean) => s.replace(TAG_RE, (_m, name: string, fallback?: string) => { const v = valueOf(name, fallback); return html ? esc(v) : v; });
-  const missing = tags.filter((t) => !valueOf(t.name, t.fallback)).map((t) => FIELD_LABEL[t.name] ?? t.name.replace(/_/g, " "));
-  const filledHtml = tpl ? fill(tpl.html, true) : "";
+  const missing = tags.filter((t) => t.name !== "Proof_Video_Thumb" && !valueOf(t.name, t.fallback)).map((t) => FIELD_LABEL[t.name] ?? t.name.replace(/_/g, " "));
+  const filledHtml = tpl ? fill(valueOf("Proof_Video_Thumb") ? tpl.html : tpl.html.replace(/<img\b[^>]*\{\{\s*Proof_Video_Thumb[^>]*>/g, ""), true) : "";
 
   const pick = async (t: LibTemplate) => {
     try {
