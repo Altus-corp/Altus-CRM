@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { NextRequest } from "next/server";
 import { authorize, authorizeKey, isService, json, loadBoundScope, one, recordApiActivity, text, type LeadService } from "@/app/api/marketplace/_lib/auth";
+import { sendMarketplaceLeadAutoReply } from "@mm/lib/lead-auto-reply";
 
 export async function GET(request: NextRequest) {
   const serviceParam = request.nextUrl.searchParams.get("service");
@@ -117,6 +118,8 @@ export async function POST(request: NextRequest) {
   // leaves whatever the normal round-robin assignment landed on.
   if (scope?.singleUserId && assignment?.id) await access.supabase.from("lead_product_assignments").update({ assigned_to: scope.singleUserId, assigned_at: new Date().toISOString() }).eq("id", assignment.id);
   await access.supabase.from("lead_activities").insert({ lead_id: lead.id, lead_product_assignment_id: assignment?.id ?? null, activity_type: "marketplace_api_lead_created", note: `Lead created through CRM Market Place API for ${leadDatabase}.`, metadata: { marketplace_api_key_id: access.key.id, requested_service: service, lead_database: leadDatabase, product_code: product.code, external_id: externalId || null, bound_user_id: scope?.singleUserId ?? null }, created_by: access.key.created_by });
+  const customSource = customData && typeof customData === "object" && !Array.isArray(customData) ? String((customData as Record<string, unknown>).source ?? (customData as Record<string, unknown>).lead_source ?? "") : "";
+  await sendMarketplaceLeadAutoReply({ leadId: lead.id, assignmentId: assignment?.id ?? null, email, firstName, productCode: product.code, externalSource: customSource || externalSource, createdBy: access.key.created_by }).catch(() => undefined);
   await recordApiActivity(access.supabase, access.key, { endpoint: "/api/marketplace/leads", method: "POST", action: "create_lead", service: leadDatabase, success: true, statusCode: 201, leadId: lead.id, externalId: externalId || undefined, details: { requested_service: service, lead_number: lead.lead_number, product_code: product.code, stage_name: stageName || null, bound_user_id: scope?.singleUserId ?? null } });
   revalidatePath("/dashboard/leads");
   revalidatePath("/dashboard/uncategorized-leads");

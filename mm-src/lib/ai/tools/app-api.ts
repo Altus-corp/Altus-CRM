@@ -14,6 +14,7 @@ import type { Database } from "@mm/lib/db";
 import { audit } from "@mm/lib/app";
 import { dispatch, routeTable, HttpError } from "@mm/lib/api/v1";
 import { privileged, type Caller } from "@mm/lib/api/auth";
+import { isMmHostedReadonly } from "@mm/lib/hosted";
 import { metricCatalog } from "@mm/lib/metrics";
 import { PAGES, pageUrl, searchGuide } from "@mm/lib/ai/app-knowledge";
 import { randomUUID } from "node:crypto";
@@ -21,7 +22,7 @@ import { randomUUID } from "node:crypto";
 export type AppApiMethod = "GET" | "POST" | "PATCH" | "PUT";
 type Kind = "read" | "write" | "confirm" | "blocked";
 
-const HOSTED = () => (process.env.MM_HOSTED ?? "1") === "1";
+const HOSTED = () => isMmHostedReadonly();
 const ID = "[^/]+";
 const rx = (s: string) => new RegExp("^" + s.replace(/:id/g, ID) + "$");
 

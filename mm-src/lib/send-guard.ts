@@ -3,6 +3,7 @@
 // A match blocks the send (HTTP 409 with the reasons) unless the caller passes an explicit override,
 // which is logged in send_overrides and shown in the contact timeline. An override never removes anyone from DND.
 import type { Sql } from "@mm/lib/db";
+import { isMmHostedReadonly } from "@mm/lib/hosted";
 
 export type GuardReason = { kind: "opt_out" | "not_interested" | "unsubscribe" | "bounce" | "complaint" | "manual" | "replied"; label: string; at: string | null; account: string | null; remark: string | null; source: string };
 export class SendBlocked extends Error {
@@ -61,7 +62,7 @@ export type OverrideLog = { actor: string; email: string; contactId: string | nu
 export async function logOverride(db: Sql, o: OverrideLog) {
   await ensureOverrides(db);
   await db.query("insert into send_overrides(actor,recipient_email,contact_id,sender_account_id,message_id,test,reasons,outcome,origin) values ($1,$2,(select id from contacts where email=$2 limit 1),$3,$4,$5,$6::jsonb,$7,$8)",
-    [o.actor.slice(0, 120), o.email, o.accountId, o.messageId, o.test, JSON.stringify(o.reasons), o.outcome, (process.env.MM_HOSTED ?? "1") === "1" ? "online" : "kartik"]);
+    [o.actor.slice(0, 120), o.email, o.accountId, o.messageId, o.test, JSON.stringify(o.reasons), o.outcome, isMmHostedReadonly() ? "online" : "crm"]);
 }
 
 /** Overrides as timeline rows, shaped like events (type 'send_override'). */

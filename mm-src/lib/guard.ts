@@ -7,32 +7,13 @@ import { MM_BASE } from "./base";
 // proxy.ts; the CRM has a single proxy.ts, so each Marketing Manager route handler runs them itself.
 // - Browser calls need a CRM sign-in with a marketing role (see crm-user.ts). CRM API keys (Authorization: Bearer ..., Admin → CRM Marketplace · API) work for /api/v1, per subscribed feature.
 // - Writes must come from this site (CSRF).
-// - Same online rules as marketing.altuscorp.in: reads everywhere, a short list of writes, and no email
-//   sending at all (sending isn't available inside the CRM yet).
+// - Authenticated marketing roles can send and change Marketing Manager data. Existing route-level role checks,
+//   approval switches, DND, daily caps and encrypted secrets still apply.
 
-// Contact edits (queued in pending_changes for Kartik's local Marketing Manager).
-const EDIT_PATCHES = [/^\/api\/v1\/contacts\/[0-9a-f-]{36}$/i];
-// WhatsApp group tracker marks and the content calendar refresh / .xlsx upload.
-const WA_MARK_PATCHES = [/^\/api\/v1\/social\/whatsapp-groups\/[0-9a-f-]{36}\/week$/i];
-const WA_MARK_POSTS = [/^\/api\/v1\/social\/whatsapp-groups\/marks$/, /^\/api\/v1\/social\/calendar\/refresh$/];
-// Calls that only read (the Altus agent gets read-only tools here and refuses confirmed actions).
-const READ_POSTS = [/^\/api\/agent$/, /^\/api\/agent\/transcribe$/, /^\/api\/v1\/ai\/ask$/, /^\/api\/v1\/contacts\/count$/, /^\/api\/v1\/reply-keywords\/classify$/, /^\/api\/v1\/templates\/[^/]+\/render$/, /^\/api\/v1\/social\/ml\/(content-ideas|whatsapp-due|reply-classify|best-send-time)$/];
 // Reachable without a sign-in.
 const PUBLIC_GETS = new Set(["/api/health", "/api/v1/health", "/api/v1/openapi.json"]);
 
 const json = (status: number, error: string) => Response.json({ error }, { status, headers: { "Cache-Control": "private, no-store" } });
-
-function allowedWrite(path: string, method: string) {
-  if (path === "/api/auth/logout") return true;
-  // One-time copy of Marketing Manager's people into the CRM (admin only, checked in the route).
-  if (path === "/api/crm-import" && method === "POST") return true;
-  // One-time copy of the rest of the old Marketing Manager data (admin only, checked in the route).
-  if (path === "/api/legacy-import" && method === "POST") return true;
-  if (method === "POST" && READ_POSTS.some((rx) => rx.test(path))) return true;
-  if (method === "PATCH" && (EDIT_PATCHES.some((rx) => rx.test(path)) || WA_MARK_PATCHES.some((rx) => rx.test(path)))) return true;
-  if (method === "POST" && WA_MARK_POSTS.some((rx) => rx.test(path))) return true;
-  return false;
-}
 
 async function check(request: Request): Promise<Response | null> {
   const url = new URL(request.url);
@@ -42,10 +23,12 @@ async function check(request: Request): Promise<Response | null> {
 
   // Tracking pixels and clicks are opened from emails, without a sign-in.
   if (path.startsWith("/api/track/")) return null;
-  // Kartik keeps sending its updates to marketing.altuscorp.in until the move is finished.
-  if (path === "/api/ingest/kartik") return json(410, "Kartik's updates go to marketing.altuscorp.in, not the CRM.");
+  // Kartik is no longer the live sender; leftover ingest posts are rejected.
+  if (path === "/api/ingest/kartik") return json(410, "Kartik ingest is retired. Marketing Manager on the CRM is the live control plane.");
   // The online inbox checker authenticates with its own secret header.
   if (path === "/api/internal/inbox-check") return method === "POST" ? null : json(405, "Use POST.");
+  // PSO / BSSO automation cron authenticates with CRON_SECRET or INBOX_CHECK_TOKEN in the route.
+  if (path === "/api/internal/session-auto") return method === "GET" || method === "POST" ? null : json(405, "Use GET or POST.");
   if (method === "GET" && PUBLIC_GETS.has(path)) return null;
 
   const bearer = path.startsWith("/api/v1/") && request.headers.get("authorization")?.startsWith("Bearer ");
@@ -60,9 +43,6 @@ async function check(request: Request): Promise<Response | null> {
         ? json(403, "Marketing Manager is for admins, marketing managers and marketing executives.")
         : json(401, "Please sign in again.");
     }
-  }
-  if (unsafe && !allowedWrite(path, method)) {
-    return json(403, "Sending and most changes aren't available in Marketing Manager inside the CRM yet.");
   }
   return null;
 }

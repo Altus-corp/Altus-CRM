@@ -18,7 +18,7 @@ export function EngineCard({ compact = false }: { compact?: boolean }) {
   const s = st.data;
   const flip = async () => {
     if (!s) return;
-    if (!s.enabled && !confirm("Turn the Direct sending engine ON?\n\nRunning campaigns will start sending inside the send window. Keep it OFF while the Kartik sender is still doing the sending.")) return;
+    if (!s.enabled && !confirm("Turn the Direct sending engine ON?\n\nRunning campaigns will start sending inside the send window.")) return;
     setBusy(true); try { st.setData(await api<EngineStatus>("engine/switch", { method: "PUT", body: { enabled: !s.enabled, approve: true } })); setMsg(undefined); } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
   };
   if (!s) return <div className="card">Loading engine…</div>;
@@ -35,7 +35,7 @@ export function EngineCard({ compact = false }: { compact?: boolean }) {
     </div>
     {s.blockers.length > 0 && <div className="notice"><b>Why nothing is sent right now:</b><ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{s.blockers.map((b) => <li key={b}>{b}</li>)}</ul></div>}
     {(s.warnings ?? []).length > 0 && <div className="notice" style={{ marginTop: 8 }}><b>Heads-up:</b><ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{(s.warnings ?? []).map((b) => <li key={b}>{b}</li>)}</ul></div>}
-    {!compact && <div className="small muted">Days: {s.send_days.map((d) => DAYS[d]).join(", ")} · tick every {s.tick_seconds}s · max {s.batch_size}/tick · Kartik accounts {s.allow_kartik_accounts ? "allowed" : "blocked until switch-over"} · Brevo {s.brevo_sending_enabled ? "enabled" : "paused"}. Change these in Settings → Direct sending engine.</div>}
+    {!compact && <div className="small muted">Days: {s.send_days.map((d) => DAYS[d]).join(", ")} · tick every {s.tick_seconds}s · max {s.batch_size}/tick · Brevo {s.brevo_sending_enabled ? "enabled" : "paused"}. Change these in Settings → Direct sending engine.</div>}
     {msg && <div className="notice red">{msg}</div>}
   </div>;
 }
@@ -48,7 +48,7 @@ function Accounts() {
     <button className="btn btn-sm" disabled={busy} onClick={verifyAll}><Icon name="shield" size={14} /> {busy ? "Verifying…" : "Verify all (SMTP verify, sends nothing)"}</button></div>
     <table className="list-table"><thead><tr><th>Account</th><th>Type</th><th>Status</th><th>Today / cap</th><th>Connection</th></tr></thead><tbody>
       {(st.data?.accounts ?? []).map((a) => { const t = res[a.key] ?? a.last_test; return <tr key={a.id}><td><b>{a.key}</b><br /><span className="small muted">{a.email}</span></td>
-        <td className="small">{a.kind}{a.managed_by_kartik ? " · Kartik sender" : ""}</td>
+        <td className="small">{a.kind}</td>
         <td><span className={"pill " + (a.status === "active" ? "pill-green" : "pill-amber")}>{a.status}</span></td>
         <td className="small">{fmt(a.sent_today)} / {fmt(a.daily_cap)}<div className="bar"><i style={{ width: `${Math.min(100, (a.sent_today / Math.max(1, a.daily_cap)) * 100)}%` }} /></div><span className="muted">{fmt(a.engine_sent_today)} by engine</span></td>
         <td className="small">{!a.has_secret ? <span className="muted">no credentials</span> : t ? <><span className={"pill " + (t.ok ? "pill-green" : "pill-red")}>{t.ok ? "OK" : "Failed"}</span> <span className="muted">{t.message}</span></> : <span className="muted">not checked</span>}</td></tr>; })}
@@ -57,10 +57,12 @@ function Accounts() {
 
 function Runs() {
   const st = useApi<EngineStatus>("engine/status");
-  const [steps, setSteps] = useState<Step[] | null>(null); const [busy, setBusy] = useState(false); const [sum, setSum] = useState<string>();
-  const dry = async () => { setBusy(true); try { const r = await api<{ processed: number; would_send: number; skipped: number; steps: Step[] }>("engine/tick", { body: { dry_run: true } }); setSteps(r.steps); setSum(`${r.processed} contacts checked · ${r.would_send} would get an email now · ${r.skipped} held`); st.reload(); } finally { setBusy(false); } };
-  return <div className="card stack"><div className="row between"><h3 style={{ margin: 0 }}>Engine runs</h3><button className="btn btn-sm" disabled={busy} onClick={dry}><Icon name="play" size={13} /> {busy ? "Checking…" : "Dry run now (sends nothing)"}</button></div>
+  const [steps, setSteps] = useState<Step[] | null>(null); const [busy, setBusy] = useState(false); const [sum, setSum] = useState<string>(); const [err, setErr] = useState<string>();
+  const dry = async () => { setBusy(true); setErr(undefined); try { const r = await api<{ processed: number; would_send: number; skipped: number; steps: Step[] }>("engine/tick", { body: { dry_run: true } }); setSteps(r.steps); setSum(`${r.processed} contacts checked · ${r.would_send} would get an email now · ${r.skipped} held`); st.reload(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
+  const live = async () => { if (!confirm("Run a live sending pass now? Emails go out only if the engine is on, the Send email approval is on, and each recipient passes DND and daily-cap checks.")) return; setBusy(true); setErr(undefined); try { const r = await api<{ processed: number; sent?: number; skipped: number; failed?: number; note?: string | null; steps: Step[] }>("engine/tick", { body: { dry_run: false, approve: true } }); setSteps(r.steps); setSum(`${r.processed} contacts checked · ${r.sent ?? 0} sent · ${r.skipped} held · ${r.failed ?? 0} failed${r.note ? " · " + r.note : ""}`); st.reload(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
+  return <div className="card stack"><div className="row between"><h3 style={{ margin: 0 }}>Engine runs</h3><div className="row"><button className="btn btn-sm" disabled={busy} onClick={dry}><Icon name="play" size={13} /> {busy ? "Checking…" : "Dry run now (sends nothing)"}</button><button className="btn btn-sm btn-primary" disabled={busy} onClick={live}>{busy ? "Running…" : "Send due emails now"}</button></div></div>
     {sum && <div className="notice green">{sum}</div>}
+    {err && <div className="notice red">{err}</div>}
     {steps && <table className="list-table"><thead><tr><th>Campaign</th><th>Step</th><th>Result</th><th>Detail</th></tr></thead><tbody>{steps.slice(0, 50).map((x, i) => <tr key={i}><td className="small">{x.campaign}</td><td className="small">{x.node}</td><td><b className="small">{x.action}</b></td><td className="small muted">{x.detail}</td></tr>)}</tbody></table>}
     <table className="list-table"><thead><tr><th>When (IST)</th><th>Trigger</th><th>Checked</th><th>Sent</th><th>Held</th><th>Failed</th><th>Note</th></tr></thead><tbody>
       {(st.data?.runs ?? []).map((r) => <tr key={r.id}><td className="small">{ist(r.started_at)}</td><td className="small">{r.trigger}{r.dry_run ? " (dry)" : ""}</td><td>{r.processed}</td><td>{r.sent}</td><td>{r.skipped}</td><td>{r.failed}</td><td className="small muted">{r.note}</td></tr>)}
@@ -137,7 +139,7 @@ export function SendingPage({ tab: initial = "engine" }: { tab?: string }) {
   const [tab, setTab] = useState(initial);
   const T: [string, string][] = [["engine", "Engine"], ["queue", "Queue"], ["log", "Delivery log"], ["compose", "Quick compose"]];
   return <>
-    <PageHeader title="Sending" description="Direct email sending from Marketing Manager. Paused by default so it never collides with the Kartik sender." />
+    <PageHeader title="Sending" description="Direct email sending from Marketing Manager on the CRM. Paused until you turn the engine on." />
     <div className="tabs" style={{ marginBottom: 14 }}>{T.map(([k, l]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}</div>
     {tab === "engine" && <div className="stack"><EngineCard /><Accounts /><Runs /></div>}
     {tab === "queue" && <Queue />}
