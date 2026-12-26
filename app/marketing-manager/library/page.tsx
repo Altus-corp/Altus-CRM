@@ -1,2 +1,3 @@
-import { LibraryPage } from "@mm/components/library";
-export default function Page() { return <LibraryPage />; }
+import { redirect } from "next/navigation";
+// The Template library is a tab of Email templates now.
+export default function Page() { redirect("/marketing-manager/templates?tab=library"); }

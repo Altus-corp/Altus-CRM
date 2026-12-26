@@ -21,8 +21,8 @@ type Alert = { id: number; kind: string; severity: string; account: string | nul
 type Mod = { key: string; label: string; icon: IconName; href: string; match: string[]; sub?: { href: string; label: string }[] };
 const modules: Mod[] = [
   { key: "home", label: "Home", icon: "dashboard", href: "/", match: ["/", "/activity", "/dashboards"], sub: [{ href: "/", label: "Overview" }, { href: "/activity", label: "Live activity" }, { href: "/dashboards", label: "Dashboards" }] },
-  { key: "email", label: "Email", icon: "mail", href: "/campaigns", match: ["/campaigns", "/templates", "/library", "/inbox", "/contacts", "/leads", "/accounts", "/sending"], sub: [
-    { href: "/campaigns", label: "Campaigns" }, { href: "/inbox", label: "Inbox" }, { href: "/sending", label: "Sending" }, { href: "/templates", label: "Templates" }, { href: "/library", label: "Template library" }, { href: "/leads", label: "Leads" }, { href: "/accounts", label: "Sending accounts" }] },
+  { key: "email", label: "Email", icon: "mail", href: "/campaigns", match: ["/campaigns", "/templates", "/library", "/automation", "/inbox", "/contacts", "/leads", "/accounts", "/sending"], sub: [
+    { href: "/campaigns", label: "Campaigns" }, { href: "/inbox", label: "Inbox" }, { href: "/sending", label: "Sending" }, { href: "/templates", label: "Templates" }, { href: "/automation", label: "PSO / BSSO automation" }, { href: "/leads", label: "Leads" }, { href: "/accounts", label: "Sending accounts" }] },
   { key: "social", label: "Social", icon: "share", href: "/social", match: ["/social"], sub: [
     { href: "/social?tab=compose", label: "Compose" }, { href: "/social?tab=queue", label: "Buffer posts" }, { href: "/social?tab=sent", label: "Sent" }, { href: "/social?tab=reports", label: "Reporting" }, { href: "/social?tab=calendar", label: "Content calendar" }, { href: "/social?tab=whatsapp", label: "WhatsApp groups" }, { href: "/social?tab=accounts", label: "Accounts" }] },
   { key: "tracker", label: "Tracker", icon: "layers", href: "/batches", match: ["/batches", "/email-log", "/reports", "/do-not-send", "/alerts"], sub: [
@@ -203,7 +203,7 @@ const tabs: { href: string; label: string; icon: IconName; match: (p: string) =>
 const moreLinks: { href: string; label: string; icon: IconName; crm?: boolean }[] = [
   { href: "/leads", label: "Leads", icon: "users" },
   { href: "/templates", label: "Email templates", icon: "template" },
-  { href: "/library", label: "Template library", icon: "book" },
+  { href: "/automation", label: "PSO / BSSO automation", icon: "bolt" },
   { href: "/sending", label: "Sending", icon: "paperplane" },
   { href: "/accounts", label: "Sending accounts", icon: "key" },
   { href: "/social", label: "Social", icon: "share" },
@@ -216,7 +216,7 @@ const moreLinks: { href: string; label: string; icon: IconName; crm?: boolean }[
 const newLinks: { href: string; label: string; note: string; icon: IconName }[] = [
   { href: "/campaigns", label: "New campaign", note: "Plan a sequence of emails", icon: "flow" },
   { href: "/templates", label: "New email template", note: "Write or paste a design", icon: "template" },
-  { href: "/library", label: "Pick from the template library", note: "Ready emails for every stage", icon: "book" },
+  { href: "/templates?tab=library", label: "Pick from the template library", note: "Ready emails for every stage", icon: "book" },
   { href: "/social?tab=compose", label: "Quick post", note: "Post to any Buffer channel", icon: "share" },
 ];
 function MobileTabBar({ path, dark, toggleTheme, logout }: { path: string; dark: boolean; toggleTheme: () => void; logout: () => void }) {

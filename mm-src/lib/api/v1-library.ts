@@ -4,7 +4,9 @@
 // emails in marketing.email_templates, WhatsApp drafts in public.whatsapp_templates (Mayur's tables).
 import { checkInboxes, inboxStatus } from "@mm/lib/inbox-check";
 import { getMarketingSession } from "@mm/lib/crm-user";
+import type { Caller } from "@mm/lib/api/auth";
 import { HttpError, int, route, str, uuid } from "@mm/lib/api/v1";
+import { overview as autoOverview, run as autoRun, SETTING_FIELDS, type Program } from "@mm/lib/session-auto";
 
 type LibRow = {
   id: string; channel: "email" | "whatsapp"; program: string; stage: string; stage_label: string; variant: number;
@@ -77,6 +79,32 @@ export function registerLibrary() {
     return { updated: rows.length };
   });
 
+  // ---- PSO / BSSO automated emails (mm-src/lib/session-auto.ts) ----
+  const program = (v: string): Program => { const p = v.toUpperCase(); if (p !== "PSO" && p !== "BSSO") throw new HttpError(404, "Not found"); return p; };
+  const admin = async (caller: Caller) => {
+    const me = caller.via === "admin" ? await sessionRole() : null;
+    if (!me || me.role !== "admin") throw new HttpError(403, "Only a CRM admin can change the PSO / BSSO automation.");
+    return me;
+  };
+  route("GET", "automation", "PSO / BSSO automated emails: settings per program, which templates are on auto, and the latest planned / sent / held emails", async ({ db }) => autoOverview(db));
+  route("PUT", "automation/:program", "Save a program's session details {session_time, meeting_id, passcode, zoom_link, register_link, next_date, executive_name, executive_phone} (CRM admins)", async ({ db, params, body, caller }) => {
+    const me = await admin(caller); const p = program(params.program);
+    const vals = SETTING_FIELDS.map((k) => { const v = str(body[k], 300); return v == null ? null : v.trim() || null; });
+    for (const [i, k] of SETTING_FIELDS.entries()) if ((k === "zoom_link" || k === "register_link") && vals[i] && !/^https:\/\/[^\s]+$/.test(vals[i]!)) throw new HttpError(400, `${k === "zoom_link" ? "Zoom link" : "Registration link"} should start with https://`);
+    await db.query(`update session_auto_settings set ${SETTING_FIELDS.map((k, i) => `${k}=$${i + 2}`).join(",")}, updated_at=now(), updated_by=$${SETTING_FIELDS.length + 2} where program=$1`, [p, ...vals, me.id]);
+    return { ok: true };
+  });
+  route("POST", "automation/:program/switch", "Turn a program's automated emails on or off {enabled} (CRM admins). Mail still waits for the engine switch, the Send email approval and the mailbox password.", async ({ db, params, body, caller }) => {
+    const me = await admin(caller); const p = program(params.program);
+    await db.query("update session_auto_settings set enabled=$2, updated_at=now(), updated_by=$3 where program=$1", [p, body.enabled === true, me.id]);
+    return { ok: true, enabled: body.enabled === true };
+  });
+  route("POST", "automation/run", "Plan today's PSO / BSSO emails and check them {send:false} (dry run, nothing sent) or send what is due {send:true} (CRM admins)", async ({ db, body, caller }) => {
+    const me = caller.via === "admin" ? await sessionRole() : null;
+    if (!me || (me.role !== "admin" && me.role !== "manager")) throw new HttpError(403, "Only an admin or Marketing Manager can run this.");
+    if (body.send === true && me.role !== "admin") throw new HttpError(403, "Only a CRM admin can send.");
+    return autoRun(db, { dryRun: body.send !== true });
+  });
   route("GET", "inbox", "Replies inbox across the five mailboxes: newest replies, opt-outs, auto-replies and bounces found by the inbox checker (?kind=reply|opt_out|auto_reply|bounce&account=&q=&limit=)", async ({ db, query }) => {
     const kind = str(query.get("kind"), 30) || null, account = str(query.get("account"), 30) || null, q = str(query.get("q"), 100) || null;
     const limit = Math.min(200, Math.max(1, int(query.get("limit"), 80)));

@@ -177,7 +177,7 @@ export const MM_PAGES: { id: string; label: string; icon: string; path: string }
   { id: "mm-campaigns", label: "Campaigns", icon: "megaphone", path: "/campaigns" },
   { id: "mm-leads", label: "Leads", icon: "list", path: "/leads" },
   { id: "mm-templates", label: "Email templates", icon: "note", path: "/templates" },
-  { id: "mm-library", label: "Template library", icon: "layers", path: "/library" },
+  { id: "mm-automation", label: "PSO / BSSO automation", icon: "spark", path: "/automation" },
   { id: "mm-accounts", label: "Sending accounts", icon: "key", path: "/accounts" },
   { id: "mm-social", label: "Social", icon: "users", path: "/social" },
   { id: "mm-tracker", label: "Tracker", icon: "trend", path: "/batches" },

@@ -1,6 +1,7 @@
 "use client";
 import Link from "@mm/lib/nav-link";
-import { useRouter } from "@mm/lib/nav";
+import { useRouter, useSearchParams } from "@mm/lib/nav";
+import { LibraryPage } from "@mm/components/library";
 import { useEffect, useMemo, useState } from "react";
 import { api, ist, uid, useApi , useConfig } from "@mm/lib/client";
 import { applyMerge, blocksToHtml, copyWarnings, mergeFields, type Block } from "@mm/lib/email-render";
@@ -11,7 +12,21 @@ import { Icon } from "@mm/components/ui";
 
 type Tpl = { id: string; name: string; subject: string; mode: "blocks" | "html"; blocks: Block[]; html: string; updated_at: string };
 
+// One place for templates: "Your templates" (write and edit designs) and "Template library" (the ready emails
+// for every Productivity Shastra and Business Scale-Up Shastra stage, with their auto switches).
 export function TemplatesPage() {
+  const sp = useSearchParams();
+  const router = useRouter();
+  const tab = sp.get("tab") === "library" ? "library" : "mine";
+  const tabs = <div className="lib-tabs" role="tablist" aria-label="Templates">
+    <button role="tab" aria-selected={tab === "mine"} className={tab === "mine" ? "on" : ""} onClick={() => router.push("/templates")}>Your templates</button>
+    <button role="tab" aria-selected={tab === "library"} className={tab === "library" ? "on" : ""} onClick={() => router.push("/templates?tab=library")}>Template library</button>
+  </div>;
+  if (tab === "library") return <>{tabs}<LibraryPage embedded /></>;
+  return <>{tabs}<MyTemplates /></>;
+}
+
+function MyTemplates() {
   const { data, error } = useApi<Tpl[]>("templates");
   const router = useRouter();
   const create = async () => { const r = await api<{ id: string }>("templates", { body: { name: "Untitled template", subject: "", mode: "blocks", blocks: [] } }); router.push("/templates/" + r.id); };

@@ -5,6 +5,7 @@
 //   which reads each mailbox over IMAP once its app password is saved in Sending accounts. Read-only.
 // - LibraryPage (/library): the prepared emails (5 designs × 6 stages × 2 programs) and WhatsApp drafts, with
 //   the auto switch per template that CRM admins turn on or off.
+import Link from "@mm/lib/nav-link";
 import { useEffect, useMemo, useState } from "react";
 import { api, ist, useApi } from "@mm/lib/client";
 import { PageHeader, useMe } from "@mm/components/shell";
@@ -109,7 +110,7 @@ const WA_TEMPLATES = "/crm/marketing/wa-templates";
 const SAMPLE: Record<string, string> = { first_name: "Rahul", Date: "Saturday, 10 January", Time: "4:00 PM", Meeting_ID: "812 3456 7890", Passcode: "PS2026", Zoom_Link: "https://zoom.us/j/81234567890", Register_Link: "https://productivityshastra.com/register", Next_Date: "Saturday, 17 January", Executive_Name: "Priya", Executive_Phone: "+91 98200 00000", Industry_Proof_Line: "A jewellery exporter we worked with doubled turnover in two years.", Proof_Video_Name: "Jimit Jhaveri", Proof_Video_Link: "https://www.youtube.com/" };
 const sample = (html: string) => html.replace(/\{\{\s*([A-Za-z_]+)(?:\|([^}]*))?\s*\}\}/g, (_m, n: string, f?: string) => SAMPLE[n] ?? f ?? n);
 
-export function LibraryPage() {
+export function LibraryPage({ embedded }: { embedded?: boolean } = {}) {
   const me = useMe();
   const isAdmin = me?.role === "admin";
   const [program, setProgram] = useState<"PSO" | "BSS">("PSO");
@@ -138,7 +139,8 @@ export function LibraryPage() {
   };
 
   return <div className="lib">
-    <PageHeader title="Template library" description="Emails and WhatsApp messages for every stage of Productivity Shastra and Business Scale-Up Shastra, written to Manan sir's rules. Pick one when you email a lead from the CRM." />
+    {embedded ? <p className="lib-small">Ready emails and WhatsApp messages for every stage of Productivity Shastra and Business Scale-Up Shastra, written to Manan sir&apos;s rules. Pick one when you email a lead from the CRM.</p>
+      : <PageHeader title="Template library" description="Emails and WhatsApp messages for every stage of Productivity Shastra and Business Scale-Up Shastra, written to Manan sir's rules. Pick one when you email a lead from the CRM." />}
     <div className="lib-bar">
       <div className="lib-seg">{(["PSO", "BSS"] as const).map((p) => <button key={p} className={program === p ? "on" : ""} onClick={() => setProgram(p)}>{p === "PSO" ? "Productivity Shastra" : "Business Scale-Up Shastra"}</button>)}</div>
       <div className="lib-seg">{(["email", "whatsapp"] as const).map((c) => <button key={c} className={channel === c ? "on" : ""} onClick={() => setChannel(c)}>{c === "email" ? "Email" : "WhatsApp"}</button>)}</div>
@@ -147,7 +149,7 @@ export function LibraryPage() {
     </div>
     <div className="lib-auto-note">
       <Icon name="bolt" size={16} />
-      <span><b>Auto system.</b> {isAdmin ? "Turn a template on to pick it for its stage in the automatic sequence." : "Only CRM admins can turn templates on or off."} Nothing goes out to anyone until sending is switched on for Marketing Manager in Settings → Approvals.</span>
+      <span><b>Auto system.</b> {isAdmin ? "Turn a template on to use it for its stage in the PSO / BSSO automated emails." : "Only CRM admins can turn templates on or off."} Nothing goes out until the program&apos;s automation is on in <Link href="/automation">PSO / BSSO automation</Link>, along with Marketing Manager&apos;s sending switch.</span>
     </div>
     {msg && <div className="lib-note">{msg}</div>}
     {error && <div className="lib-note">{error}</div>}
