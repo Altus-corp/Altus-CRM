@@ -106,7 +106,7 @@ export async function engineStatus(db: Sql) {
     from enrollments e join campaigns c on c.id=e.campaign_id where e.engine`);
   const runs = await db.query("select id,started_at,finished_at,trigger,dry_run,processed,sent,skipped,failed,note from engine_runs order by id desc limit 10");
   const blockers: string[] = [];
-  if (!cfg.engine_enabled) blockers.push("Engine master switch is OFF (paused until switch-over from the Kartik sender)");
+  if (!cfg.engine_enabled) blockers.push("Engine master switch is OFF");
   if (!ap.allow_send) blockers.push('"Send email" approval is off');
   const warnings: string[] = [];
   if (cfg.tracking_enabled && !publicBase(cfg.tracking_base_url)) warnings.push(`Tracking base URL (${cfg.tracking_base_url}) is not publicly reachable, so emails go out WITHOUT open pixel / click tracking (links stay direct). Set tracking_base_url to the public https address to track.`);
@@ -184,7 +184,7 @@ export async function tick(db: Database, opts: { dryRun?: boolean; trigger?: str
           const a = await account(accId);
           if (!a) { await retry("sending account missing", new Date(Date.now() + 3600000)); break; }
           const accBlock = !a.secret_ciphertext ? "account has no stored credentials" : a.status !== "active" ? `account ${String(a.key)} is ${String(a.status)}` :
-            (a.managed_by_kartik || a.kind === "kartik") && !cfg.engine_allow_kartik_accounts ? `account ${String(a.key)} is still run by the Kartik sender` :
+            (a.managed_by_kartik || a.kind === "kartik") && !cfg.engine_allow_kartik_accounts ? `account ${String(a.key)} is still marked as Kartik-managed` :
             a.kind === "brevo" && !cfg.brevo_sending_enabled ? "Brevo sending is paused" : null;
           if (accBlock) { await retry(accBlock, new Date(Date.now() + 30 * 60000)); break; }
           if (Number(a.sent_today) >= Number(a.daily_cap)) { await retry(`daily cap ${String(a.daily_cap)} reached for ${String(a.key)}`, nextWindowOpen(cfg, new Date(istDayStartUtc().getTime() + 86400000))); break; }

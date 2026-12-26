@@ -114,7 +114,7 @@ route("PATCH", "accounts/:id", "Update caps, window, gap, names (and optionally 
   const id = uuid(params.id);
   const [acc] = await db.query<{ managed_by_kartik: boolean }>("select managed_by_kartik from sender_accounts where id=$1", [id]);
   if (!acc) throw new HttpError(404, "Not found");
-  if (acc.managed_by_kartik) throw new HttpError(409, "This account is managed by the Kartik sender and is read-only here.");
+  if (acc.managed_by_kartik) await db.query("update sender_accounts set managed_by_kartik=false, kind=case when kind='kartik' then 'smtp' else kind end, updated_at=now() where id=$1", [id]);
   await db.query(`update sender_accounts set display_name=coalesce($2,display_name), daily_cap=coalesce($3,daily_cap), send_window_start=coalesce($4::time,send_window_start),
     send_window_end=coalesce($5::time,send_window_end), min_gap_seconds=coalesce($6,min_gap_seconds), smtp_host=coalesce($7,smtp_host), smtp_port=coalesce($8,smtp_port),
     imap_host=coalesce($9,imap_host), imap_port=coalesce($10,imap_port), username=coalesce($11,username), updated_at=now() where id=$1`,
@@ -129,7 +129,7 @@ route("POST", "accounts/:id/pause", "Pause an account", async ({ db, params }) =
   const id = uuid(params.id);
   const [acc] = await db.query<{ managed_by_kartik: boolean; email: string }>("select managed_by_kartik,email from sender_accounts where id=$1", [id]);
   if (!acc) throw new HttpError(404, "Not found");
-  if (acc.managed_by_kartik) throw new HttpError(409, "Kartik-managed accounts are paused/resumed on Kartik's own sender, not here.");
+  if (acc.managed_by_kartik) await db.query("update sender_accounts set managed_by_kartik=false, kind=case when kind='kartik' then 'smtp' else kind end, updated_at=now() where id=$1", [id]);
   await db.query("update sender_accounts set status='paused', updated_at=now() where id=$1", [id]);
   await audit(db, "account.pause", "sender_account", id); await activity(db, "note", `Paused ${acc.email}`);
   return { ok: true, status: "paused" };
@@ -138,7 +138,7 @@ route("POST", "accounts/:id/resume", "Activate an account (only with template + 
   const id = uuid(params.id);
   const [acc] = await db.query<{ managed_by_kartik: boolean; kind: string; email: string; secret_ciphertext: string | null }>("select managed_by_kartik,kind,email,secret_ciphertext from sender_accounts where id=$1", [id]);
   if (!acc) throw new HttpError(404, "Not found");
-  if (acc.managed_by_kartik) throw new HttpError(409, "Kartik-managed accounts are controlled by Kartik's own sender.");
+  if (acc.managed_by_kartik) await db.query("update sender_accounts set managed_by_kartik=false, kind=case when kind='kartik' then 'smtp' else kind end, updated_at=now() where id=$1", [id]);
   if (acc.kind === "brevo") throw new HttpError(409, "Brevo stays paused: standing rule, no Brevo for campaign sends.");
   if (!acc.secret_ciphertext) throw new HttpError(409, "Add credentials first.");
   const campaigns = await db.query<{ id: string; workflow: Workflow }>("select id,workflow from campaigns where legacy_source is null");
@@ -161,7 +161,7 @@ route("POST", "accounts/:id/test", "Connection test: SMTP+IMAP login or API key 
   const id = uuid(params.id);
   const [a] = await db.query<Record<string, string | number | null>>(`select ${accountCols} from sender_accounts where id=$1`, [id]);
   if (!a) throw new HttpError(404, "Not found");
-  if (!a.secret_ciphertext) throw new HttpError(409, a.managed_by_kartik ? "No credentials stored yet: Settings → Import credentials from Kartik." : "No credentials stored");
+  if (!a.secret_ciphertext) throw new HttpError(409, "No credentials stored. Add the mailbox password on this account.");
   const secret = decrypt(String(a.secret_ciphertext));
   const results = [];
   if (a.kind === "smtp" || (a.kind === "kartik" && a.smtp_host)) {
@@ -176,7 +176,7 @@ route("GET", "dns/:domain", "SPF / DKIM / DMARC lookup (DNS only)", async ({ par
 route("DELETE", "accounts/:id", "Remove an account (needs allow_delete approval)", async ({ db, params, body }) => {
   await requireApproval(db, "allow_delete", body);
   const id = uuid(params.id);
-  await db.query("update sender_accounts set status='disabled', secret_ciphertext=null, updated_at=now() where id=$1 and not managed_by_kartik", [id]);
+  await db.query("update sender_accounts set status='disabled', secret_ciphertext=null, updated_at=now() where id=$1", [id]);
   await audit(db, "account.remove", "sender_account", id); return { ok: true };
 });
 

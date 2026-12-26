@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { configDefaults, configMeta, getConfig, saveConfig } from "@mm/lib/config";
 import { classify, getKeywords, saveKeywords } from "@mm/lib/reply-keywords";
 import { privileged } from "@mm/lib/api/auth";
+import { isMmHostedReadonly } from "@mm/lib/hosted";
 import { getLinkedContacts } from "@mm/lib/contact-links";
 import { HttpError, need, requireApproval, route, str, uuid, type Ctx } from "@mm/lib/api/v1";
 
@@ -94,7 +95,7 @@ export function registerRound2() {
     await audit(db, "contact.create", "contact", c.id); return c;
   });
   route("PATCH", "contacts/:id", "Edit a contact (same fields as create; attributes merge; tags replace). Online: admin only, also queued for Kartik.", async ({ db, params, body, caller, request }) => {
-    const hosted = (process.env.MM_HOSTED ?? "1") === "1";
+    const hosted = isMmHostedReadonly();
     if (hosted && !privileged(caller)) throw new HttpError(403, "Only an admin can edit contacts online.");
     const id = uuid(params.id); const defs = await attrDefs(db);
     const sets: string[] = []; const v: unknown[] = [id];

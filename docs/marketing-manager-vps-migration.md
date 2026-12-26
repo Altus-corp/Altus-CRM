@@ -118,7 +118,7 @@ Do not make new values for the keys marked "same value".
 | `APP_URL` | The site's own address, e.g. `https://crm.altuscorp.in` | Used inside emails: video pictures, "See all their stories" links, open tracking. Wrong value means broken pictures in sent emails |
 | `INBOX_CHECK_TOKEN` | Lets the inbox checker post replies | Only if the inbox check is used |
 | `MM_SOURCE_DATABASE_URL` | The old stand-alone MM database (Neon) | Only for Settings → Data sync. Can stay as is |
-| `MM_HOSTED` | Leave unset (defaults to on) | |
+| `MM_HOSTED` | Leave unset. The CRM copy is the live control plane. Set `MM_HOSTED=1` only for a leftover read-only online view. | |
 | `GEMINI_API_KEY` | Altus agent fallback model | Optional |
 | CRM keys | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, service role key, SMTP and others | Point the Supabase ones at the new Supabase |
 
@@ -129,7 +129,7 @@ scheduled tasks (or system cron) that call each one with the header `Authorizati
 
 | Path | How often | What it does |
 | --- | --- | --- |
-| `/api/cron/scheduled-emails` | every 5 minutes | Sends scheduled lead emails, runs the PSO / BSSO automated emails (each has its own off switch), and scores "what to send next" sends so the picks learn |
+| `/api/cron/scheduled-emails` | every 5 minutes | Sends scheduled lead emails, runs the PSO / BSSO automated emails (each has its own off switch), runs a Marketing Manager engine tick when the engine is on, and scores "what to send next" sends so the picks learn |
 | `/api/cron/lead-round-robin`, `lead-source-sync`, `lead-stage-transitions`, `invite-again-reminders`, `reporting-setup`, `google-meet-recordings`, `whatsapp-campaigns`, `whatsapp-template-sync` | as they run today | The CRM's own jobs (see each route file under `app/api/cron/`) |
 | `/marketing-manager/api/internal/inbox-check` | every 10 minutes | Reads replies in the five mailboxes (header `x-mm-inbox-token: $INBOX_CHECK_TOKEN`) |
 | `/marketing-manager/api/internal/session-auto` | optional | Same as the PSO / BSSO part of `scheduled-emails`; `?dry=1` checks without sending |

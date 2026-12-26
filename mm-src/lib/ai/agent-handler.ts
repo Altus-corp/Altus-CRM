@@ -12,6 +12,7 @@ import { buildCrmTools, CRM_TOOL_NOTE } from "@mm/lib/ai/crm-tools";
 import { executeConfirmedAction as executeCrmChange, type PendingAction as CrmPendingAction } from "@/app/lib/ai/write-tools";
 import type { AssistantScope } from "@/app/lib/ai/scope";
 import type { AppRole } from "@/app/lib/roles";
+import { isMmHostedReadonly } from "@mm/lib/hosted";
 
 // The one Altus agent, for Altus CRM and Marketing Manager. Someone with a Marketing Manager role
 // (admin, marketing manager, marketing executive) gets Marketing Manager's tools and the CRM's; everyone else
@@ -19,7 +20,7 @@ import type { AppRole } from "@/app/lib/roles";
 
 
 // Online (Vercel) copy. Admins can add, edit and update through the assistant; others can only look things up.
-const HOSTED = (process.env.MM_HOSTED ?? "1") === "1";
+const HOSTED = isMmHostedReadonly();
 const READ_TOOLS = new Set([
   "getRecentReplies", "getEmailLogs", "getBouncesAndDoNotSend", "getUpcomingCalendarEvents", "getScheduledPosts",
   "getWhatsAppConversationHistory", "searchContacts", "listEmailTemplates", "listCampaigns", "listAppActions", "callApp", "openPage", "appGuide",
@@ -40,7 +41,7 @@ Getting around the app:
 - Use appGuide before a task you are unsure of (how a feature works, which action to use, which fields it takes). Do not guess endpoints or fields.
 - For dashboards use buildDashboard: it checks every metric and widget type, lays the widgets out and opens the dashboard.`;
 const HOSTED_NOTE = `
-Marketing Manager runs inside Altus CRM: its contacts are the CRM's own leads (same people, same ids). Email sending is switched off inside the CRM for now, so if a send is asked for, say it is not available yet.`;
+Marketing Manager runs inside Altus CRM: its contacts are the CRM's own leads (same people, same ids). Sending still needs the Send email approval, the engine switch where it applies, and the user's Allow.`;
 const READONLY_NOTE = `
 This user can only look things up through you online. If they ask for a change, say an admin needs to make it.`;
 

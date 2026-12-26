@@ -45,7 +45,7 @@ export function SettingsPage({ isAdmin = false }: { isAdmin?: boolean }) {
           {appr.data && (Object.keys(appr.data) as (keyof Appr)[]).map((k) => <label key={k} className="row between" style={{ padding: "6px 0", borderTop: "1px solid var(--mm-line-2)" }}>
             <span><b>{{ allow_send: "Send email", allow_publish: "Publish social posts", allow_delete: "Delete data" }[k]}</b></span>
             <button className={"btn btn-sm " + (appr.data![k] ? "btn-gold" : "")} onClick={() => toggle(k)}>{appr.data![k] ? "On" : "Off"}</button></label>)}
-          <div className="notice">Direct sending is built in (Email → Sending). It stays paused until you switch it on, so the Kartik sender keeps doing the real sending until switch-over.</div>
+          <div className="notice">Direct sending is built in (Email → Sending). It stays paused until you switch it on. The scheduled job then sends due campaign emails.</div>
         </div>
         </>}
         {sec === "sync" && <>

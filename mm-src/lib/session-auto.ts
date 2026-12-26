@@ -125,7 +125,7 @@ export async function send(db: Database, opts: { dryRun?: boolean; limit?: numbe
     if (gate && !dry) { await hold(d, gate); continue; }
     const a = await account(s.sender_account_key);
     const accBlock = !a ? `sending account ${s.sender_account_key} not found` : !a.secret_ciphertext ? `${String(a.email)} has no app password yet` : a.status !== "active" ? `${String(a.email)} is ${String(a.status)}` :
-      (a.managed_by_kartik || a.kind === "kartik") && !cfg.engine_allow_kartik_accounts ? `${String(a.email)} is still run by Kartik` : Number(a.sent_today) >= Number(a.daily_cap) ? `daily cap reached for ${String(a.email)}` : null;
+      (a.managed_by_kartik || a.kind === "kartik") && !cfg.engine_allow_kartik_accounts ? `${String(a.email)} is still marked as Kartik-managed` : Number(a.sent_today) >= Number(a.daily_cap) ? `daily cap reached for ${String(a.email)}` : null;
     const reasons = await checkRecipient(db, d.email);
     if (reasons.length) { out.push({ id: d.id, email: d.email, program: d.program, stage: d.stage, result: "skipped: " + reasons[0].label }); if (!dry) await db.query("update session_auto_sends set status='skipped', reason=$2, updated_at=now() where id=$1", [d.id, reasons[0].label]); continue; }
     if (!d.html || !d.subject) { await hold(d, "the template has no subject or design"); continue; }

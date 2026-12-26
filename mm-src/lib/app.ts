@@ -8,10 +8,8 @@ export const KARTIK_KEYS = ["altus", "unleashed", "ps", "bss"];
 export async function appDb(): Promise<Database> {
   const db = database();
   scope.mmReady ??= (async () => {
-    // Online copy: the schema is migrated once from Kartik/box; skip per-cold-start migrations and seeding.
-    if ((process.env.MM_HOSTED ?? "1") === "1") return;
+    // Schema is applied by the CRM's Supabase migrations. Do not re-mark mailboxes as Kartik-managed.
     await db.migrate();
-    await ensureKartikAccounts(db);
   })().catch((error) => { scope.mmReady = undefined; throw error; });
   await scope.mmReady;
   return db;
@@ -20,8 +18,6 @@ export async function appDb(): Promise<Database> {
 export async function ensureKartikAccounts(db: Sql) {
   const [row] = await db.query<{ n: number }>("select count(*)::int n from sender_accounts where key = any($1)", [KARTIK_KEYS]);
   if (!row || row.n < 4) await seedSenders(db);
-  await db.query(`update sender_accounts set kind='kartik', managed_by_kartik=true,
-    note=coalesce(note,'Managed by Kartik sender. Read-only here; no credentials stored.') where key = any($1)`, [KARTIK_KEYS]);
 }
 
 // ---------- encryption (AES-256-GCM, key in .env.local) ----------

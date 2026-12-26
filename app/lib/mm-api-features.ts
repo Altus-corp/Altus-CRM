@@ -1,7 +1,7 @@
 // Marketing Manager features a CRM API key can subscribe to (Admin → CRM Marketplace · API), next to the CRM's own
 // lead services. A key's `subscriptions` holds { [feature]: { read, write } } for both; Marketing Manager's API
 // (/marketing-manager/api/v1/*, mm-src/lib/api/v1.ts) checks the feature for each call: GET needs read, anything
-// else needs write. Email sending stays off inside the CRM whatever a key allows (mm-src/lib/guard.ts).
+// else needs write. Sending still needs the route's approval switch plus approve:true.
 
 export const mmFeatures = [
   { id: "mm_campaigns", label: "Campaigns", description: "Campaigns, sequences, segments, sending engine status" },

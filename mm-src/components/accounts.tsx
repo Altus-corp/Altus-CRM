@@ -11,11 +11,12 @@ type Acc = { id: string; key: string; email: string; display_name: string; kind:
   note: string | null; last_test: { check?: string; kind?: string; ok: boolean; message?: string } | { check?: string; kind?: string; ok: boolean; message?: string }[] | null; sent_today: number };
 type Dns = { domain: string; spf: { found: boolean; record: string | null; status: string }; dmarc: { found: boolean; record: string | null; policy: string | null; status: string }; dkim: { found: string[]; note: string } };
 
-const kindPill = (a: Acc) => a.managed_by_kartik ? <span className="pill pill-blue">Managed by Kartik sender</span> : a.kind === "smtp" ? <span className="pill pill-green">SMTP + IMAP</span> : a.kind === "brevo" ? <span className="pill pill-red">Brevo</span> : <span className="pill pill-purple">Resend</span>;
+const kindPill = (a: Acc) => a.kind === "smtp" || a.kind === "kartik" ? <span className="pill pill-green">SMTP + IMAP</span> : a.kind === "brevo" ? <span className="pill pill-red">Brevo</span> : <span className="pill pill-purple">Resend</span>;
 
 export function AccountsPage() {
   const { data, error, reload } = useApi<Acc[]>("accounts", [], 30000);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Acc | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [dns, setDns] = useState<Record<string, Dns | string>>({});
   const [msg, setMsg] = useState<Record<string, string>>({});
@@ -35,7 +36,6 @@ export function AccountsPage() {
   };
   return <>
     <PageHeader title="Sending accounts" description="Connect SMTP mailboxes, Resend or Brevo. Every new account starts paused.">
-      <button className="btn" onClick={async () => { try { const r = await api<{ accounts: Record<string, boolean>; integrations: { found: string[]; missing: string[] } }>("admin/import-credentials", { body: {} }); setMsg((m) => ({ ...m, _top: `Credentials stored for: ${Object.entries(r.accounts).filter(([, v]) => v).map(([k]) => k).join(", ") || "none"}. Keys found: ${r.integrations.found.join(", ") || "none"}; missing: ${r.integrations.missing.join(", ") || "none"}.` })); reload(); } catch (e) { setMsg((m) => ({ ...m, _top: (e as Error).message })); } }}>Import credentials from Kartik</button>
       <button className="btn btn-primary" onClick={() => setAdding(true)}><Icon name="plus" size={15} /> Add account</button>
     </PageHeader>
     {msg._top && <div className="notice green">{msg._top}</div>}
@@ -44,16 +44,15 @@ export function AccountsPage() {
     <div className="grid-2">
       {(data ?? []).map((a) => { const d = dns[a.id]; return <div key={a.id} className="card stack">
         <div className="row between"><div><h3>{a.display_name || a.email}</h3><span className="muted small">{a.email}</span></div>
-          <div className="row">{kindPill(a)}{a.managed_by_kartik ? <span className="pill pill-green">sends on Kartik</span> : <span className={"pill " + (a.status === "active" ? "pill-green" : "pill-amber")}>{a.status}</span>}</div></div>
+          <div className="row">{kindPill(a)}<span className={"pill " + (a.status === "active" ? "pill-green" : "pill-amber")}>{a.status}</span></div></div>
         <div className="grid-4 small">
           <div><div className="muted">Daily cap</div><b>{fmt(a.daily_cap)}</b></div>
           <div><div className="muted">Sent today</div><b><DrillNum spec={{ metric: "sent", unit: "events", account: a.key, date: todayIst() }} opts={{ title: (a.display_name || a.key) + " · sent today", expected: a.sent_today }}>{fmt(a.sent_today)}</DrillNum></b></div>
           <div><div className="muted">Window (IST)</div><b>{a.send_window_start?.slice(0, 5)}–{a.send_window_end?.slice(0, 5)}</b></div>
           <div><div className="muted">Gap</div><b>{a.min_gap_seconds}s</b></div>
         </div>
-        {a.managed_by_kartik && <div className="small muted">{a.has_secret ? <>Credentials stored encrypted (read from Kartik’s .send_env) · SMTP {a.smtp_host}:{a.smtp_port} · IMAP {a.imap_host}</> : "No credentials stored yet. Use “Import credentials from Kartik” above."}</div>}
-        {a.direct_send && <div className="notice green small">One-off contact emails are allowed from this account (campaigns still run on {a.managed_by_kartik ? "Kartik" : "their own workflow"}).</div>}
-        {a.kind === "smtp" && !a.managed_by_kartik && <div className="small muted">SMTP {a.smtp_host}:{a.smtp_port} · IMAP {a.imap_host ?? "—"} · user {a.username} · password ••••{a.secret_last4}</div>}
+        {a.direct_send && <div className="notice green small">One-off contact emails are allowed from this account.</div>}
+        {(a.kind === "smtp" || a.kind === "kartik") && <div className="small muted">SMTP {a.smtp_host}:{a.smtp_port} · IMAP {a.imap_host ?? "—"} · user {a.username} · password {a.has_secret ? "••••" + (a.secret_last4 ?? "") : "not stored"}</div>}
         {(a.kind === "brevo" || a.kind === "resend") && <div className="small muted">API key ••••{a.secret_last4} (encrypted)</div>}
         {a.note && <div className={"notice" + (a.kind === "brevo" ? " red" : "")}>{a.note}</div>}
         {msg[a.id] && <div className="notice green" style={{ whiteSpace: "pre-wrap" }}>{msg[a.id]}</div>}
@@ -65,19 +64,21 @@ export function AccountsPage() {
           {!d.dkim.found.length && <div className="muted">{d.dkim.note}</div>}</div>}
         {typeof d === "string" && d && <div className="small muted">{d}</div>}
         <div className="row">
-          <button className="btn btn-sm" disabled={!!busy} onClick={() => act(a, "test")}>{busy === a.id + "test" ? "Testing…" : a.kind === "smtp" || (a.managed_by_kartik && a.has_secret) ? "Check SMTP/IMAP login" : a.managed_by_kartik ? "Check" : "Check API key"}</button>
+          <button className="btn btn-sm" disabled={!!busy} onClick={() => act(a, "test")}>{busy === a.id + "test" ? "Testing…" : a.kind === "smtp" || a.kind === "kartik" ? "Check SMTP/IMAP login" : "Check API key"}</button>
           <button className="btn btn-sm" onClick={() => lookup(a)}>SPF / DKIM / DMARC</button>
+          <button className="btn btn-sm" onClick={() => setEditing(a)}>Edit</button>
           {a.has_secret && a.kind !== "brevo" && <button className="btn btn-sm" onClick={async () => {
             if (!a.direct_send && !confirm(`Allow one-off contact emails from ${a.email}? Each send still needs the send approval and your confirmation.`)) return;
             try { await api("accounts/" + a.id + "/direct-send", { body: { enabled: !a.direct_send, approve: true } }); reload(); } catch (e) { setMsg((m) => ({ ...m, [a.id]: (e as Error).message })); }
           }}>{a.direct_send ? "Stop one-off emails" : "Allow one-off emails…"}</button>}
-          {!a.managed_by_kartik && (a.status === "active" ? <button className="btn btn-sm" onClick={() => act(a, "pause")}>Pause</button>
-            : a.kind !== "brevo" && <button className="btn btn-sm btn-primary" onClick={() => act(a, "resume")}>Activate…</button>)}
+          {a.status === "active" ? <button className="btn btn-sm" onClick={() => act(a, "pause")}>Pause</button>
+            : a.kind !== "brevo" && <button className="btn btn-sm btn-primary" onClick={() => act(a, "resume")}>Activate…</button>}
         </div>
       </div>; })}
     </div>
     {data && data.length === 0 && <div className="card"><div className="empty">No sending accounts yet.</div></div>}
     {adding && <AddAccount onClose={() => { setAdding(false); reload(); }} />}
+    {editing && <EditAccount account={editing} onClose={() => { setEditing(null); reload(); }} />}
   </>;
 }
 
@@ -123,5 +124,34 @@ function AddAccount({ onClose }: { onClose: () => void }) {
     </div>
     {err && <div className="notice red">{err}</div>}
     <div className="row" style={{ justifyContent: "flex-end" }}><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={!f.email || !f.secret} onClick={save}>Save (paused)</button></div>
+  </div></div>;
+}
+
+function EditAccount({ account, onClose }: { account: Acc; onClose: () => void }) {
+  const [f, setF] = useState({ display_name: account.display_name ?? "", smtp_host: account.smtp_host ?? "", smtp_port: account.smtp_port ?? 587, imap_host: account.imap_host ?? "", username: account.username ?? account.email, secret: "", daily_cap: account.daily_cap, window_start: account.send_window_start?.slice(0, 5) ?? "11:30", window_end: account.send_window_end?.slice(0, 5) ?? "19:30", min_gap_seconds: account.min_gap_seconds });
+  const [err, setErr] = useState<string>();
+  const set = (k: string, v: string | number) => setF((x) => ({ ...x, [k]: v }));
+  const save = async () => { try { await api("accounts/" + account.id, { method: "PATCH", body: { ...f, secret: f.secret || undefined } }); onClose(); } catch (e) { setErr((e as Error).message); } };
+  return <div className="modal-back" onClick={onClose}><div className="modal" onClick={(e) => e.stopPropagation()}>
+    <h2>Edit {account.email}</h2>
+    <div className="grid-2">
+      <label className="field">Display name<input value={f.display_name} onChange={(e) => set("display_name", e.target.value)} /></label>
+      <label className="field">Username<input value={f.username} onChange={(e) => set("username", e.target.value)} /></label>
+    </div>
+    {(account.kind === "smtp" || account.kind === "kartik") && <div className="grid-3">
+      <label className="field">SMTP host<input value={f.smtp_host} onChange={(e) => set("smtp_host", e.target.value)} /></label>
+      <label className="field">Port<input type="number" value={f.smtp_port} onChange={(e) => set("smtp_port", Number(e.target.value))} /></label>
+      <label className="field">IMAP host<input value={f.imap_host} onChange={(e) => set("imap_host", e.target.value)} /></label>
+    </div>}
+    <label className="field">New app password / API key (leave blank to keep the stored one)<input type="password" autoComplete="new-password" value={f.secret} onChange={(e) => set("secret", e.target.value)} />
+      <small>Encrypted at rest (AES-256-GCM). Never shown again.</small></label>
+    <div className="grid-4">
+      <label className="field">Daily cap<input type="number" value={f.daily_cap} onChange={(e) => set("daily_cap", Number(e.target.value))} /></label>
+      <label className="field">Window start<input type="time" value={f.window_start} onChange={(e) => set("window_start", e.target.value)} /></label>
+      <label className="field">Window end<input type="time" value={f.window_end} onChange={(e) => set("window_end", e.target.value)} /></label>
+      <label className="field">Gap (sec)<input type="number" value={f.min_gap_seconds} onChange={(e) => set("min_gap_seconds", Number(e.target.value))} /></label>
+    </div>
+    {err && <div className="notice red">{err}</div>}
+    <div className="row" style={{ justifyContent: "flex-end" }}><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={save}>Save changes</button></div>
   </div></div>;
 }

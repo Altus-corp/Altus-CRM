@@ -291,7 +291,7 @@ function openapi() {
       responses: { "200": { description: "OK (JSON)" }, "401": { description: "Missing/invalid key" }, "403": { description: "Approval off or approve:true missing" } },
     };
   }
-  return { openapi: "3.1.0", info: { title: "Marketing Manager API", version: "1.4.0", description: "Every resource in Marketing Manager. Auth: Authorization: Bearer <CRM API key> (made in the CRM: Admin → CRM Marketplace · API; the key needs read access to a feature for GET and write access for anything else) or a CRM sign-in. Email sending is off inside the CRM. Writes that send, publish or delete need the matching approval switch plus approve:true in the body." },
+  return { openapi: "3.1.0", info: { title: "Marketing Manager API", version: "1.4.0", description: "Every resource in Marketing Manager. Auth: Authorization: Bearer <CRM API key> (made in the CRM: Admin → CRM Marketplace · API; the key needs read access to a feature for GET and write access for anything else) or a CRM sign-in. Writes that send, publish or delete need the matching approval switch plus approve:true in the body." },
     servers: [{ url: "/" }], components: { securitySchemes: { bearer: { type: "http", scheme: "bearer" }, basic: { type: "http", scheme: "basic" } } }, paths };
 }
 
