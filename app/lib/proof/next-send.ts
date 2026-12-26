@@ -163,7 +163,9 @@ export function planFor(f: LeadFacts, lib: Library, sentBefore: { asset_ids: num
 
 // ---------- rendering ----------
 const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-export const appBase = () => ((process.env.APP_URL ?? "").trim().replace(/^APP_URL=/i, "").trim() || "https://crm.altuscorp.in").replace(/\/+$/, "");
+// On a preview build the files under /proof only exist on that preview, so point there.
+const previewBase = () => process.env.VERCEL_ENV === "preview" && process.env.VERCEL_BRANCH_URL ? `https://${process.env.VERCEL_BRANCH_URL}` : "";
+export const appBase = () => (previewBase() || (process.env.APP_URL ?? "").trim().replace(/^APP_URL=/i, "").trim() || "https://crm.altuscorp.in").replace(/\/+$/, "");
 const ytId = (link?: string | null) => (link ?? "").match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([A-Za-z0-9_-]{11})/)?.[1] ?? "";
 export const newSendToken = () => randomBytes(9).toString("base64url");
 
