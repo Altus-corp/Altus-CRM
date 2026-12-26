@@ -178,6 +178,7 @@ export const MM_PAGES: { id: string; label: string; icon: string; path: string }
   { id: "mm-leads", label: "Leads", icon: "list", path: "/leads" },
   { id: "mm-templates", label: "Email templates", icon: "note", path: "/templates" },
   { id: "mm-automation", label: "PSO / BSSO automation", icon: "spark", path: "/automation" },
+  { id: "mm-proof", label: "Proof & what to send", icon: "trophy", path: "/proof" },
   { id: "mm-accounts", label: "Sending accounts", icon: "key", path: "/accounts" },
   { id: "mm-social", label: "Social", icon: "users", path: "/social" },
   { id: "mm-tracker", label: "Tracker", icon: "trend", path: "/batches" },

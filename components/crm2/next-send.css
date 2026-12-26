@@ -1,0 +1,50 @@
+/* "What to send" window and the after-call card: cream, gold and green, like Marketing Manager. */
+.ns-back { position: fixed; inset: 0; background: rgba(22, 37, 28, .38); z-index: 120; display: flex; align-items: center; justify-content: center; padding: 18px; }
+.ns { --ns-green: #1F6B45; --ns-gold: #C9A227; --ns-cream: #FAF6EC; --ns-line: #E6DCC3; --ns-ink: #22302A; --ns-muted: #6B7A70;
+  width: min(1180px, 100%); max-height: calc(100vh - 36px); overflow: auto; background: var(--ns-cream); border-radius: 18px; border-top: 4px solid var(--ns-gold);
+  box-shadow: 0 24px 70px rgba(22, 37, 28, .28); color: var(--ns-ink); display: flex; flex-direction: column; }
+.ns-head { display: flex; align-items: center; gap: 12px; padding: 16px 18px 12px; border-bottom: 1px solid var(--ns-line); position: sticky; top: 0; background: var(--ns-cream); z-index: 2; }
+.ns-head b { font-size: 16px; display: block; }
+.ns-sit { display: inline-flex; flex-direction: column; margin-top: 4px; font-size: 12.5px; font-weight: 700; color: var(--ns-green); }
+.ns-sit small { font-weight: 400; color: var(--ns-muted); }
+.ns-sit.stop { color: #8A6D1A; }
+.ns-sp { flex: 1; }
+.ns-seg { display: inline-flex; background: #fff; border: 1px solid var(--ns-line); border-radius: 999px; padding: 3px; }
+.ns-seg button { border: 0; background: none; padding: 7px 14px; border-radius: 999px; font: inherit; font-size: 13px; cursor: pointer; color: var(--ns-ink); display: inline-flex; gap: 6px; align-items: center; }
+.ns-seg button.on { background: var(--ns-green); color: #fff; }
+.ns-x { border: 0; background: none; cursor: pointer; padding: 6px; border-radius: 8px; color: var(--ns-muted); }
+.ns-x:hover { background: #fff; }
+.ns-body { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); gap: 18px; padding: 16px 18px 18px; align-items: start; }
+.ns-right { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 76px; }
+.ns-h { font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: #8A6D1A; font-weight: 700; margin-top: 4px; }
+.ns-msgs { display: flex; flex-direction: column; gap: 6px; }
+.ns-msg { text-align: left; border: 1px solid var(--ns-line); background: #fff; border-radius: 12px; padding: 10px 12px; cursor: pointer; font: inherit; color: inherit; display: flex; flex-direction: column; gap: 2px; }
+.ns-msg.on { border-color: var(--ns-green); box-shadow: 0 0 0 2px rgba(31, 107, 69, .15); }
+.ns-msg-t { font-weight: 700; font-size: 13.5px; display: flex; gap: 8px; align-items: center; }
+.ns-msg-t em { font-style: normal; font-size: 11px; background: #F2EBD8; color: #8A6D1A; border-radius: 999px; padding: 2px 8px; }
+.ns-msg-s { font-size: 12.5px; color: var(--ns-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-proof { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ns-pf { display: flex; flex-direction: column; border: 1px solid var(--ns-line); background: #fff; border-radius: 12px; overflow: hidden; cursor: pointer; position: relative; opacity: .55; }
+.ns-pf.on { opacity: 1; border-color: var(--ns-green); }
+.ns-pf input { position: absolute; top: 6px; left: 6px; accent-color: var(--ns-green); }
+.ns-pf img { width: 100%; height: 86px; object-fit: cover; object-position: top; display: block; background: #F2EBD8; }
+.ns-pf-ph { height: 86px; display: flex; align-items: center; justify-content: center; background: var(--ns-green); color: #fff; }
+.ns-pf-c { padding: 6px 8px; display: flex; flex-direction: column; font-size: 12px; }
+.ns-pf-c small { color: var(--ns-muted); }
+.ns-note { font-size: 12.5px; color: var(--ns-muted); margin: 0; padding: 0 18px; }
+.ns-right .ns-note { padding: 0; }
+.ns-act { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.ns-btn { border: 0; background: var(--ns-green); color: #fff; border-radius: 999px; padding: 11px 20px; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; display: inline-flex; gap: 8px; align-items: center; }
+.ns-btn:disabled { opacity: .5; cursor: default; }
+.ns-btn.sm { padding: 7px 12px; font-size: 12.5px; }
+.ns-link { border: 0; background: none; color: var(--ns-green); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; padding: 4px; }
+.ns-done { margin: 16px 18px; padding: 14px 16px; border-radius: 12px; background: #E7F1EA; color: var(--ns-green); font-weight: 700; display: flex; gap: 8px; align-items: center; }
+.ns-wa { background: #EFE7D6; border-radius: 14px; padding: 16px; }
+.ns-wa-bubble { background: #DCF2DC; border-radius: 12px 12px 12px 2px; padding: 4px; max-width: 520px; box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+.ns-wa-bubble textarea { width: 100%; border: 0; background: transparent; font: inherit; font-size: 14px; line-height: 1.5; resize: vertical; padding: 8px 10px; color: var(--ns-ink); outline: none; }
+.ns-card { position: fixed; right: 18px; bottom: 18px; z-index: 110; width: min(380px, calc(100vw - 36px)); background: #FAF6EC; border: 1px solid #E6DCC3; border-left: 4px solid #C9A227;
+  border-radius: 14px; box-shadow: 0 14px 40px rgba(22, 37, 28, .22); padding: 14px; display: flex; flex-direction: column; gap: 10px; color: #22302A; }
+.ns-card b { display: block; font-size: 14px; }
+.ns-card span { font-size: 12.5px; color: #6B7A70; }
+.ns-card-a { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 900px) { .ns-body { grid-template-columns: 1fr; } .ns-right { position: static; } .ns-head { flex-wrap: wrap; } }

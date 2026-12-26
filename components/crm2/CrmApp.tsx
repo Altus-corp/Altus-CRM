@@ -20,6 +20,7 @@ import { applyFilters, assignableOpts, canAssignOwner, leadFilters, ownerOpts, t
 import { BulkImportLeadsDialog } from "@/components/leads/admin-lead-import";
 import { displayProductCode } from "@/app/lib/product-display";
 import { SignatureMenuItem } from "@/components/dashboard/signature-menu-item";
+import { NextSendHost } from "./NextSend";
 import { Avatar, Icon, Pill, Popover, PortalCtx, TableSkeleton, ToastHost, Win, cap, fmt, toneStyle, usePop, useToast } from "./ui";
 import { CardReviewStep, CardUploadStep, useCardScanState, type ScannedFields } from "./VisitingCardScan";
 
@@ -118,6 +119,7 @@ function Shell({ initial, initialRoute }: { initial: Workspace; initialRoute: Ro
             are kept), or full screen; see LeadWindow. */}
         <div className="crm-pagebody">{ws.full === false && !isLiteRoute(route.module, route.page) ? <WorkspaceSkeleton /> : isDash ? <DashArea key={dashId} dashId={dashId} lockDash={mod.id !== "dashboards"} onList={(t, r) => setListWin({ title: t, rows: r })} /> : <PageBody mod={mod.id} page={route.page} />}</div>
         {lead && <LeadWindow row={lead.row} list={lead.list} onClose={closeLead} onNav={(row) => setLead({ row, list: lead.list })} />}
+        <NextSendHost />
       </main></div>
     <nav className="mnav">{mobileTabs(role).map(([m, p, ic, l]) => <button key={l} className={route.module === m && (!p || route.page === p) ? "on" : ""} onClick={() => (m === "more" ? setSheet("modules") : go({ module: m, page: p || undefined }))}><Icon n={ic} s="l" />{l}</button>)}</nav>
     {canAddLead && <button className="fab" onClick={() => setAddMode("choose")}><Icon n="plus" /></button>}

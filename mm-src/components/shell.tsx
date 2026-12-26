@@ -21,8 +21,8 @@ type Alert = { id: number; kind: string; severity: string; account: string | nul
 type Mod = { key: string; label: string; icon: IconName; href: string; match: string[]; sub?: { href: string; label: string }[] };
 const modules: Mod[] = [
   { key: "home", label: "Home", icon: "dashboard", href: "/", match: ["/", "/activity", "/dashboards"], sub: [{ href: "/", label: "Overview" }, { href: "/activity", label: "Live activity" }, { href: "/dashboards", label: "Dashboards" }] },
-  { key: "email", label: "Email", icon: "mail", href: "/campaigns", match: ["/campaigns", "/templates", "/library", "/automation", "/inbox", "/contacts", "/leads", "/accounts", "/sending"], sub: [
-    { href: "/campaigns", label: "Campaigns" }, { href: "/inbox", label: "Inbox" }, { href: "/sending", label: "Sending" }, { href: "/templates", label: "Templates" }, { href: "/automation", label: "PSO / BSSO automation" }, { href: "/leads", label: "Leads" }, { href: "/accounts", label: "Sending accounts" }] },
+  { key: "email", label: "Email", icon: "mail", href: "/campaigns", match: ["/campaigns", "/templates", "/library", "/automation", "/proof", "/inbox", "/contacts", "/leads", "/accounts", "/sending"], sub: [
+    { href: "/campaigns", label: "Campaigns" }, { href: "/inbox", label: "Inbox" }, { href: "/sending", label: "Sending" }, { href: "/templates", label: "Templates" }, { href: "/automation", label: "PSO / BSSO automation" }, { href: "/proof", label: "Proof & what to send" }, { href: "/leads", label: "Leads" }, { href: "/accounts", label: "Sending accounts" }] },
   { key: "social", label: "Social", icon: "share", href: "/social", match: ["/social"], sub: [
     { href: "/social?tab=compose", label: "Compose" }, { href: "/social?tab=queue", label: "Buffer posts" }, { href: "/social?tab=sent", label: "Sent" }, { href: "/social?tab=reports", label: "Reporting" }, { href: "/social?tab=calendar", label: "Content calendar" }, { href: "/social?tab=whatsapp", label: "WhatsApp groups" }, { href: "/social?tab=accounts", label: "Accounts" }] },
   { key: "tracker", label: "Tracker", icon: "layers", href: "/batches", match: ["/batches", "/email-log", "/reports", "/do-not-send", "/alerts"], sub: [
@@ -204,6 +204,7 @@ const moreLinks: { href: string; label: string; icon: IconName; crm?: boolean }[
   { href: "/leads", label: "Leads", icon: "users" },
   { href: "/templates", label: "Email templates", icon: "template" },
   { href: "/automation", label: "PSO / BSSO automation", icon: "bolt" },
+  { href: "/proof", label: "Proof & what to send", icon: "sparkle" },
   { href: "/sending", label: "Sending", icon: "paperplane" },
   { href: "/accounts", label: "Sending accounts", icon: "key" },
   { href: "/social", label: "Social", icon: "share" },

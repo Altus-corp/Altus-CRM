@@ -27,6 +27,7 @@ import { useSameLeadRows } from "@/components/crm2/lead-rows";
 import { assignableOpts, canAssignOwner, dialLead } from "./leads";
 import { ProposalEmailModal } from "./ProposalEmailModal";
 import { EmailCompose } from "./EmailCompose";
+import { openNextSend } from "./NextSend";
 import { Avatar, Icon, Pill, Popover, Win, cap, fdate, fdt, toneStyle, usePop, useToast } from "./ui";
 
 type Activity = { id: string; activity_type: string; note: string | null; created_at: string; actor: string; follow_up_at: string | null; edited_at?: string | null; edited_by_name?: string | null; metadata?: { attachments?: UploadedLeadFile[]; follow_up_note?: string | null; cancellation_note?: string | null; direction?: string | null; duration_seconds?: number | null; started_at?: string | null; connected?: boolean; contact_name?: string | null; matched_phone?: string | null; dialled_number?: string | null; call_id?: string | number | null } | null };
@@ -470,8 +471,8 @@ function LeadWindowLayouts({ row, list, onClose, onNav, draft, v2, toggleV2 }: L
         {productSwitcher && <div className="lp-pills">{productSwitcher}</div>}
         {!draft && <div className="lp-actions">
           <button type="button" className="lp-action call" disabled={dialling} title={dialling ? "Calling…" : "Call"} onClick={() => { setDialling(true); dialLead(l.leadId, l.id, l.phone).then((r) => { toast(r.message); setDialling(false); }); }}><Icon n="phone" /><span className="lp-action-label">Call</span></button>
-          <a className="lp-action wa" title="WhatsApp" href={`https://wa.me/91${l.phone.replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noopener noreferrer"><Icon n="wa" /><span className="lp-action-label">WhatsApp</span></a>
-          <button type="button" className="lp-action mail" title="Write an email" onClick={() => setEmailOpen(true)}><Icon n="mail" /><span className="lp-action-label">Email</span></button>
+          <button type="button" className="lp-action wa" title="WhatsApp: the right message and proof for this lead" onClick={() => openNextSend({ row: l, channel: "whatsapp" })}><Icon n="wa" /><span className="lp-action-label">WhatsApp</span></button>
+          <button type="button" className="lp-action mail" title="Email: the right message and proof for this lead" onClick={() => openNextSend({ row: l, channel: "email" })}><Icon n="mail" /><span className="lp-action-label">Email</span></button>
           <button type="button" className="lp-action gmeet" title="Schedule a Google Meet" onClick={() => setGmeetOpen(true)}><Icon n="video" /><span className="lp-action-label">Meet</span></button>
           <button type="button" className="lp-action zoom" title="Schedule a Zoom meeting" onClick={() => setZoomOpen(true)}><Icon n="video" /><span className="lp-action-label">Zoom</span></button>
         </div>}

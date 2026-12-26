@@ -4072,6 +4072,30 @@ export async function logLeadProposalWhatsAppShare(formData: FormData, presetUse
   }
 }
 
+/** "What to send next": logs a WhatsApp message sent from the lead's buttons (opened in WhatsApp with the text ready). */
+export async function logLeadQuickWhatsApp(formData: FormData, presetUser?: Awaited<ReturnType<typeof requireUser>>): Promise<{ ok: boolean; message: string; userId?: string }> {
+  try {
+    const leadId = String(formData.get("leadId") ?? "");
+    const assignmentId = String(formData.get("assignmentId") ?? "");
+    const text = String(formData.get("text") ?? "").trim().slice(0, 4000);
+    const label = String(formData.get("label") ?? "").trim().slice(0, 120);
+    if (!leadId || !assignmentId || !text) throw new Error("Nothing to send.");
+    const { supabase, userId } = await getEditableLead(leadId, assignmentId, verifiedMobileUser(presetUser));
+    await supabase.from("lead_activities").insert({
+      lead_id: leadId,
+      lead_product_assignment_id: assignmentId,
+      activity_type: "whatsapp_message",
+      note: `WhatsApp message sent${label ? ` (${label})` : ""}.`,
+      metadata: { channel: "whatsapp", direction: "sent", body: text, via: "whatsapp_app" },
+      created_by: userId,
+    });
+    revalidatePath("/dashboard/leads");
+    return { ok: true, message: "Logged.", userId };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "Unable to log this message." };
+  }
+}
+
 function normalizedLeadContactField(value: string) {
   return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
 }

@@ -1,0 +1,33 @@
+N = [
+("Jewellery & Diamonds","jewel, diamond jewel, diamonds, diamond, diam, gems, gem mount, gemstone, jadau, carat, zevar, zaver","Jimit Jhaveri","https://www.youtube.com/watch?v=lJh3rJW8F9o"),
+("Plastics, Packaging & Printing","plastic, packag, printery, printing, polyplast, pvc, filament, carbon","Kaushalesh Kabra","https://www.youtube.com/watch?v=g2qtKyh8Ue4"),
+("Electrical, Lighting & Electronics","electric, lighting, led, luminaire, chandelier, cable, wire, capacitor, flashlight, switch, pump controller, padmansha","Vinit Chheda","https://www.youtube.com/watch?v=Fni1P_up9K4"),
+("Engineering, Metal & Industrial","engineer, metal, valve, pipe, heat exchanger, hydraul, pneumatic, compactor, rack, machin, carbide, tungsten","Vicky Mahendru","https://www.youtube.com/watch?v=RUowSQzeFlI"),
+("Chemicals","chem, petro","Prafuul Kakaraddi","https://www.youtube.com/watch?v=PfVSFAQASgM"),
+("Furniture, Wood & Interiors (products)","furniture, chair, modular, kitchen, wardrobe, veneer, laminate, plywood, ply, wood, saw mill, handicraft","Avikumar Ujawane","https://www.youtube.com/watch?v=Kyz7myzSCug"),
+("Architecture & Interior Design","architect, interior, design studio, fifth wall, rigved, landmarks","Tejas Sawant","https://www.youtube.com/watch?v=xwid5v9KS_E"),
+("Textiles, Apparel & Footwear","apparel, garment, fabrics, fabric trad, frock, kids wear, clothing, dresses, fashion, footw, men's wear, mykraft, textile","Saurabh Gupta","https://www.youtube.com/watch?v=4RrVHSlL0KA"),
+("Food & Confectionery","food, chocolate, choclate, candies, confection, coffee, bites, binge, agrotech, derby, maalana, sunrest","Naveen Anand","https://www.youtube.com/shorts/hfyowyK1luI"),
+("Financial Services, Wealth & Insurance","financ, wealth, capital, invest, stock, brok, securities, insurance, finsultant, pms, oneinsure, finstead","Chinmay Gada","https://www.youtube.com/watch?v=RUavTj0cT9A"),
+("CA, Audit & Tax","chartered, ca practitioner, audit, associates, ca, bauva, padhye, gala & associates, ingenious, tax","Dhanashree Salunke","https://www.youtube.com/watch?v=AXxIq-KKZB4"),
+("Legal","advocate, lawyer, solicitor, legal","Purvi Asher","https://www.youtube.com/shorts/of7VqWTA3hw"),
+("Real Estate & Construction","real estate, realty, developer, construction, infra, waterproof, building, spaces, sahastraphana, diamond city","Aditya Sejpal","https://www.youtube.com/watch?v=pDmu6RpQhPs"),
+("Logistics & Warehousing","logistic, transport, warehous, storage, container, freight, courier, turanth","Sanjay Rane","https://www.youtube.com/watch?v=usIZQtbleJ8"),
+("IT, Software & Tech Services","it service, software, tech, infotech, infosys, informatics, computer, cloud, tally, mobile app, gaming, digital solution","Mihir Veera","https://www.youtube.com/watch?v=LC-XP7eUGsk"),
+("Marketing, Media & Creative","marketing, branding, media, advertis, photograph, film, video, animation, studio, records, production","Abhishek Acharya","https://www.youtube.com/shorts/6tJcks9uUpM"),
+("Education & Training","school, education, academy, teacher, university, parenting, edufun, writemind, geebee, velocity leadership","Chirag Bhandari","https://www.youtube.com/watch?v=YN66tFUYLK8"),
+("Coaching, Wellness & Fitness","life coach, life-alignment, wellness, fitness, dietic, spiritual, mind conditioning, renovatio, true calling, wealth gym","Harsha Garg","https://www.youtube.com/watch?v=uT9EI6JYtcw"),
+("Healthcare & Medical","hospital, surgeon, diagnost, laborator, labs, medical, pharma, clinic, stent, opticians, optics, clinitech, doctor","Sanjay Dhurjad","https://www.youtube.com/watch?v=snhzRet9J24"),
+("Travel, Events & Hospitality","travel, tour, visa, yatra, entertainment, hotel, marriott","Tejashree Sane","https://www.youtube.com/watch?v=lKJIueBxTVg"),
+("Manpower, HR & Recruitment","manpower, hr consult, recruit, executive search, board search, cornerstone","Falguni Sheth","https://www.youtube.com/watch?v=tWhqwkAFja4"),
+("Retail & E-commerce","retail, store, ecommerce, e-commerce, stationery, onestop, avarya, kalkifashion, titan","Vivek Mendonsa","https://www.youtube.com/watch?v=iSfiN1MUsUs"),
+("Trading & Distribution","trad, distribut, dealer, stockist, supplier, wholesal, impex, export, import, overseas","Rajesh Gosalia","https://www.youtube.com/watch?v=RURk7rxXLOQ"),
+("Solar, Energy & Environment","solar, energy, epc, bio gas, eco green, windplus, evesol","Shehab Ujjainwala","https://www.youtube.com/watch?v=VdkkxN26gDE"),
+("Cleaning & Hygiene Products","hygiene, cleaning item, cleaning product, box wiper","John Keran","https://www.youtube.com/watch?v=z8-SsPndB-0"),
+("Security Systems","security system, security solution, paradigm","Kailash Jadhav","https://www.youtube.com/watch?v=dzj5mFHdit0"),
+("Consulting & Advisory","consultant, consulting, advisor, advisory, strategic","Vicky Mahendru","https://www.youtube.com/watch?v=RUowSQzeFlI"),
+("Corporate (large companies)","mahindra, birla, jain irrigation, il&fs, robinhood","Vivek Shinde","https://www.youtube.com/watch?v=H7RsQ3cpsr4"),
+]
+# Extra registration categories that share a video, so the video carries them too.
+CAT_VIDEOS = {"Corporate":"https://www.youtube.com/watch?v=6myADzjfPzU","Other":"https://www.youtube.com/watch?v=o7Nc3mrADxk"}
+CAT_PEOPLE = {"https://www.youtube.com/watch?v=6myADzjfPzU":"Mahek Patel","https://www.youtube.com/watch?v=o7Nc3mrADxk":"Venkatesh Iyengar"}

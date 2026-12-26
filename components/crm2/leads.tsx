@@ -11,6 +11,7 @@ import { displayProductCode } from "@/app/lib/product-display";
 import { Avatar, Icon, Pill, Popover, Win, ago, cap, fdate, usePop, useToast } from "./ui";
 import { useCrm } from "./context";
 import { BantConfirm } from "./BantConfirm";
+import { openNextSend } from "./NextSend";
 import type { BulkAction, Col, Opt } from "./DataTable";
 import type { Ctx } from "./context";
 
@@ -104,7 +105,7 @@ export function leadCols(ws: Workspace, canEdit: boolean, toast?: (m: string) =>
   const call = (r: LeadRow) => { dialLead(r.leadId, r.id, r.phone).then((res) => toast?.(res.message)); };
   return [
     { k: "name", label: "Lead", w: 180, group: false, render: (r) => <>{r.name}{r.isNew && <span className="newtag">NEW</span>}</> },
-    { k: "contact", label: "Contact", w: 84, group: false, text: (r) => r.phone, render: (r) => <span className="cact" onClick={(ev) => ev.stopPropagation()}><a href="#" onClick={(ev) => { ev.preventDefault(); call(r); }} title="Call via Altus Contacts"><Icon n="phone" /></a><a href={`https://wa.me/91${r.phone.replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noopener noreferrer" title="WhatsApp"><Icon n="wa" /></a>{r.email && <a href={`mailto:${r.email}`} title={r.email}><Icon n="mail" /></a>}</span> },
+    { k: "contact", label: "Contact", w: 84, group: false, text: (r) => r.phone, render: (r) => <span className="cact" onClick={(ev) => ev.stopPropagation()}><a href="#" onClick={(ev) => { ev.preventDefault(); call(r); }} title="Call via Altus Contacts"><Icon n="phone" /></a><a href="#" onClick={(ev) => { ev.preventDefault(); openNextSend({ row: r, channel: "whatsapp" }); }} title="WhatsApp: the right message and proof for this lead"><Icon n="wa" /></a>{r.email && <a href="#" onClick={(ev) => { ev.preventDefault(); openNextSend({ row: r, channel: "email" }); }} title={`Email ${r.email}: the right message and proof for this lead`}><Icon n="mail" /></a>}</span> },
     { k: "company", label: "Company", group: false, edit: e({ type: "text" as const }) },
     { k: "phone", label: "Cell number", group: false },
     { k: "product", label: "Product", text: (r) => r.product, render: (r) => <ProductCell row={r} canEdit={canEdit} /> },
